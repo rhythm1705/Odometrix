@@ -526,4 +526,58 @@ class WireContractDeserializationTest {
         assertEquals("", nullSpeed.unit)
         assertEquals("65 mph", UnitConverter.formatSpeed(65.0))
     }
+
+    @Test
+    fun `guarantees ChargeSessionSummary peak power is never lower than average power`() {
+        val invertedRaw = """
+            {
+              "id": "cs-1",
+              "started_at": "2026-12-08T01:00:00Z",
+              "ended_at": "2026-12-08T02:00:00Z",
+              "duration_minutes": 60.0,
+              "energy_added_kwh": 11.4,
+              "max_charge_rate_kw": 7.9
+            }
+        """.trimIndent()
+        val inverted = json.decodeFromString<ChargeSessionSummary>(invertedRaw)
+        assertEquals(11.4, inverted.resolvedAveragePowerKw!!, 1e-6)
+        assertEquals(11.4, inverted.resolvedPeakPowerKw!!, 1e-6)
+
+        val normalRaw = """
+            {
+              "id": "cs-2",
+              "started_at": "2026-12-08T01:00:00Z",
+              "ended_at": "2026-12-08T01:30:00Z",
+              "duration_minutes": 30.0,
+              "energy_added_kwh": 60.0,
+              "max_charge_rate_kw": 212.5
+            }
+        """.trimIndent()
+        val normal = json.decodeFromString<ChargeSessionSummary>(normalRaw)
+        assertEquals(120.0, normal.resolvedAveragePowerKw!!, 1e-6)
+        assertEquals(212.5, normal.resolvedPeakPowerKw!!, 1e-6)
+    }
+
+    @Test
+    fun `maps VehicleStatus preconditioning status to clean human-readable labels`() {
+        val userSelected = json.decodeFromString<VehicleStatus>(
+            """{ "cabin_precon_status": "on", "cabin_precon_type": "USER_SELECTED" }""",
+        )
+        assertEquals("Climate: Manual", userSelected.resolvedPreconditioningLabel)
+
+        val scheduled = json.decodeFromString<VehicleStatus>(
+            """{ "cabin_precon_status": "SCHEDULED" }""",
+        )
+        assertEquals("Scheduled Climate", scheduled.resolvedPreconditioningLabel)
+
+        val off = json.decodeFromString<VehicleStatus>(
+            """{ "cabin_precon_status": "off", "cabin_precon_type": "USER_SELECTED" }""",
+        )
+        assertEquals(null, off.resolvedPreconditioningLabel)
+
+        val activeOnly = json.decodeFromString<VehicleStatus>(
+            """{ "cabin_precon_status": "active" }""",
+        )
+        assertEquals("Preconditioning", activeOnly.resolvedPreconditioningLabel)
+    }
 }

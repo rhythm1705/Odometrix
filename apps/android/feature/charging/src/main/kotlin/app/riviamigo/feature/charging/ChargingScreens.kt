@@ -74,8 +74,17 @@ class ChargingViewModel @Inject constructor(
         forceRefresh: Boolean = false,
     ) {
         val key = "$vehicleId:$preset:${dayLocal.orEmpty()}"
-        val cur = _listUi.value
-        val sameKey = cur.loadedKey == key && cur.loadedAtMs > 0L
+        var cur = _listUi.value
+        if (cur.sessions.isEmpty() && dayLocal.isNullOrBlank()) {
+            val cached = telemetryRepo.peekCached<PaginatedChargingResponse>(
+                "charging_sessions:$vehicleId:${preset.trim().lowercase()}:1:",
+            )
+            if (cached != null && cached.data.isNotEmpty()) {
+                _listUi.update { it.copy(sessions = cached.data, loading = false, loadedKey = key, loadedAtMs = 1L) }
+                cur = _listUi.value
+            }
+        }
+        val sameKey = cur.loadedKey == key && cur.loadedAtMs > 1L
         if (!forceRefresh && sameKey && (System.currentTimeMillis() - cur.loadedAtMs) <= TelemetryRepository.FRESHNESS_MS) {
             return
         }
@@ -286,7 +295,7 @@ fun ChargingDashboardScreen(
         },
         extraBottomItems = {
             if (ownershipEnabled) {
-                item(key = "charging-ownership-summary") {
+                item(key = "charging-ownership-summary", contentType = "charging-ownership") {
                     ChargingOwnershipSummaryCard(
                         summary = ownershipSummary,
                         units = units,
@@ -295,8 +304,8 @@ fun ChargingDashboardScreen(
                     )
                 }
             }
-            item(key = "charging-sessions-header") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "charging-sessions-header", contentType = "charging-header") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveSectionHeader(
                         title = "Charge Sessions",
                         subtitle = "${filtered.size} session${if (filtered.size == 1) "" else "s"}",
@@ -337,7 +346,7 @@ fun ChargingDashboardScreen(
             }
 
             if (listUi.error != null) {
-                item(key = "charging-sessions-error") {
+                item(key = "charging-sessions-error", contentType = "charging-error") {
                     ExpressiveErrorCard(
                         title = "Couldn't load charge sessions",
                         message = listUi.error!!,
@@ -345,7 +354,7 @@ fun ChargingDashboardScreen(
                     )
                 }
             } else if (!listUi.loading && filtered.isEmpty()) {
-                item(key = "charging-sessions-empty") {
+                item(key = "charging-sessions-empty", contentType = "charging-empty") {
                     ExpressiveEmptyState(
                         icon = Icons.Rounded.EvStation,
                         title = "No charge sessions found",
@@ -354,17 +363,25 @@ fun ChargingDashboardScreen(
                 }
             }
 
-            itemsIndexed(filtered, key = { _, s -> s.id }) { _, s ->
+            itemsIndexed(
+                items = filtered,
+                key = { _, s -> s.id },
+                contentType = { _, _ -> "charge-session-card" },
+            ) { _, s ->
                 val isDc = s.chargerType?.contains("dc", ignoreCase = true) == true
-                val humanDate = UnitConverter.formatHumanDateTime(s.startedAt)
-                val chargerTypeLabel = s.chargerType?.humanizeTelemetry()
-                    ?: if (s.isHome == true) "Home AC" else null
+                val humanDate = remember(s.startedAt) { UnitConverter.formatHumanDateTime(s.startedAt) }
+                val formattedEnergy = remember(s.resolvedEnergyKwh) { UnitConverter.formatEnergy(s.resolvedEnergyKwh) }
+                val chargerTypeLabel = remember(s.chargerType, s.isHome) {
+                    s.chargerType?.humanizeTelemetry() ?: if (s.isHome == true) "Home AC" else null
+                }
                 val startSocFrac = ((s.socStart ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
                 val endSocFrac = ((s.socEnd ?: s.socStart ?: 0.0) / 100.0).toFloat().coerceIn(startSocFrac, 1f)
-                val costText = when {
-                    s.isFree -> "Free"
-                    s.resolvedCostUsd != null -> UnitConverter.formatCurrency(s.resolvedCostUsd)
-                    else -> null
+                val costText = remember(s.isFree, s.resolvedCostUsd) {
+                    when {
+                        s.isFree -> "Free"
+                        s.resolvedCostUsd != null -> UnitConverter.formatCurrency(s.resolvedCostUsd)
+                        else -> null
+                    }
                 }
 
                 ExpressiveCard(
@@ -411,7 +428,7 @@ fun ChargingDashboardScreen(
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Text(
-                                    text = UnitConverter.formatEnergy(s.resolvedEnergyKwh),
+                                    text = formattedEnergy,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum",

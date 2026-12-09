@@ -4,12 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,7 +34,6 @@ import app.riviamigo.core.data.*
 import app.riviamigo.core.designsystem.*
 import app.riviamigo.core.model.*
 import app.riviamigo.core.network.LiveTelemetryClient
-import com.charleskorn.kaml.Yaml
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -52,8 +49,6 @@ data class DashboardUiState(
     val loadedSlug: String? = null,
     val error: String? = null,
     val dashboard: DashboardRecord = BundledCatalogs.defaultDashboardForSlug("dashboard"),
-    val editMode: Boolean = false,
-    val scenarioPreview: String = "live", // live | plugged | unplugged
     val overview: DashboardOverviewResponse? = null,
     val batteryHealth: BatteryHealthResponse? = null,
     val projectedMaxRangeMiles: Double? = null,
@@ -63,9 +58,7 @@ data class DashboardUiState(
     val metricValues: Map<String, Double?> = emptyMap(),
     val liveChargeSession: LiveChargeSessionResponse? = null,
     val selectedChartSlug: String = "projected-range-mileage",
-    val chartFavorites: Map<String, String> = emptyMap(),
     val chartSeries: List<ChartSeriesData> = emptyList(),
-    val exportedYaml: String? = null,
 )
 
 @HiltViewModel
@@ -90,6 +83,53 @@ class DashboardViewModel @Inject constructor(
     fun snapshotKey(slug: String, vehicleId: String?, preset: String): String =
         "$slug:${vehicleId.orEmpty()}:$preset"
 
+    /**
+     * Synchronously builds a snapshot from the disk-hydrated in-memory cache so Frame 1 renders
+     * real cached KPIs immediately while SWR silently refreshes in the background.
+     */
+    fun peekSeededSnapshot(slug: String, vehicleId: String?, preset: String): DashboardUiState? {
+        if (vehicleId.isNullOrBlank()) return null
+        val p = preset.trim().lowercase().ifBlank { "30d" }
+        val dashboard = telemetryRepo.peekCached<DashboardRecord>("dashboard:$slug")
+        val overview = if (slug == "dashboard") telemetryRepo.peekCached<DashboardOverviewResponse>("overview:$vehicleId") else null
+        val battery = telemetryRepo.peekCached<BatteryHealthResponse>("battery_health:$vehicleId:$p")
+        val charging = telemetryRepo.peekCached<ChargingSummaryResponse>("charging_summary:$vehicleId:$p")
+        val efficiency = telemetryRepo.peekCached<EfficiencySummaryResponse>("eff_summary:$vehicleId:$p::false")
+        val metrics = telemetryRepo.peekCached<Map<String, Double?>>("metrics_batch:$vehicleId:$p").orEmpty()
+        val byMode = if (slug == "trips" || slug == "efficiency") {
+            telemetryRepo.peekCached<List<EfficiencyByModePoint>>("eff_mode:$vehicleId:$p").orEmpty()
+        } else {
+            emptyList()
+        }
+        val hasTelemetry = overview != null || battery != null || charging != null ||
+            efficiency != null || metrics.isNotEmpty() || byMode.isNotEmpty()
+        if (!hasTelemetry) return null
+
+        val resolvedDashboard = dashboard ?: BundledCatalogs.defaultDashboardForSlug(slug)
+        val defaultChart = resolvedDashboard.config.widgets
+            .firstOrNull { it.componentType == "chart" }
+            ?.let { w ->
+                val optionChartId = w.options?.get("chartId")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                optionChartId ?: w.definitionId.takeIf { it != "catalog" }
+            }
+            ?: if (slug == "trips") "efficiency-trend" else BundledCatalogs.bundledChartSlugs.first().first
+
+        return DashboardUiState(
+            loading = false,
+            loadedAtMs = 1L,
+            loadedVehicleId = vehicleId,
+            loadedSlug = slug,
+            dashboard = resolvedDashboard,
+            overview = overview,
+            batteryHealth = battery,
+            chargingSummary = charging,
+            efficiencySummary = efficiency,
+            efficiencyByMode = byMode,
+            metricValues = metrics,
+            selectedChartSlug = defaultChart,
+        )
+    }
+
     private fun updateSnapshot(key: String, slug: String, transform: (DashboardUiState) -> DashboardUiState) {
         _snapshots.update { map ->
             val current = map[key] ?: DashboardUiState(dashboard = BundledCatalogs.defaultDashboardForSlug(slug))
@@ -99,9 +139,16 @@ class DashboardViewModel @Inject constructor(
 
     fun loadDashboard(slug: String, vehicleId: String, timeframe: TimeframeBounds, isRefresh: Boolean = false) {
         val key = snapshotKey(slug, vehicleId, timeframe.preset)
-        val existing = _snapshots.value[key]
+        var existing = _snapshots.value[key]
+        if (existing == null) {
+            val seeded = peekSeededSnapshot(slug, vehicleId, timeframe.preset)
+            if (seeded != null) {
+                _snapshots.update { it + (key to seeded) }
+                existing = seeded
+            }
+        }
         val now = System.currentTimeMillis()
-        if (!isRefresh && existing != null && existing.loadedAtMs > 0L && (now - existing.loadedAtMs) <= TelemetryRepository.FRESHNESS_MS) {
+        if (!isRefresh && existing != null && existing.loadedAtMs > 1L && (now - existing.loadedAtMs) <= TelemetryRepository.FRESHNESS_MS) {
             // Fresh in-memory SWR snapshot: instant zero-latency render, no network call.
             return
         }
@@ -118,7 +165,6 @@ class DashboardViewModel @Inject constructor(
 
             val result = coroutineScope {
                 val recordDef = async { telemetryRepo.getDashboardBySlug(slug, forceRefresh = isRefresh) }
-                val favoritesDef = async { runCatching { telemetryRepo.api.getChartFavorites().chartFavorites }.getOrDefault(emptyMap()) }
                 val overviewDef = async { if (slug == "dashboard") telemetryRepo.getOverview(vehicleId, forceRefresh = isRefresh).getOrNull() else null }
                 val batteryDef = async { telemetryRepo.getBatteryHealth(vehicleId, timeframe, forceRefresh = isRefresh).getOrNull() }
                 val projectedMaxRangeDef = async {
@@ -138,36 +184,13 @@ class DashboardViewModel @Inject constructor(
                 val efficiencyDef = async { telemetryRepo.getEfficiencySummary(vehicleId, timeframe, forceRefresh = isRefresh).getOrNull() }
                 val byModeDef = async {
                     if (slug == "trips" || slug == "efficiency") {
-                        runCatching {
-                            telemetryRepo.api.getEfficiencyByMode(
-                                vehicleId,
-                                timeframe.resolvedFromIso,
-                                timeframe.resolvedToIso,
-                                timeframe.lifetime.takeIf { it },
-                            )
-                        }.getOrDefault(emptyList())
+                        telemetryRepo.getEfficiencyByMode(vehicleId, timeframe, forceRefresh = isRefresh)
+                            .getOrDefault(emptyList())
                     } else emptyList()
                 }
                 val metricsDef = async {
-                    runCatching {
-                        telemetryRepo.api.fetchMetricsBatch(
-                            MetricsBatchRequest(
-                                vehicleId = vehicleId,
-                                metrics = listOf(
-                                    MetricBatchItem("total_miles", includeLatest = true, includeSeries = false),
-                                    MetricBatchItem("trip_miles", includeLatest = true, includeSeries = false),
-                                    MetricBatchItem("total_trips", includeLatest = true, includeSeries = false),
-                                    MetricBatchItem("avg_efficiency", includeLatest = true, includeSeries = false),
-                                    MetricBatchItem("avg_gross_efficiency", includeLatest = true, includeSeries = false),
-                                    MetricBatchItem("avg_outside_temp_c", includeLatest = true, includeSeries = false),
-                                    MetricBatchItem("avg_trip_duration", includeLatest = true, includeSeries = false),
-                                ),
-                                from = timeframe.resolvedFromIso,
-                                to = timeframe.resolvedToIso,
-                                lifetime = timeframe.lifetime.takeIf { it },
-                            ),
-                        ).values.associate { it.metric to it.value }
-                    }.getOrDefault(emptyMap())
+                    telemetryRepo.getMetricsBatch(vehicleId, timeframe, forceRefresh = isRefresh)
+                        .getOrDefault(emptyMap())
                 }
                 val liveSessionDef = async {
                     if (slug == "dashboard" || slug == "charging") {
@@ -176,21 +199,17 @@ class DashboardViewModel @Inject constructor(
                 }
 
                 val record = recordDef.await()
-                val favorites = favoritesDef.await()
                 val currentSelection = existing?.selectedChartSlug?.takeIf { existing.loadedAtMs > 0L }
                 val defaultChart = currentSelection ?: record.config.widgets
                     .firstOrNull { it.componentType == "chart" }
                     ?.let { w ->
                         val optionChartId = w.options?.get("chartId")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-                        favorites[w.managedKey ?: w.id]
-                            ?: optionChartId
-                            ?: w.definitionId.takeIf { it != "catalog" }
+                        optionChartId ?: w.definitionId.takeIf { it != "catalog" }
                     }
                     ?: if (slug == "trips") "efficiency-trend" else BundledCatalogs.bundledChartSlugs.first().first
 
                 LoadedDashboardBundle(
                     record = record,
-                    favorites = favorites,
                     defaultChart = defaultChart,
                     overview = overviewDef.await(),
                     battery = batteryDef.await(),
@@ -220,7 +239,6 @@ class DashboardViewModel @Inject constructor(
                     metricValues = result.metricValues.ifEmpty { cur.metricValues },
                     liveChargeSession = result.liveSession ?: cur.liveChargeSession,
                     selectedChartSlug = result.defaultChart,
-                    chartFavorites = result.favorites,
                 )
             }
             loadChartData(slug, result.defaultChart, vehicleId, timeframe, forceRefresh = isRefresh)
@@ -229,7 +247,6 @@ class DashboardViewModel @Inject constructor(
 
     private data class LoadedDashboardBundle(
         val record: DashboardRecord,
-        val favorites: Map<String, String>,
         val defaultChart: String,
         val overview: DashboardOverviewResponse?,
         val battery: BatteryHealthResponse?,
@@ -409,92 +426,12 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    fun toggleEditMode(key: String, slug: String, enabled: Boolean) {
-        updateSnapshot(key, slug) { it.copy(editMode = enabled, scenarioPreview = "live") }
-    }
-
-    fun setScenarioPreview(key: String, slug: String, scenario: String) {
-        updateSnapshot(key, slug) { it.copy(scenarioPreview = scenario) }
-    }
-
-    fun addWidget(key: String, slug: String, widget: DashboardWidgetConfig) {
-        updateSnapshot(key, slug) { state ->
-            val nextWidgets = state.dashboard.config.widgets + widget
-            state.copy(dashboard = state.dashboard.copy(config = state.dashboard.config.copy(widgets = nextWidgets)))
-        }
-    }
-
-    fun removeWidget(key: String, slug: String, widgetId: String) {
-        updateSnapshot(key, slug) { state ->
-            val nextWidgets = state.dashboard.config.widgets.filterNot { it.id == widgetId }
-            state.copy(dashboard = state.dashboard.copy(config = state.dashboard.config.copy(widgets = nextWidgets)))
-        }
-    }
-
-    fun moveWidgetUp(key: String, slug: String, widgetId: String) {
-        updateSnapshot(key, slug) { state ->
-            val list = state.dashboard.config.widgets.toMutableList()
-            val idx = list.indexOfFirst { it.id == widgetId }
-            if (idx > 0) {
-                val item = list.removeAt(idx)
-                list.add(idx - 1, item)
-            }
-            state.copy(dashboard = state.dashboard.copy(config = state.dashboard.config.copy(widgets = list)))
-        }
-    }
-
-    fun saveDashboardEdits(key: String, slug: String) {
-        viewModelScope.launch {
-            val current = _snapshots.value[key]?.dashboard ?: return@launch
-            runCatching { telemetryRepo.api.saveDashboard(current) }
-                .onSuccess { saved ->
-                    telemetryRepo.invalidate("dashboard:$slug")
-                    updateSnapshot(key, slug) { it.copy(dashboard = saved, editMode = false) }
-                }
-                .onFailure { e ->
-                    updateSnapshot(key, slug) { it.copy(error = e.message) }
-                }
-        }
-    }
-
-    fun exportDashboardYaml(key: String, slug: String): String {
-        val current = _snapshots.value[key]?.dashboard ?: BundledCatalogs.defaultDashboardForSlug(slug)
-        val yaml = Yaml.default.encodeToString(DashboardConfig.serializer(), current.config)
-        updateSnapshot(key, slug) { it.copy(exportedYaml = yaml) }
-        return yaml
-    }
-
-    fun importDashboardYaml(key: String, slug: String, rawYaml: String) {
-        runCatching {
-            val parsed = Yaml.default.decodeFromString(DashboardConfig.serializer(), rawYaml)
-            updateSnapshot(key, slug) { it.copy(dashboard = it.dashboard.copy(config = parsed)) }
-        }.onFailure { e ->
-            updateSnapshot(key, slug) { it.copy(error = "Invalid YAML: ${e.message}") }
-        }
-    }
-
-    fun toggleFavoriteChart(key: String, slug: String, managedKey: String, chartSlug: String) {
-        viewModelScope.launch {
-            runCatching { telemetryRepo.api.updateChartFavorite(managedKey, chartSlug) }
-            updateSnapshot(key, slug) { it.copy(chartFavorites = it.chartFavorites + (managedKey to chartSlug)) }
-        }
-    }
-
     fun setTimeframePreset(preset: String) {
         viewModelScope.launch { appPrefs.setTimeframePreset(preset) }
     }
 
     fun setEfficiencyDisplay(mode: String) {
         viewModelScope.launch { appPrefs.setEfficiencyDisplayOverride(mode) }
-    }
-
-    fun toggleEfficiencyDisplay() {
-        viewModelScope.launch {
-            val cur = localPrefs.value.efficiencyDisplayOverride
-                ?: sessionRepo.state.value.preferences.units.efficiencyDisplay
-            val next = if (cur == "energy_per_distance") "distance_per_energy" else "energy_per_distance"
-            appPrefs.setEfficiencyDisplayOverride(next)
-        }
     }
 }
 
@@ -508,16 +445,49 @@ private sealed interface WidgetRowItem {
     }
 }
 
+/**
+ * Opinionated per-tab sensor exclusions so hero metrics are never duplicated in the 2-column grid
+ * below and overlapping charging KPIs live exclusively on the Charging tab.
+ */
 private fun promotedHeroSensorIds(slug: String): Set<String> = when (slug) {
-    "battery" -> setOf("battery_health_pct", "usable_capacity", "estimated_degradation_pct")
-    "charging" -> setOf("energy_charged", "charging_total_energy", "charging_total_cost", "charging_sessions_summary", "charge_count")
-    "trips" -> setOf("total_miles", "trip_miles", "avg_efficiency")
+    "battery" -> setOf(
+        "battery_health_pct",
+        "usable_capacity",
+        "estimated_degradation_pct",
+        "max_range",
+        // Charging metrics consolidated strictly onto the Charging tab
+        "charge_count",
+        "charging_sessions_summary",
+        "charging_cycles_health",
+        "charging_cycles_summary",
+        "battery_energy_added",
+        "battery_charge_efficiency",
+        "energy_charged",
+        "charging_total_energy",
+    )
+    "charging" -> setOf(
+        "energy_charged",
+        "charging_total_energy",
+        "charging_total_cost",
+        "charging_sessions_summary",
+        "charge_count",
+        "charging_home_share",
+    )
+    "trips" -> setOf("total_miles", "trip_miles", "avg_efficiency", "avg_gross_efficiency")
     "efficiency" -> setOf("avg_efficiency", "avg_gross_efficiency", "total_miles", "trip_miles")
     else -> emptySet()
 }
 
-private fun groupWidgetsForPhone(widgets: List<DashboardWidgetConfig>, editMode: Boolean): List<WidgetRowItem> {
-    if (editMode) return widgets.map { WidgetRowItem.Single(it) }
+private val OPINIONATED_CHARGING_SENSORS: List<DashboardWidgetConfig> = listOf(
+    DashboardWidgetConfig("c-rate", "sensor", "charging_max_rate", "Peak Charge Rate", icon = "bolt"),
+    DashboardWidgetConfig("c-avg", "sensor", "charging_avg_session", "Avg Session", icon = "bar-chart"),
+    DashboardWidgetConfig("c-dc", "sensor", "charging_dc_share", "DC Fast Share", icon = "zap"),
+    DashboardWidgetConfig("c-eff", "sensor", "charging_efficiency_summary", "Charge Efficiency", icon = "percent"),
+    DashboardWidgetConfig("c-cycles", "sensor", "charging_cycles_summary", "Charge Cycles", icon = "refresh-cw"),
+    DashboardWidgetConfig("c-limit", "sensor", "charging_max_limit", "Max Charge Limit", icon = "sliders"),
+)
+
+private fun groupWidgetsForPhone(widgets: List<DashboardWidgetConfig>): List<WidgetRowItem> {
     val out = mutableListOf<WidgetRowItem>()
     var i = 0
     while (i < widgets.size) {
@@ -583,6 +553,9 @@ fun DashboardPageShell(
         viewModel.snapshotKey(slug, vehicle?.id, timeframe.preset)
     }
     val exactSnapshot = snapshots[tabKey]
+    val seededSnapshot = remember(slug, vehicle?.id, timeframe.preset, exactSnapshot == null) {
+        if (exactSnapshot == null) viewModel.peekSeededSnapshot(slug, vehicle?.id, timeframe.preset) else null
+    }
     var lastLoadedUi by remember(slug, vehicle?.id) { mutableStateOf<DashboardUiState?>(null) }
     LaunchedEffect(exactSnapshot?.loadedAtMs, exactSnapshot) {
         if (exactSnapshot != null && exactSnapshot.loadedAtMs > 0L) {
@@ -591,6 +564,7 @@ fun DashboardPageShell(
     }
     val ui = when {
         exactSnapshot != null && exactSnapshot.loadedAtMs > 0L -> exactSnapshot
+        seededSnapshot != null -> seededSnapshot
         lastLoadedUi != null -> lastLoadedUi!!.copy(
             loading = exactSnapshot?.loading ?: true,
             isRefreshing = exactSnapshot?.isRefreshing ?: false,
@@ -600,7 +574,7 @@ fun DashboardPageShell(
             DashboardUiState(dashboard = BundledCatalogs.defaultDashboardForSlug(slug))
         }
     }
-    val showInitialSkeleton = ui.loading && ui.loadedAtMs == 0L && lastLoadedUi == null
+    val showInitialSkeleton = ui.loading && ui.loadedAtMs == 0L && lastLoadedUi == null && seededSnapshot == null
 
     LaunchedEffect(slug, vehicle?.id, timeframe.preset) {
         if (vehicle != null) {
@@ -613,7 +587,6 @@ fun DashboardPageShell(
     var showChartPicker by remember { mutableStateOf(false) }
     var showChartSettings by remember { mutableStateOf(false) }
     var showFullscreenChart by remember { mutableStateOf(false) }
-    var showWidgetPalette by remember { mutableStateOf(false) }
     var smoothing by remember { mutableStateOf(SmoothingLevel.MIN_15) }
     var showReadings by remember { mutableStateOf(true) }
     var yBounds by remember { mutableStateOf(AxisManualBounds()) }
@@ -622,18 +595,11 @@ fun DashboardPageShell(
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 }
     }
 
-    val effectivePlugged = when (ui.scenarioPreview) {
-        "plugged" -> true
-        "unplugged" -> false
-        else -> liveStatus?.isPluggedIn == true
-    }
+    val effectivePlugged = liveStatus?.isPluggedIn == true
+    val promotedIds = remember(slug) { promotedHeroSensorIds(slug) }
 
-    val promotedIds = remember(slug, ui.editMode) {
-        if (ui.editMode) emptySet() else promotedHeroSensorIds(slug)
-    }
-
-    val visibleWidgets = remember(ui.dashboard.config.widgets, effectivePlugged, promotedIds) {
-        ui.dashboard.config.widgets.filter { w ->
+    val visibleWidgets = remember(slug, ui.dashboard.config.widgets, effectivePlugged, promotedIds) {
+        val raw = ui.dashboard.config.widgets.filter { w ->
             val notPromoted = w.definitionId !in promotedIds || w.componentType !in setOf("sensor", "battery", "charging")
             notPromoted && w.visibility.all { rule ->
                 when (rule.type) {
@@ -646,9 +612,18 @@ fun DashboardPageShell(
                 }
             }
         }
+        if (slug == "charging") {
+            // Always present a balanced 3×2 charging KPI grid with zero hero duplicates
+            val nonSensors = raw.filterNot { it.componentType in setOf("sensor", "battery", "charging") }
+            val conn = nonSensors.filter { it.definitionId == "charging.connection" }
+            val rest = nonSensors.filterNot { it.definitionId == "charging.connection" }
+            conn + OPINIONATED_CHARGING_SENSORS + rest
+        } else {
+            raw
+        }
     }
-    val groupedRows = remember(visibleWidgets, ui.editMode) {
-        groupWidgetsForPhone(visibleWidgets, ui.editMode)
+    val groupedRows = remember(visibleWidgets) {
+        groupWidgetsForPhone(visibleWidgets)
     }
 
     val effUnitLabel = remember(units, localPrefs.efficiencyDisplayOverride) {
@@ -675,7 +650,7 @@ fun DashboardPageShell(
             }
         }
     }
-    val showBentoHero = !ui.editMode && slug in setOf("battery", "charging", "trips", "efficiency")
+    val showBentoHero = slug in setOf("battery", "charging", "trips", "efficiency")
     val liveProjectedMaxRange = remember(liveStatus?.effectiveRangeMiles, liveStatus?.batteryLevel) {
         val range = liveStatus?.effectiveRangeMiles?.takeIf { it.isFinite() && it > 0.0 }
         val soc = liveStatus?.batteryLevel?.takeIf { it.isFinite() && it >= 10.0 }
@@ -685,12 +660,6 @@ fun DashboardPageShell(
         fastScrollEntries.map { it.itemKey }.toSet()
     }
 
-    val dashboardWidgetRowKeys = remember(groupedRows, showBentoHero, slug) {
-        buildSet<Any> {
-            if (showBentoHero) add("bento-hero-$slug")
-            groupedRows.forEach { add(it.key) }
-        }
-    }
     val timeframeWidgetRowKeys = remember(groupedRows, showBentoHero, slug) {
         fun isTimeframeWidget(w: DashboardWidgetConfig): Boolean =
             w.componentType in setOf("sensor", "battery", "charging", "chart") ||
@@ -745,13 +714,10 @@ fun DashboardPageShell(
     }
     val extraFilterAppliesToVisible = extraFilterSheetContent != null &&
         (extraFilterVisibleForKeys?.invoke(visibleKeys) ?: true)
-    val editAppliesToVisible = ui.editMode ||
-        (localPrefs.showDashboardEditButton && visibleKeys.any { it in dashboardWidgetRowKeys })
 
     val hasAnyFilterControl = timeframeAppliesToVisible ||
         efficiencyAppliesToVisible ||
-        extraFilterAppliesToVisible ||
-        editAppliesToVisible
+        extraFilterAppliesToVisible
     val showFab = hasAnyFilterControl && !showInitialSkeleton
 
     val fabLabel = remember(
@@ -801,14 +767,14 @@ fun DashboardPageShell(
                     start = 16.dp,
                     end = 16.dp,
                     top = 12.dp,
-                    bottom = if (hasAnyFilterControl) 92.dp else 20.dp,
+                    bottom = 96.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val hasTopHeader = showTitle || onOpenPhantomDrain != null || ui.editMode || extraHeaderContent != null
+                val hasTopHeader = showTitle || onOpenPhantomDrain != null || extraHeaderContent != null
                 if (hasTopHeader) {
-                    item(key = "header") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item(key = "header", contentType = "dashboard-header") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (showTitle || onOpenPhantomDrain != null) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -838,55 +804,13 @@ fun DashboardPageShell(
                                 }
                             }
 
-                            AnimatedVisibility(
-                                visible = ui.editMode,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut(),
-                            ) {
-                                ExpressiveCard(emphasized = true) {
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Customize Layout", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        haptics.click()
-                                                        showWidgetPalette = true
-                                                    },
-                                                    shape = RoundedCornerShape(999.dp),
-                                                ) { Text("+ Widget") }
-                                                Button(
-                                                    onClick = {
-                                                        haptics.confirm()
-                                                        viewModel.saveDashboardEdits(tabKey, slug)
-                                                    },
-                                                    shape = RoundedCornerShape(999.dp),
-                                                ) { Text("Save") }
-                                            }
-                                        }
-                                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                            listOf("live" to "Live", "plugged" to "Plugged", "unplugged" to "Unplugged").forEachIndexed { idx, (key, lbl) ->
-                                                SegmentedButton(
-                                                    selected = ui.scenarioPreview == key,
-                                                    onClick = {
-                                                        haptics.toggle(true)
-                                                        viewModel.setScenarioPreview(tabKey, slug, key)
-                                                    },
-                                                    shape = SegmentedButtonDefaults.itemShape(idx, 3),
-                                                ) { Text(lbl) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
                             extraHeaderContent?.invoke()
                         }
                     }
                 }
 
                 if (showBentoHero) {
-                    item(key = "bento-hero-$slug") {
+                    item(key = "bento-hero-$slug", contentType = "bento-hero") {
                         RenderBentoHeroForSlug(
                             slug = slug,
                             ui = ui,
@@ -898,7 +822,16 @@ fun DashboardPageShell(
                     }
                 }
 
-                items(groupedRows, key = { it.key }) { row ->
+                items(
+                    items = groupedRows,
+                    key = { it.key },
+                    contentType = { row ->
+                        when (row) {
+                            is WidgetRowItem.SensorPair -> "sensor-pair"
+                            is WidgetRowItem.Single -> "widget-${row.widget.componentType}"
+                        }
+                    },
+                ) { row ->
                     when (row) {
                         is WidgetRowItem.SensorPair -> {
                             Row(
@@ -906,7 +839,7 @@ fun DashboardPageShell(
                                     .fillMaxWidth()
                                     .height(IntrinsicSize.Min)
                                     .animateItem(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 RenderSensorWidget(
                                     widget = row.left,
@@ -936,36 +869,6 @@ fun DashboardPageShell(
                                 modifier = Modifier.animateItem(),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                if (ui.editMode) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (widget.fixedSize) {
-                                            Icon(Icons.Rounded.Lock, contentDescription = "Fixed size", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                haptics.click()
-                                                viewModel.moveWidgetUp(tabKey, slug, widget.id)
-                                            },
-                                            modifier = Modifier.size(32.dp),
-                                        ) {
-                                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                haptics.click()
-                                                viewModel.removeWidget(tabKey, slug, widget.id)
-                                            },
-                                            modifier = Modifier.size(32.dp),
-                                        ) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete widget", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
-
                                 when (widget.componentType) {
                                     "custom" -> when (widget.definitionId) {
                                         "overview.vehicle" -> OverviewVehicleWidget(
@@ -1004,7 +907,6 @@ fun DashboardPageShell(
                                     "chart" -> {
                                         val activeSlug = ui.selectedChartSlug
                                         val chartTitle = BundledCatalogs.bundledChartSlugs.firstOrNull { it.first == activeSlug }?.second ?: activeSlug
-                                        val isFav = ui.chartFavorites[widget.managedKey ?: widget.id] == activeSlug
                                         ExpressiveCard {
                                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                                 Row(
@@ -1045,20 +947,6 @@ fun DashboardPageShell(
                                                     ) {
                                                         IconButton(
                                                             onClick = {
-                                                                haptics.toggle(!isFav)
-                                                                viewModel.toggleFavoriteChart(tabKey, slug, widget.managedKey ?: widget.id, activeSlug)
-                                                            },
-                                                            modifier = Modifier.size(36.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                                                contentDescription = "Favorite chart",
-                                                                tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(20.dp),
-                                                            )
-                                                        }
-                                                        IconButton(
-                                                            onClick = {
                                                                 haptics.click()
                                                                 showChartSettings = true
                                                             },
@@ -1066,7 +954,7 @@ fun DashboardPageShell(
                                                         ) {
                                                             Icon(
                                                                 Icons.Rounded.Tune,
-                                                                contentDescription = "Chart settings",
+                                                                contentDescription = "Chart display options",
                                                                 modifier = Modifier.size(20.dp),
                                                             )
                                                         }
@@ -1103,7 +991,7 @@ fun DashboardPageShell(
                 if (extraBottomItems != null) {
                     extraBottomItems()
                 } else if (extraBottomContent != null) {
-                    item(key = "extra-bottom") { extraBottomContent() }
+                    item(key = "extra-bottom", contentType = "extra-bottom") { extraBottomContent() }
                 }
             }
             }
@@ -1119,7 +1007,7 @@ fun DashboardPageShell(
         ExpressiveDateFastScroller(
             listState = listState,
             entries = fastScrollEntries,
-            bottomClearanceDp = if (showFab) 92 else 20,
+            bottomClearanceDp = if (showFab) 96 else 24,
         )
     }
 
@@ -1151,13 +1039,13 @@ fun DashboardPageShell(
             },
             icon = {
                 Icon(
-                    imageVector = if (ui.editMode) Icons.Rounded.Check else Icons.Rounded.Tune,
+                    imageVector = Icons.Rounded.Tune,
                     contentDescription = "Filters & view options",
                 )
             },
-            text = { Text(if (ui.editMode) "Editing" else fabLabel) },
-            containerColor = if (ui.editMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-            contentColor = if (ui.editMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+            text = { Text(fabLabel) },
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         )
     }
     }
@@ -1261,26 +1149,6 @@ fun DashboardPageShell(
                 if (extraFilterAppliesToVisible) {
                     extraFilterSheetContent?.invoke(this)
                 }
-
-                if (editAppliesToVisible) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    FilledTonalButton(
-                        onClick = {
-                            haptics.toggle(!ui.editMode)
-                            viewModel.toggleEditMode(tabKey, slug, !ui.editMode)
-                            showFilterSheet = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            imageVector = if (ui.editMode) Icons.Rounded.Check else Icons.Rounded.DashboardCustomize,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (ui.editMode) "Done Customizing Layout" else "Customize Dashboard Layout")
-                    }
-                }
             }
         }
     }
@@ -1344,31 +1212,6 @@ fun DashboardPageShell(
             )
         }
     }
-
-    if (showWidgetPalette) {
-        SearchablePickerSheet(
-            title = "Add Widget",
-            items = BundledCatalogs.sensorDefinitions,
-            selectedItem = null,
-            itemLabel = { it.label },
-            itemSubtitle = { "${it.source} · ${it.id}" },
-            onSelect = { def ->
-                haptics.confirm()
-                viewModel.addWidget(
-                    tabKey,
-                    slug,
-                    DashboardWidgetConfig(
-                        id = "w-${System.currentTimeMillis()}",
-                        componentType = "sensor",
-                        definitionId = def.id,
-                        title = def.label,
-                        icon = def.icon,
-                    ),
-                )
-            },
-            onDismiss = { showWidgetPalette = false },
-        )
-    }
 }
 
 @Composable
@@ -1399,13 +1242,13 @@ private fun RenderBentoHeroForSlug(
                 iconName = "battery",
                 valueColorOverride = batteryHealthStatusColor(b?.healthPct),
                 secondaryStats = listOf(
-                    BentoHeroStat("Usable Capacity", UnitConverter.formatEnergy(b?.usableCapacityKwh)),
+                    BentoHeroStat("Usable", UnitConverter.formatEnergy(b?.usableCapacityKwh)),
                     BentoHeroStat(
-                        "Est. Degradation",
+                        "Degradation",
                         b?.estimatedDegradationPct?.let { "${"%.1f".format(it)}%" } ?: UnitConverter.NO_DATA,
                         valueColor = degColor,
                     ),
-                    BentoHeroStat("Max Est. Range", UnitConverter.formatDistance(resolvedMaxRange, units, decimals = 0)),
+                    BentoHeroStat("Max Range", UnitConverter.formatDistance(resolvedMaxRange, units, decimals = 0)),
                 ),
             )
         }

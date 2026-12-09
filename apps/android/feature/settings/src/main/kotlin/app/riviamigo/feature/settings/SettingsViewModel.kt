@@ -24,7 +24,6 @@ enum class SettingsSection(
     BACKUP("backup", "Backup & Restore", "database", adminOnly = true),
     CHARGING("charging", "Charging", "zap"),
     CHARTS("charts", "Charts", "bar-chart"),
-    DASHBOARDS("dashboards", "Dashboards", "gauge"),
     EXTERNAL("external", "External Connections", "globe", adminOnly = true),
     JOBS("jobs", "Jobs", "jobs"),
     OWNERSHIP("ownership", "Ownership", "dollar-sign"),
@@ -50,7 +49,6 @@ data class SettingsUiState(
     val restorePreflight: RestorePreflightResponse? = null,
     val chargingNetworks: List<ChargingNetworkStat> = emptyList(),
     val charts: List<ChartRecord> = emptyList(),
-    val dashboards: List<DashboardRecord> = emptyList(),
     val externalConnections: ExternalConnectionsResponse = ExternalConnectionsResponse(),
     val updateCheck: UpdateCheckSettings = UpdateCheckSettings(),
     val jobs: List<MaintenanceJobRecord> = emptyList(),
@@ -125,10 +123,6 @@ class SettingsViewModel @Inject constructor(
                     SettingsSection.CHARTS -> {
                         val charts = telemetryRepo.api.listCharts()
                         _ui.update { it.copy(charts = charts) }
-                    }
-                    SettingsSection.DASHBOARDS -> {
-                        val d = telemetryRepo.api.listDashboards()
-                        _ui.update { it.copy(dashboards = d) }
                     }
                     SettingsSection.EXTERNAL -> {
                         val ext = telemetryRepo.api.getExternalConnections()
@@ -217,7 +211,6 @@ class SettingsViewModel @Inject constructor(
     // --- One-Shot Immediate Actions ---
 
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { appPrefs.setDynamicColorEnabled(enabled) }
-    fun setShowDashboardEdit(show: Boolean) = viewModelScope.launch { appPrefs.setShowDashboardEditButton(show) }
     fun setThemeMode(mode: String) = viewModelScope.launch { sessionRepo.updateThemeMode(mode) }
     fun selectTheme(selection: ThemeSelectionV2) = viewModelScope.launch { sessionRepo.updateThemeSelection(selection) }
 

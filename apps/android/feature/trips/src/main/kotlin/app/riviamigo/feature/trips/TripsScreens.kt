@@ -68,9 +68,26 @@ class TripsViewModel @Inject constructor(
     val sessionState = sessionRepo.state
 
     fun load(vehicleId: String, preset: String, forceRefresh: Boolean = false) {
-        val s = _ui.value
+        var s = _ui.value
         val key = "$vehicleId:$preset:${s.search}:${s.selectedTagIds.sorted().joinToString(",")}:${s.untaggedOnly}"
-        val sameKey = s.loadedKey == key && s.loadedAtMs > 0L
+        if (s.trips.isEmpty() && s.search.isBlank() && s.selectedTagIds.isEmpty() && !s.untaggedOnly) {
+            val p = preset.trim().lowercase()
+            val cachedTrips = telemetryRepo.peekCached<PaginatedTripsResponse>("trips:$vehicleId:$p:1:::false")
+            val cachedMap = telemetryRepo.peekCached<TripsMapResponse>("trips_map:$vehicleId:$p")
+            if (cachedTrips != null || cachedMap != null) {
+                _ui.update { cur ->
+                    cur.copy(
+                        trips = cachedTrips?.data ?: cur.trips,
+                        mapRoutes = cachedMap?.routes ?: cur.mapRoutes,
+                        loading = false,
+                        loadedKey = key,
+                        loadedAtMs = 1L,
+                    )
+                }
+                s = _ui.value
+            }
+        }
+        val sameKey = s.loadedKey == key && s.loadedAtMs > 1L
         if (!forceRefresh && sameKey && (System.currentTimeMillis() - s.loadedAtMs) <= TelemetryRepository.FRESHNESS_MS) {
             return
         }
@@ -86,9 +103,8 @@ class TripsViewModel @Inject constructor(
                 untagged = s.untaggedOnly,
                 forceRefresh = forceRefresh,
             )
-            val routes = runCatching {
-                telemetryRepo.api.getTripsMap(vehicleId, tf.resolvedFromIso, tf.resolvedToIso, tf.lifetime.takeIf { it }).routes
-            }.getOrDefault(s.mapRoutes)
+            val routes = telemetryRepo.getTripsMap(vehicleId, tf, forceRefresh = forceRefresh)
+                .getOrNull()?.routes ?: s.mapRoutes
             val tags = runCatching { telemetryRepo.api.listTripTags(vehicleId).tags }.getOrDefault(s.tags)
             _ui.update {
                 it.copy(
@@ -387,47 +403,44 @@ fun TripsDashboardScreen(
             vehicle?.id?.let { tripsViewModel.load(it, localPrefs.selectedTimeframePreset, forceRefresh = true) }
         },
         extraBottomItems = {
-            // Unified Efficiency Analytics (only unique metrics + charts — never repeats Distance, Trips, or Avg Efficiency)
-            item(key = "trips-efficiency-analytics") {
+            // Unified Efficiency Analytics (unique metrics + charts — never repeats Distance, Trips, Avg or Gross Efficiency)
+            item(key = "trips-efficiency-analytics", contentType = "trips-efficiency-analytics") {
                 val eff = dashUi?.efficiencySummary
-                val grossWhMi = dashUi?.metricValues?.get("avg_gross_efficiency")
                 val avgTempC = dashUi?.metricValues?.get("avg_outside_temp_c")
                 val bestP10 = eff?.resolvedP10WhMi
                 val worstP90 = eff?.resolvedP90WhMi
                 val modes = dashUi?.efficiencyByMode.orEmpty()
-                val showGross = "avg_gross_efficiency" !in existingSensorIds
                 val showTemp = "avg_outside_temp_c" !in existingSensorIds
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveSectionHeader(
                         title = "Efficiency Analytics",
                         subtitle = UnitConverter.efficiencyUnitLabel(effectiveUnits),
                     )
 
-                    if (showGross || showTemp) {
+                    if (bestP10 != null || showTemp) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (showGross) {
-                                SensorChipCard(
-                                    label = "Gross Efficiency",
-                                    value = UnitConverter.formatEfficiencyFromWhPerMi(grossWhMi, effectiveUnits),
-                                    subtitle = bestP10?.let { "Best ${UnitConverter.formatEfficiencyFromWhPerMi(it, effectiveUnits)}" },
-                                    iconName = "activity",
-                                    seriesSlot = "series-05",
-                                    valueColorOverride = efficiencyStatusColor(grossWhMi),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                            SensorChipCard(
+                                label = "Best Efficiency",
+                                value = UnitConverter.formatEfficiencyFromWhPerMi(bestP10, effectiveUnits),
+                                subtitle = worstP90?.let { "P90 ${UnitConverter.formatEfficiencyFromWhPerMi(it, effectiveUnits)}" },
+                                iconName = "trending-up",
+                                valueColorOverride = efficiencyStatusColor(bestP10),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
                             if (showTemp) {
+                                val tripSampleCount = dashUi?.metricValues?.get("total_trips")?.toInt()
                                 SensorChipCard(
-                                    label = "Avg Outside Temp",
-                                    value = UnitConverter.formatTemperature(avgTempC, effectiveUnits),
-                                    subtitle = worstP90?.let { "P90 ${UnitConverter.formatEfficiencyFromWhPerMi(it, effectiveUnits)}" },
+                                    label = "Outside Temp",
+                                    value = UnitConverter.formatTemperature(avgTempC, effectiveUnits, decimals = 0),
+                                    subtitle = tripSampleCount?.let { "$it trips sampled" },
                                     iconName = "thermometer",
-                                    seriesSlot = "series-06",
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
                                 )
                             }
                         }
@@ -505,8 +518,8 @@ fun TripsDashboardScreen(
                 }
             }
 
-            item(key = "trips-route-map") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "trips-route-map", contentType = "trips-route-map") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveSectionHeader(
                         title = "Route Map",
                         subtitle = "${routeOverlays.size} route${if (routeOverlays.size == 1) "" else "s"} in timeframe",
@@ -528,7 +541,7 @@ fun TripsDashboardScreen(
 
             // Batch tagging toolbar when trips are selected
             if (ui.selectedTripIds.isNotEmpty() && vehicle?.canManage == true) {
-                item(key = "trips-batch-toolbar") {
+                item(key = "trips-batch-toolbar", contentType = "trips-batch-toolbar") {
                     ExpressiveCard(emphasized = true) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -557,11 +570,12 @@ fun TripsDashboardScreen(
                 }
             }
 
-            item(key = "trips-list-header") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "trips-list-header", contentType = "trips-list-header") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveSectionHeader(
                         title = "Recorded Trips",
-                        subtitle = "${ui.trips.size} trip${if (ui.trips.size == 1) "" else "s"}",
+                        subtitle = "${ui.trips.size} trip${if (ui.trips.size == 1) "" else "s"}" +
+                            if (vehicle?.canManage == true && ui.trips.isNotEmpty() && ui.selectedTripIds.isEmpty()) " · Long-press to tag" else "",
                     )
 
                     if (vehicle != null) {
@@ -588,7 +602,7 @@ fun TripsDashboardScreen(
             }
 
             if (ui.error != null) {
-                item(key = "trips-error") {
+                item(key = "trips-error", contentType = "trips-error") {
                     ExpressiveErrorCard(
                         title = "Couldn't load trips",
                         message = ui.error!!,
@@ -596,7 +610,7 @@ fun TripsDashboardScreen(
                     )
                 }
             } else if (!ui.loading && ui.trips.isEmpty()) {
-                item(key = "trips-empty") {
+                item(key = "trips-empty", contentType = "trips-empty") {
                     ExpressiveEmptyState(
                         icon = Icons.Rounded.Route,
                         title = "No trips in this timeframe",
@@ -605,17 +619,40 @@ fun TripsDashboardScreen(
                 }
             }
 
-            itemsIndexed(ui.trips, key = { _, trip -> trip.id }) { _, trip ->
+            itemsIndexed(
+                items = ui.trips,
+                key = { _, trip -> trip.id },
+                contentType = { _, _ -> "trip-card" },
+            ) { _, trip ->
+                val isMultiSelectActive = ui.selectedTripIds.isNotEmpty()
                 val checked = trip.id in ui.selectedTripIds
                 val eff = trip.resolvedEfficiencyWhMi
-                val socSummary = if (trip.socStart != null && trip.socEnd != null) {
-                    "${trip.socStart!!.toInt()}% → ${trip.socEnd!!.toInt()}%"
-                } else null
+                val socSummary = remember(trip.socStart, trip.socEnd) {
+                    if (trip.socStart != null && trip.socEnd != null) {
+                        "${trip.socStart!!.toInt()}% → ${trip.socEnd!!.toInt()}%"
+                    } else null
+                }
+                val formattedStart = remember(trip.startedAt) { UnitConverter.formatHumanDateTime(trip.startedAt) }
+                val formattedDuration = remember(trip.durationSeconds) { UnitConverter.formatDurationSeconds(trip.durationSeconds) }
+                val formattedDistance = remember(trip.distanceMiles, units) { UnitConverter.formatDistance(trip.distanceMiles, units) }
+                val formattedEff = remember(eff, units, localPrefs.efficiencyDisplayOverride) {
+                    UnitConverter.formatEfficiencyFromWhPerMi(eff, units, localPrefs.efficiencyDisplayOverride)
+                }
 
                 ExpressiveCard(
                     emphasized = checked,
                     shape = RoundedCornerShape(22.dp),
-                    onClick = { onOpenTrip(trip.id) },
+                    onClick = {
+                        if (isMultiSelectActive && vehicle?.canManage == true) {
+                            haptics.toggle(!checked)
+                            tripsViewModel.toggleTripSelection(trip.id)
+                        } else {
+                            onOpenTrip(trip.id)
+                        }
+                    },
+                    onLongClick = if (vehicle?.canManage == true) {
+                        { tripsViewModel.toggleTripSelection(trip.id) }
+                    } else null,
                     modifier = Modifier
                         .animateItem()
                         .riviamigoSharedBounds("trip-${trip.id}"),
@@ -626,7 +663,7 @@ fun TripsDashboardScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Top meta row: Date & Duration + optional multi-select checkbox
+                        // Top meta row: Date & Duration + contextual multi-select checkbox (long-press mode only)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -638,25 +675,24 @@ fun TripsDashboardScreen(
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(
-                                    text = UnitConverter.formatHumanDateTime(trip.startedAt),
+                                    text = formattedStart,
                                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
-                                val duration = UnitConverter.formatDurationSeconds(trip.durationSeconds)
-                                if (duration != UnitConverter.NO_DATA) {
+                                if (formattedDuration != UnitConverter.NO_DATA) {
                                     Text("·", color = MaterialTheme.colorScheme.outline)
                                     Text(
-                                        text = duration,
+                                        text = formattedDuration,
                                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
                                 }
                             }
-                            if (vehicle?.canManage == true) {
+                            if (isMultiSelectActive && vehicle?.canManage == true) {
                                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                                     Checkbox(
                                         checked = checked,
@@ -690,7 +726,7 @@ fun TripsDashboardScreen(
                             ) {
                                 TripCardMetric(
                                     label = "Distance",
-                                    value = UnitConverter.formatDistance(trip.distanceMiles, units),
+                                    value = formattedDistance,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Box(
@@ -701,7 +737,7 @@ fun TripsDashboardScreen(
                                 )
                                 TripCardMetric(
                                     label = "Efficiency",
-                                    value = UnitConverter.formatEfficiencyFromWhPerMi(eff, units, localPrefs.efficiencyDisplayOverride),
+                                    value = formattedEff,
                                     valueColor = eff?.let { efficiencyStatusColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
                                 )

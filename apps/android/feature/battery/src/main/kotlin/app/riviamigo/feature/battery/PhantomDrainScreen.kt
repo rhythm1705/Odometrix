@@ -123,11 +123,36 @@ class PhantomDrainViewModel @Inject constructor(
         preset: String = "30d",
         userRefresh: Boolean = false,
     ) {
-        val cur = _ui.value
+        var cur = _ui.value
+        if (cur.periods.isEmpty() && cur.parkedEnergy == null && !includeExcluded) {
+            val p = preset.trim().lowercase()
+            val cachedDrain = telemetryRepo.peekCached<IdleDrainResponse>("idle_drain:$vehicleId:$p:false")
+            val cachedParked = telemetryRepo.peekCached<ParkedEnergyResponse>("parked_energy:$vehicleId:$p")
+            if (cachedDrain != null || cachedParked != null) {
+                val samples = cachedParked?.samples.orEmpty()
+                _ui.update { state ->
+                    state.copy(
+                        loading = false,
+                        loadedAtMs = 1L,
+                        loadedVehicleId = vehicleId,
+                        loadedIncludeExcluded = false,
+                        loadedPreset = preset,
+                        periods = cachedDrain?.periods ?: state.periods,
+                        parkedEnergy = cachedParked ?: state.parkedEnergy,
+                        selectedParkedWindow = if (!state.userPickedWindow && samples.isNotEmpty()) {
+                            chooseDefaultParkedWindow(samples)
+                        } else {
+                            state.selectedParkedWindow
+                        },
+                    )
+                }
+                cur = _ui.value
+            }
+        }
         val sameKey = cur.loadedVehicleId == vehicleId &&
             cur.loadedIncludeExcluded == includeExcluded &&
             cur.loadedPreset == preset &&
-            cur.loadedAtMs > 0L
+            cur.loadedAtMs > 1L
         if (!userRefresh && sameKey && (System.currentTimeMillis() - cur.loadedAtMs) <= TelemetryRepository.FRESHNESS_MS) {
             return
         }
@@ -247,7 +272,7 @@ fun LazyListScope.phantomDrainSectionItems(
     // Rivian-Reported Parked Energy (Parallax)
     val parkedSamples = ui.parkedEnergy?.samples.orEmpty()
     if (parkedSamples.isNotEmpty()) {
-        item(key = "phantom-parked-energy") {
+        item(key = "phantom-parked-energy", contentType = "phantom-parked-energy") {
             val tokens = RiviamigoTheme.tokens
             val haptics = rememberAppHaptics()
             val windows = listOf("since_parked" to "Since parked", "8h" to "8 hours", "24h" to "24 hours")
@@ -370,7 +395,7 @@ fun LazyListScope.phantomDrainSectionItems(
     }
 
     // 4 Estimate KPI chips with semantic colors
-    item(key = "phantom-kpis") {
+    item(key = "phantom-kpis", contentType = "phantom-kpis") {
         val tokens = RiviamigoTheme.tokens
         val drainToneColor = when {
             avgDrainPerHr == null -> null
@@ -424,7 +449,7 @@ fun LazyListScope.phantomDrainSectionItems(
 
     // Phantom drain trend chart
     if (ui.periods.isNotEmpty()) {
-        item(key = "phantom-chart") {
+        item(key = "phantom-chart", contentType = "phantom-chart") {
             val tokens = RiviamigoTheme.tokens
             val drainTrendSeries = remember(ui.periods, tokens.statusWarning) {
                 listOf(
@@ -505,7 +530,11 @@ fun LazyListScope.phantomDrainSectionItems(
     }
 
     // Idle drain sessions list matching Trips & Charge Sessions Expressive cards
-    itemsIndexed(filtered, key = { _, p -> "phantom-${p.id ?: p.startedAt}" }) { _, p ->
+    itemsIndexed(
+        items = filtered,
+        key = { _, p -> "phantom-${p.id ?: p.startedAt}" },
+        contentType = { _, _ -> "idle-drain-card" },
+    ) { _, p ->
         IdleSessionCard(
             period = p,
             units = units,

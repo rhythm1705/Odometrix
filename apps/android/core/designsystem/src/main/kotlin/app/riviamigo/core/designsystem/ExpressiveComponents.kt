@@ -18,10 +18,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -158,15 +160,20 @@ fun socStatusColor(soc: Double?): Color {
 }
 
 @Composable
-fun tirePressureStatusColor(psi: Double?, status: String?): Color {
+fun tirePressureStatusColor(
+    psi: Double?,
+    status: String?,
+    peerAveragePsi: Double? = null,
+): Color {
     val tokens = RiviamigoTheme.tokens
     val normalized = status?.lowercase().orEmpty()
+    val peerDelta = if (psi != null && peerAveragePsi != null) abs(psi - peerAveragePsi) else 0.0
     return when {
         normalized.contains("crit") || normalized.contains("low") || normalized.contains("flat") -> tokens.statusDanger
         normalized.contains("warn") || normalized.contains("high") -> tokens.statusWarning
         psi == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        psi < 38.0 -> tokens.statusDanger
-        psi < 42.0 || psi > 54.0 -> tokens.statusWarning
+        psi < 36.0 -> tokens.statusDanger
+        psi < 40.0 || psi > 54.0 || peerDelta > 2.5 -> tokens.statusWarning
         else -> tokens.statusPositive
     }
 }
@@ -436,13 +443,14 @@ fun expressiveGroupedItemShape(index: Int, count: Int): RoundedCornerShape = whe
  * (`surfaceContainerLow` / `surfaceContainerHigh` with subtle `primaryContainer` tint) and
  * spring press-scale + tactile haptic feedback when interactive.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ExpressiveCard(
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
     shape: Shape = MaterialTheme.shapes.large,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = RiviamigoTheme.tokens
@@ -458,7 +466,39 @@ fun ExpressiveCard(
         containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
-    if (onClick != null) {
+    if (onLongClick != null && onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.982f else 1f,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "card-press-scale",
+        )
+        Card(
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(shape)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    onClick = {
+                        haptics.click()
+                        onClick()
+                    },
+                    onLongClick = {
+                        haptics.confirm()
+                        onLongClick()
+                    },
+                ),
+            shape = shape,
+            colors = colors,
+            content = content,
+        )
+    } else if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val pressed by interactionSource.collectIsPressedAsState()
         val scale by animateFloatAsState(
@@ -653,7 +693,7 @@ fun BentoHeroCard(
                                         text = stat.label,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
@@ -978,7 +1018,7 @@ fun SensorChipCard(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     iconName: String? = null,
-    seriesSlot: String = "series-01",
+    @Suppress("UNUSED_PARAMETER") seriesSlot: String = "series-01",
     accentBorder: Boolean = false,
     valueColorOverride: Color? = null,
     infoExplanation: String? = null,
@@ -987,17 +1027,9 @@ fun SensorChipCard(
 ) {
     val tokens = RiviamigoTheme.tokens
     val haptics = rememberAppHaptics()
-    val slotColor = tokens.seriesColor(seriesSlot)
-    val iconTint = when {
-        valueColorOverride != null -> valueColorOverride
-        tokens.isRad -> slotColor
-        else -> MaterialTheme.colorScheme.onSecondaryContainer
-    }
-    val iconContainer = when {
-        valueColorOverride != null -> valueColorOverride.copy(alpha = if (tokens.isDark) 0.20f else 0.14f)
-        tokens.isRad -> slotColor.copy(alpha = if (tokens.isDark) 0.20f else 0.14f)
-        else -> MaterialTheme.colorScheme.secondaryContainer
-    }
+    val resolvedIconName = iconName?.takeIf { it.isNotBlank() } ?: "gauge"
+    val iconTint = MaterialTheme.colorScheme.onSecondaryContainer
+    val iconContainer = MaterialTheme.colorScheme.secondaryContainer
     var showInfo by remember { mutableStateOf(false) }
 
     val containerColor = if (accentBorder) {
@@ -1039,20 +1071,18 @@ fun SensorChipCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        if (iconName != null) {
-                            Surface(
-                                shape = CircleShape,
-                                color = iconContainer,
-                                modifier = Modifier.size(30.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    AppIcon(
-                                        name = iconName,
-                                        contentDescription = null,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
+                        Surface(
+                            shape = CircleShape,
+                            color = iconContainer,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AppIcon(
+                                    name = resolvedIconName,
+                                    contentDescription = null,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                         Text(
@@ -1102,8 +1132,7 @@ fun SensorChipCard(
                         color = if (isUnavailable) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
-                            valueColorOverride
-                                ?: if (tokens.isRad && !tokens.isDark && accentBorder) slotColor else MaterialTheme.colorScheme.onSurface
+                            valueColorOverride ?: MaterialTheme.colorScheme.onSurface
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

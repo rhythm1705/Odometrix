@@ -311,8 +311,29 @@ data class VehicleStatus(
 
     val isPreconditioningActive: Boolean
         get() = cabinPreconStatus?.trim()?.lowercase()?.let {
-            it.isNotEmpty() && it != "off" && it != "none" && it != "inactive" && it != "false" && it != "unavailable"
+            it.isNotEmpty() &&
+                it !in setOf("off", "none", "inactive", "false", "unavailable", "unknown", "idle", "undefined")
         } == true
+
+    /**
+     * Human-friendly label for active cabin preconditioning / climate mode, avoiding raw
+     * telemetry enum phrasing such as "User Selected".
+     */
+    val resolvedPreconditioningLabel: String?
+        get() {
+            if (!isPreconditioningActive) return null
+            val rawType = cabinPreconType?.trim()?.lowercase().orEmpty()
+            val rawStatus = cabinPreconStatus?.trim()?.lowercase().orEmpty()
+            return when {
+                rawType == "user_selected" || rawStatus == "user_selected" -> "Climate: Manual"
+                rawType.contains("sched") || rawStatus.contains("sched") -> "Scheduled Climate"
+                rawType.contains("fast") || rawType.contains("charge") || rawType.contains("batt") -> "Battery Preconditioning"
+                rawType.isNotEmpty() && rawType !in setOf("undefined", "unknown", "none", "off") ->
+                    "Climate: ${cabinPreconType.humanizeTelemetry()}"
+                rawStatus in setOf("on", "active", "running", "true", "preconditioning") -> "Preconditioning"
+                else -> "Climate: ${cabinPreconStatus.humanizeTelemetry()}"
+            }
+        }
 
     val openDoorLabels: List<String>
         get() = listOfNotNull(

@@ -330,6 +330,15 @@ fun RiviamigoMapSurface(
                 }
             }
 
+            // Dismiss the loading veil promptly once routes are rendered or after a short settle timeout
+            // so cached/visible polylines are never hidden behind a lingering "Loading map" overlay.
+            LaunchedEffect(styleUrl, validRoutes.isNotEmpty()) {
+                if (!mapReady) {
+                    kotlinx.coroutines.delay(if (validRoutes.isNotEmpty()) 450L else 1200L)
+                    mapReady = true
+                }
+            }
+
             MaplibreMap(
                 modifier = Modifier.fillMaxSize(),
                 baseStyle = BaseStyle.Uri(styleUrl),
@@ -602,8 +611,10 @@ fun RiviamigoMapSurface(
         // Optional bottom overlay (OverviewDriveWave)
         bottomOverlay?.invoke(this)
 
-        // Material 3 Expressive Loading overlay
-        if (loading || (!isPreview && !mapReady && allGeoPoints.isNotEmpty())) {
+        // Material 3 Expressive Loading overlay — dismisses as soon as routes/tiles are ready
+        val showLoadingVeil = (loading && validRoutes.isEmpty() && vehicleLocation == null) ||
+            (!isPreview && !mapReady && allGeoPoints.isNotEmpty())
+        if (showLoadingVeil) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

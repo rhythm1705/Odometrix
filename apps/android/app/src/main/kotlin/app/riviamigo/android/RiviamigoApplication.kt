@@ -10,6 +10,10 @@ import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
@@ -22,6 +26,8 @@ class RiviamigoApplication : Application(), SingletonImageLoader.Factory, Config
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -29,7 +35,10 @@ class RiviamigoApplication : Application(), SingletonImageLoader.Factory, Config
 
     override fun onCreate() {
         super.onCreate()
-        WidgetSyncWorker.schedulePeriodic(this)
+        // Defer periodic WorkManager scheduling off the main thread for instant cold start
+        appInitScope.launch {
+            runCatching { WidgetSyncWorker.schedulePeriodic(this@RiviamigoApplication) }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

@@ -386,13 +386,21 @@ data class ChargeSessionSummary(
     val resolvedCostUsd: Double? get() = costUsd ?: costOverrideUsd ?: rivianPaidTotal
     val durationSeconds: Long? get() = (durationMinutes ?: durationMin)?.let { (it * 60.0).toLong() }
     val resolvedEnergyKwh: Double? get() = kwhAdded ?: energyAddedKwh ?: energyAddedWhLegacy?.let { it / 1000.0 }
-    val resolvedPeakPowerKw: Double? get() = maxChargeRateKw ?: peakPowerKw
     val resolvedAveragePowerKw: Double?
         get() {
             val kwh = resolvedEnergyKwh?.takeIf { it > 0.0 } ?: return null
             val secs = durationSeconds?.takeIf { it >= 60L } ?: return null
             val avg = kwh / (secs / 3600.0)
             return avg.takeIf { it.isFinite() && it > 0.0 }
+        }
+    val resolvedPeakPowerKw: Double?
+        get() {
+            val rawPeak = (maxChargeRateKw ?: peakPowerKw)?.takeIf { it.isFinite() && it > 0.0 }
+            val avg = resolvedAveragePowerKw
+            return when {
+                rawPeak != null && avg != null -> maxOf(rawPeak, avg)
+                else -> rawPeak
+            }
         }
     val rangeAddedMiles: Double? get() = rangeAddedKm?.let { it / UnitConverter.MILES_TO_KM }
     val displayLocation: String

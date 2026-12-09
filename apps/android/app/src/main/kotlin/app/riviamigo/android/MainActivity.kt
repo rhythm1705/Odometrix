@@ -1,5 +1,6 @@
 package app.riviamigo.android
 
+import android.app.UiModeManager
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
@@ -112,11 +114,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 data class PendingOidcDeepLink(
     val exchangeCode: String?,
@@ -227,6 +232,12 @@ class AppShellViewModel @Inject constructor(
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var sessionRepo: RiviamigoSessionRepository
+    @Inject lateinit var telemetryRepo: TelemetryRepository
+    @Inject lateinit var appPrefs: AppPreferencesRepository
+
+    @Volatile private var isLocalCacheHydrated: Boolean = false
+    private var bootThemeMode by mutableStateOf<String?>(null)
+    private var lastAppliedNightMode: String? = null
 
     private val incomingOidc = MutableStateFlow<PendingOidcDeepLink?>(null)
     private val incomingOidcFlow = incomingOidc.asStateFlow()
@@ -235,27 +246,74 @@ class MainActivity : ComponentActivity() {
     private val incomingNavTab = MutableStateFlow<String?>(null)
     private val incomingNavTabFlow = incomingNavTab.asStateFlow()
 
+    private fun applyAppNightMode(mode: String) {
+        val normalized = mode.trim().lowercase().ifBlank { "system" }
+        if (lastAppliedNightMode == normalized) return
+        lastAppliedNightMode = normalized
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val uiModeManager = getSystemService(UiModeManager::class.java) ?: return
+            val target = when (normalized) {
+                "light" -> UiModeManager.MODE_NIGHT_NO
+                "dark" -> UiModeManager.MODE_NIGHT_YES
+                else -> UiModeManager.MODE_NIGHT_AUTO
+            }
+            runCatching { uiModeManager.setApplicationNightMode(target) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        splashScreen.setKeepOnScreenCondition { !sessionRepo.state.value.hydrated }
+        splashScreen.setKeepOnScreenCondition { !isLocalCacheHydrated }
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
         parseIntent(intent)
 
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                withTimeoutOrNull(650.milliseconds) {
+                    val prefs = runCatching { appPrefs.readSnapshot() }.getOrDefault(LocalAppPreferences())
+                    withContext(Dispatchers.Main) {
+                        bootThemeMode = prefs.savedThemeMode
+                    }
+                    val hydratedSession = sessionRepo.state.first { it.hydrated }
+                    if (hydratedSession.isAuthenticated) {
+                        withContext(Dispatchers.Main) {
+                            bootThemeMode = hydratedSession.themePreferenceV2.mode
+                        }
+                        val vehicleId = hydratedSession.selectedVehicleId
+                        if (!vehicleId.isNullOrBlank()) {
+                            telemetryRepo.prehydrateDiskCache(vehicleId, prefs.selectedTimeframePreset)
+                        }
+                    }
+                }
+            } finally {
+                isLocalCacheHydrated = true
+            }
+        }
+
         setContent {
             val shellVm: AppShellViewModel = hiltViewModel()
             val session by shellVm.sessionState.collectAsState()
             val localPrefs by shellVm.localPrefs.collectAsState()
 
-            val effectiveThemeMode = if (session.isAuthenticated) session.themePreferenceV2.mode else "dark"
+            val effectiveThemeMode = when {
+                session.isAuthenticated -> session.themePreferenceV2.mode
+                !localPrefs.savedThemeMode.isNullOrBlank() -> localPrefs.savedThemeMode!!
+                !bootThemeMode.isNullOrBlank() -> bootThemeMode!!
+                else -> "system"
+            }
             val systemDark = isSystemInDarkTheme()
             val isDark = when (effectiveThemeMode) {
                 "light" -> false
                 "dark" -> true
                 else -> systemDark
+            }
+
+            LaunchedEffect(effectiveThemeMode) {
+                applyAppNightMode(effectiveThemeMode)
             }
 
             DisposableEffect(isDark) {

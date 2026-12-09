@@ -6,9 +6,14 @@ import app.riviamigo.core.data.cache.RiviamigoOfflineDatabase
 import app.riviamigo.core.model.*
 import app.riviamigo.core.network.AuthSessionStore
 import app.riviamigo.core.network.RiviamigoApiClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
@@ -270,4 +275,96 @@ class TelemetryRepository(
         fetchWithOfflineCache("parked_energy:$vehicleId:${tf.preset}", forceRefresh = forceRefresh) {
             api.getParkedEnergy(vehicleId, tf.resolvedFromIso, tf.resolvedToIso)
         }
+
+    suspend fun getMetricsBatch(
+        vehicleId: String,
+        tf: TimeframeBounds,
+        forceRefresh: Boolean = false,
+    ): Result<Map<String, Double?>> =
+        fetchWithOfflineCache("metrics_batch:$vehicleId:${tf.preset}", forceRefresh = forceRefresh) {
+            api.fetchMetricsBatch(
+                MetricsBatchRequest(
+                    vehicleId = vehicleId,
+                    metrics = listOf(
+                        MetricBatchItem("total_miles", includeLatest = true, includeSeries = false),
+                        MetricBatchItem("trip_miles", includeLatest = true, includeSeries = false),
+                        MetricBatchItem("total_trips", includeLatest = true, includeSeries = false),
+                        MetricBatchItem("avg_efficiency", includeLatest = true, includeSeries = false),
+                        MetricBatchItem("avg_gross_efficiency", includeLatest = true, includeSeries = false),
+                        MetricBatchItem("avg_outside_temp_c", includeLatest = true, includeSeries = false),
+                        MetricBatchItem("avg_trip_duration", includeLatest = true, includeSeries = false),
+                    ),
+                    from = tf.resolvedFromIso,
+                    to = tf.resolvedToIso,
+                    lifetime = tf.lifetime.takeIf { it },
+                ),
+            ).values.associate { it.metric to it.value }
+        }
+
+    suspend fun getEfficiencyByMode(
+        vehicleId: String,
+        tf: TimeframeBounds,
+        forceRefresh: Boolean = false,
+    ): Result<List<EfficiencyByModePoint>> =
+        fetchWithOfflineCache("eff_mode:$vehicleId:${tf.preset}", forceRefresh = forceRefresh) {
+            api.getEfficiencyByMode(
+                vehicleId,
+                tf.resolvedFromIso,
+                tf.resolvedToIso,
+                tf.lifetime.takeIf { it },
+            )
+        }
+
+    suspend fun getTripsMap(
+        vehicleId: String,
+        tf: TimeframeBounds,
+        forceRefresh: Boolean = false,
+    ): Result<TripsMapResponse> =
+        fetchWithOfflineCache("trips_map:$vehicleId:${tf.preset}", forceRefresh = forceRefresh) {
+            api.getTripsMap(
+                vehicleId,
+                tf.resolvedFromIso,
+                tf.resolvedToIso,
+                tf.lifetime.takeIf { it },
+            )
+        }
+
+    private suspend inline fun <reified T : Any> hydrateOneFromDisk(uid: String, cacheKey: String) {
+        val memKey = "$uid::$cacheKey"
+        if (memoryCache.containsKey(memKey)) return
+        val cached = runCatching { snapshotDao.get(uid, cacheKey) }.getOrNull() ?: return
+        if (System.currentTimeMillis() - cached.cachedAtEpochMs > RiviamigoOfflineDatabase.OFFLINE_TTL_MS) return
+        val decoded = runCatching { json.decodeFromString<T>(cached.payloadJson) }.getOrNull() ?: return
+        // Seed with cachedAtMs = 0L so Frame 1 can peek instantly while SWR still refreshes in background.
+        memoryCache.putIfAbsent(memKey, MemoryEntry(decoded, 0L))
+    }
+
+    /**
+     * Pre-hydrates the in-memory cache from Room [OfflineSnapshotDao] on [Dispatchers.IO] during
+     * SplashScreen so Vehicle, Battery, Charging, and Trips render real cached data on Frame 1
+     * with zero skeleton flash, followed by a silent background refresh.
+     */
+    suspend fun prehydrateDiskCache(vehicleId: String, preset: String) = withContext(Dispatchers.IO) {
+        val uid = currentUserId()
+        val p = preset.trim().lowercase().ifBlank { "30d" }
+        coroutineScope {
+            listOf(
+                async { hydrateOneFromDisk<DashboardRecord>(uid, "dashboard:dashboard") },
+                async { hydrateOneFromDisk<DashboardRecord>(uid, "dashboard:battery") },
+                async { hydrateOneFromDisk<DashboardRecord>(uid, "dashboard:charging") },
+                async { hydrateOneFromDisk<DashboardRecord>(uid, "dashboard:trips") },
+                async { hydrateOneFromDisk<DashboardOverviewResponse>(uid, "overview:$vehicleId") },
+                async { hydrateOneFromDisk<BatteryHealthResponse>(uid, "battery_health:$vehicleId:$p") },
+                async { hydrateOneFromDisk<ChargingSummaryResponse>(uid, "charging_summary:$vehicleId:$p") },
+                async { hydrateOneFromDisk<EfficiencySummaryResponse>(uid, "eff_summary:$vehicleId:$p::false") },
+                async { hydrateOneFromDisk<Map<String, Double?>>(uid, "metrics_batch:$vehicleId:$p") },
+                async { hydrateOneFromDisk<List<EfficiencyByModePoint>>(uid, "eff_mode:$vehicleId:$p") },
+                async { hydrateOneFromDisk<PaginatedChargingResponse>(uid, "charging_sessions:$vehicleId:$p:1:") },
+                async { hydrateOneFromDisk<PaginatedTripsResponse>(uid, "trips:$vehicleId:$p:1:::false") },
+                async { hydrateOneFromDisk<TripsMapResponse>(uid, "trips_map:$vehicleId:$p") },
+                async { hydrateOneFromDisk<IdleDrainResponse>(uid, "idle_drain:$vehicleId:$p:false") },
+                async { hydrateOneFromDisk<ParkedEnergyResponse>(uid, "parked_energy:$vehicleId:$p") },
+            ).awaitAll()
+        }
+    }
 }

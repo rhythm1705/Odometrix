@@ -210,6 +210,7 @@ class RiviamigoSessionRepository(
             cacheSnapshot(me.userId, "preferences", prefs)
             cacheSnapshot(me.userId, "theme_v2", themeV2)
             cacheSnapshot(me.userId, "theme_catalog", catalog)
+            runCatching { appPrefs.setSavedThemeMode(themeV2.mode) }
             if (vehiclesResult.isSuccess) {
                 cacheSnapshot(me.userId, "vehicles", VehiclesListResponse(vehicles))
             }
@@ -294,6 +295,8 @@ class RiviamigoSessionRepository(
             ?: me.defaultVehicleId?.takeIf { id -> vehicles.any { it.id == id } }
             ?: vehicles.firstOrNull { it.isDefault }?.id
             ?: vehicles.firstOrNull()?.id
+
+        runCatching { appPrefs.setSavedThemeMode(themeV2.mode) }
 
         _state.update {
             it.copy(
@@ -384,9 +387,11 @@ class RiviamigoSessionRepository(
         val current = _state.value.themePreferenceV2
         val updated = current.copy(mode = mode)
         _state.update { it.copy(themePreferenceV2 = updated) }
+        runCatching { appPrefs.setSavedThemeMode(mode) }
         runCatching {
             val (saved, etag) = api.updateThemePreferenceV2(updated, _state.value.themePreferenceEtag)
             _state.update { it.copy(themePreferenceV2 = saved, themePreferenceEtag = etag) }
+            runCatching { appPrefs.setSavedThemeMode(saved.mode) }
         }
     }
 

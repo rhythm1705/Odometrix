@@ -89,8 +89,10 @@ fun SettingsScreen(
     val isDualPane = navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Expanded &&
         navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
     val effectiveDetailSection = currentSection ?: if (isDualPane) SettingsSection.APPEARANCE else null
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(effectiveDetailSection) {
+        focusManager.clearFocus(force = true)
         effectiveDetailSection?.let { viewModel.selectSection(it) }
     }
 
@@ -294,7 +296,7 @@ fun SettingsScreen(
                                             }
                                         }
 
-                                        item(key = section.id) {
+                                        item(key = section.id, contentType = "settings-section") {
                                             when (section) {
                                                 SettingsSection.ACCOUNT -> AccountSectionContent(ui, session, viewModel)
                                                 SettingsSection.API -> ApiAccessSectionContent(ui, vehicle, viewModel)
@@ -303,7 +305,6 @@ fun SettingsScreen(
                                                 SettingsSection.BACKUP -> BackupSectionContent(ui, viewModel)
                                                 SettingsSection.CHARGING -> ChargingPolicySectionContent(ui, vehicle, viewModel)
                                                 SettingsSection.CHARTS -> ChartsManagerSectionContent(ui, viewModel, onOpenChartEditor)
-                                                SettingsSection.DASHBOARDS -> DashboardsManagerSectionContent(ui, localPrefs, viewModel, onOpenDashboard)
                                                 SettingsSection.EXTERNAL -> ExternalConnectionsSectionContent(ui, viewModel)
                                                 SettingsSection.JOBS -> JobsSectionContent(ui, vehicle, viewModel)
                                                 SettingsSection.OWNERSHIP -> OwnershipSettingsContent(ui, viewModel)
@@ -428,14 +429,7 @@ private fun SettingsHubList(
                 ),
             )
             add(
-                "Dashboards & Diagnostics" to listOf(
-                    SettingsMenuEntry(
-                        section = SettingsSection.DASHBOARDS,
-                        title = "Dashboards",
-                        subtitle = "Custom views & layout edit controls",
-                        icon = Icons.Rounded.Dashboard,
-                        accentSlot = "series-07",
-                    ),
+                "Charts & Diagnostics" to listOf(
                     SettingsMenuEntry(
                         section = SettingsSection.CHARTS,
                         title = "Charts",
@@ -521,7 +515,7 @@ private fun SettingsHubList(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         groups.forEach { (groupTitle, items) ->
-            item(key = groupTitle) {
+            item(key = groupTitle, contentType = "settings-group") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = groupTitle,
@@ -539,7 +533,6 @@ private fun SettingsHubList(
                                     )
                                 }
                                 val isSelected = selectedSection != null && entry.section == selectedSection
-                                val badgeAccent = tokens.seriesColor(entry.accentSlot)
                                 ListItem(
                                     modifier = Modifier.clickable {
                                         if (entry.isUsersRoute) {
@@ -550,7 +543,7 @@ private fun SettingsHubList(
                                     },
                                     colors = ListItemDefaults.colors(
                                         containerColor = if (isSelected) {
-                                            badgeAccent.copy(alpha = 0.14f)
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                                         } else {
                                             Color.Transparent
                                         },
@@ -558,8 +551,16 @@ private fun SettingsHubList(
                                     leadingContent = {
                                         ExpressiveIconBadge(
                                             icon = entry.icon,
-                                            containerColor = badgeAccent.copy(alpha = if (isSelected) 0.28f else 0.16f),
-                                            contentColor = badgeAccent,
+                                            containerColor = if (isSelected) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            },
+                                            contentColor = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            },
                                         )
                                     },
                                     headlineContent = {
@@ -1049,30 +1050,6 @@ private fun ChartsManagerSectionContent(ui: SettingsUiState, vm: SettingsViewMod
                     }
                     TextButton(onClick = { onOpenChartEditor(c.id) }) { Text("Edit") }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardsManagerSectionContent(
-    ui: SettingsUiState,
-    localPrefs: app.riviamigo.core.data.LocalAppPreferences,
-    vm: SettingsViewModel,
-    onOpenDashboard: (String) -> Unit,
-) {
-    SectionCard("Dashboards (${ui.dashboards.size})") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Show edit button on dashboard pages", modifier = Modifier.weight(1f))
-            Switch(checked = localPrefs.showDashboardEditButton, onCheckedChange = vm::setShowDashboardEdit)
-        }
-        ui.dashboards.forEach { d ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(d.name, style = MaterialTheme.typography.bodyMedium)
-                    Text("/d/${d.slug} ${if (d.isLocked) "· Locked" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick = { onOpenDashboard(d.slug) }) { Text("Open") }
             }
         }
     }

@@ -295,10 +295,17 @@ fun OverviewVehicleWidget(
                         )
                     }
 
-                    TirePill(status?.tireFlPsi, status?.tireFlStatus, units, Modifier.align(Alignment.TopStart).padding(top = 28.dp))
-                    TirePill(status?.tireFrPsi, status?.tireFrStatus, units, Modifier.align(Alignment.TopEnd).padding(top = 28.dp))
-                    TirePill(status?.tireRlPsi, status?.tireRlStatus, units, Modifier.align(Alignment.BottomStart).padding(bottom = 28.dp))
-                    TirePill(status?.tireRrPsi, status?.tireRrStatus, units, Modifier.align(Alignment.BottomEnd).padding(bottom = 28.dp))
+                    val knownTires = listOfNotNull(
+                        status?.tireFlPsi,
+                        status?.tireFrPsi,
+                        status?.tireRlPsi,
+                        status?.tireRrPsi,
+                    )
+                    val peerAvgPsi = if (knownTires.size >= 2) knownTires.average() else null
+                    TirePill(status?.tireFlPsi, status?.tireFlStatus, units, peerAvgPsi, Modifier.align(Alignment.TopStart).padding(top = 28.dp))
+                    TirePill(status?.tireFrPsi, status?.tireFrStatus, units, peerAvgPsi, Modifier.align(Alignment.TopEnd).padding(top = 28.dp))
+                    TirePill(status?.tireRlPsi, status?.tireRlStatus, units, peerAvgPsi, Modifier.align(Alignment.BottomStart).padding(bottom = 28.dp))
+                    TirePill(status?.tireRrPsi, status?.tireRrStatus, units, peerAvgPsi, Modifier.align(Alignment.BottomEnd).padding(bottom = 28.dp))
                 }
             }
 
@@ -402,15 +409,13 @@ fun OverviewVehicleWidget(
                         }
 
                         // Active Cabin Preconditioning / Defrost / Pet Mode / Seat Climate
-                        if (status.isPreconditioningActive) {
-                            val preconLabel = status.cabinPreconType?.humanizeTelemetry()
-                                ?: status.cabinPreconStatus?.humanizeTelemetry()
-                                ?: "Preconditioning"
+                        status.resolvedPreconditioningLabel?.let { preconLabel ->
                             OverviewStatusChip(
                                 icon = Icons.Rounded.AcUnit,
                                 label = preconLabel,
-                                tone = tokens.statusInfo,
-                                emphasized = true,
+                                tone = MaterialTheme.colorScheme.onSecondaryContainer,
+                                emphasized = false,
+                                containerColorOverride = MaterialTheme.colorScheme.secondaryContainer,
                                 onClick = {
                                     haptics.click()
                                     showLockDetails = true
@@ -618,7 +623,7 @@ fun OverviewVehicleWidget(
 
                     val climateEntries = listOfNotNull(
                         status?.cabinPreconStatus?.takeIf { it.isNotBlank() }?.let {
-                            "Preconditioning" to (status.cabinPreconType?.humanizeTelemetry() ?: it.humanizeTelemetry())
+                            "Preconditioning" to (status.resolvedPreconditioningLabel ?: "Off")
                         },
                         status?.isDefrostActive?.let { "Defrost" to if (it) "Active" else "Off" },
                         status?.isPetModeActive?.let {
@@ -658,18 +663,19 @@ private fun OverviewStatusChip(
     label: String,
     tone: androidx.compose.ui.graphics.Color,
     emphasized: Boolean,
+    containerColorOverride: androidx.compose.ui.graphics.Color? = null,
     onClick: () -> Unit,
 ) {
     val tokens = RiviamigoTheme.tokens
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(999.dp),
-        color = if (emphasized) {
+        color = containerColorOverride ?: if (emphasized) {
             tone.copy(alpha = if (tokens.isDark) 0.22f else 0.14f)
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        border = if (emphasized) BorderStroke(1.dp, tone.copy(alpha = 0.45f)) else null,
+        border = if (emphasized && containerColorOverride == null) BorderStroke(1.dp, tone.copy(alpha = 0.45f)) else null,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -685,7 +691,7 @@ private fun OverviewStatusChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (emphasized) tone else MaterialTheme.colorScheme.onSurface,
+                color = if (emphasized || containerColorOverride != null) tone else MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -696,10 +702,11 @@ private fun TirePill(
     psi: Double?,
     status: String?,
     units: UnitPreferences,
+    peerAveragePsi: Double? = null,
     modifier: Modifier = Modifier,
 ) {
     val tokens = RiviamigoTheme.tokens
-    val tone = tirePressureStatusColor(psi, status)
+    val tone = tirePressureStatusColor(psi, status, peerAveragePsi)
     val isAlert = tone == tokens.statusDanger || tone == tokens.statusWarning
     Surface(
         modifier = modifier,
@@ -708,8 +715,8 @@ private fun TirePill(
         border = if (isAlert) BorderStroke(1.dp, tone) else null,
     ) {
         Text(
-            text = UnitConverter.formatPressure(psi, units, decimals = 0),
-            style = MaterialTheme.typography.labelSmall,
+            text = UnitConverter.formatPressure(psi, units, decimals = if (isAlert) 1 else 0),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = tone,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
         )

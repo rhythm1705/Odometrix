@@ -194,7 +194,8 @@ fun SpeedHistogramChart(
                 Text("No speed samples yet", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             }
         } else {
-            // Single consistent 175dp Canvas — never swaps composables on drag!
+            // Single consistent 175dp Canvas with reused Path — zero per-bar allocations
+            val reusableBarPath = remember { Path() }
             Box(modifier = Modifier.fillMaxWidth().height(175.dp)) {
                 Canvas(
                     modifier = Modifier
@@ -244,7 +245,8 @@ fun SpeedHistogramChart(
                     val gap = 4.dp.toPx()
                     val barW = ((size.width - gap * (bins.size - 1)) / bins.size).coerceAtLeast(4f)
                     val radius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
-                    bins.forEachIndexed { idx, (_, _, count) ->
+                    for (idx in bins.indices) {
+                        val count = bins[idx].third
                         val rawH = (count.toFloat() / maxCount) * plotH * reveal
                         if (rawH > 0.5f) {
                             val left = idx * (barW + gap)
@@ -255,18 +257,17 @@ fun SpeedHistogramChart(
                                 activeBinIdx != null -> tokens.statusInfo.copy(alpha = 0.42f)
                                 else -> tokens.statusInfo.copy(alpha = 0.82f)
                             }
-                            val path = Path().apply {
-                                addRoundRect(
-                                    RoundRect(
-                                        rect = Rect(left, top, left + barW, baseY),
-                                        topLeft = radius,
-                                        topRight = radius,
-                                        bottomLeft = CornerRadius.Zero,
-                                        bottomRight = CornerRadius.Zero,
-                                    ),
-                                )
-                            }
-                            drawPath(path = path, color = color)
+                            reusableBarPath.rewind()
+                            reusableBarPath.addRoundRect(
+                                RoundRect(
+                                    rect = Rect(left, top, left + barW, baseY),
+                                    topLeft = radius,
+                                    topRight = radius,
+                                    bottomLeft = CornerRadius.Zero,
+                                    bottomRight = CornerRadius.Zero,
+                                ),
+                            )
+                            drawPath(path = reusableBarPath, color = color)
                         }
                     }
                 }

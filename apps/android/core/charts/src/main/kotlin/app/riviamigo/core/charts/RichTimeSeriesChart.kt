@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -253,7 +254,11 @@ fun RichTimeSeriesChart(
                 }
             } else {
                 val hasBarSeries = remember(smoothedSeries) { smoothedSeries.any { it.mark == SeriesMark.BAR } }
-                Canvas(
+                val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
+                val revealState = rememberUpdatedState(revealProgress)
+                val inspectedXState = rememberUpdatedState(inspectedX)
+
+                Spacer(
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(xMin, xMax, smoothedSeries) {
@@ -287,181 +292,209 @@ fun RichTimeSeriesChart(
                                     onBarTap(idx, first[idx])
                                 }
                             }
-                        },
-                ) {
-                    val horizontalInset = if (hasBarSeries || isSingleX) 24.dp.toPx() else 8.dp.toPx()
-                    val leftPad = horizontalInset
-                    val rightPad = horizontalInset
-                    val topPad = 12.dp.toPx()
-                    val bottomPad = 14.dp.toPx()
-                    val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                    val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-
-                    fun mapX(x: Double): Float = if (isSingleX) {
-                        leftPad + plotW * 0.5f
-                    } else {
-                        leftPad + (((x - xMin) / (xMax - xMin)).toFloat().coerceIn(0f, 1f) * plotW)
-                    }
-
-                    fun mapY(y: Double, rightAxis: Boolean): Float {
-                        val lo = if (rightAxis) rightMin else leftMin
-                        val hi = if (rightAxis) rightMax else leftMax
-                        val norm = ((y - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f)
-                        return topPad + plotH * (1f - norm)
-                    }
-
-                    if (showGrid) {
-                        val gridLines = 4
-                        for (i in 0..gridLines) {
-                            val gy = topPad + (plotH / gridLines) * i
-                            drawLine(
-                                color = tokens.chartGrid,
-                                start = Offset(leftPad, gy),
-                                end = Offset(leftPad + plotW, gy),
-                                strokeWidth = 1.dp.toPx(),
-                            )
                         }
-                    }
+                        .drawWithCache {
+                            val horizontalInset = if (hasBarSeries || isSingleX) 24.dp.toPx() else 8.dp.toPx()
+                            val leftPad = horizontalInset
+                            val rightPad = horizontalInset
+                            val topPad = 12.dp.toPx()
+                            val bottomPad = 14.dp.toPx()
+                            val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+                            val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                            val gridStrokePx = 1.dp.toPx()
+                            val cursorStrokePx = 1.2.dp.toPx()
 
-                    clipRect(right = size.width * revealProgress.coerceIn(0f, 1f)) {
-                    smoothedSeries.forEach { s ->
-                        when (s.mark) {
-                            SeriesMark.BAR -> {
-                                val count = s.samples.size.coerceAtLeast(1)
-                                val barW = if (count == 1) {
-                                    36.dp.toPx().coerceAtMost(plotW * 0.35f)
-                                } else {
-                                    (plotW / count * 0.64f).coerceIn(5.dp.toPx(), 32.dp.toPx())
-                                }
-                                val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                                s.samples.forEach { pt ->
-                                    val yv = pt.y ?: return@forEach
-                                    val cx = mapX(pt.x)
-                                    val top = mapY(yv, s.rightAxis)
-                                    val base = topPad + plotH
-                                    val rect = Rect(cx - barW / 2f, top, cx + barW / 2f, base)
-                                    // Rounded top corners only, flat base per branding rules
-                                    val path = Path().apply {
-                                        addRoundRect(
-                                            RoundRect(
-                                                rect = rect,
-                                                topLeft = radius,
-                                                topRight = radius,
-                                                bottomLeft = CornerRadius.Zero,
-                                                bottomRight = CornerRadius.Zero,
+                            fun mapX(x: Double): Float = if (isSingleX) {
+                                leftPad + plotW * 0.5f
+                            } else {
+                                leftPad + (((x - xMin) / (xMax - xMin)).toFloat().coerceIn(0f, 1f) * plotW)
+                            }
+
+                            fun mapY(y: Double, rightAxis: Boolean): Float {
+                                val lo = if (rightAxis) rightMin else leftMin
+                                val hi = if (rightAxis) rightMax else leftMax
+                                val norm = ((y - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f)
+                                return topPad + plotH * (1f - norm)
+                            }
+
+                            // Pre-build all paths, strokes, and vertical gradient brushes once per size/data change
+                            val cachedBarPaths = mutableListOf<Pair<Path, Color>>()
+                            val cachedScatterPts = mutableListOf<Triple<Offset, Float, Color>>()
+                            val cachedStrokePaths = mutableListOf<Triple<Path, Color, Stroke>>()
+                            val cachedFillPaths = mutableListOf<Pair<Path, Brush>>()
+
+                            for (sIdx in smoothedSeries.indices) {
+                                val s = smoothedSeries[sIdx]
+                                when (s.mark) {
+                                    SeriesMark.BAR -> {
+                                        val count = s.samples.size.coerceAtLeast(1)
+                                        val barW = if (count == 1) {
+                                            36.dp.toPx().coerceAtMost(plotW * 0.35f)
+                                        } else {
+                                            (plotW / count * 0.64f).coerceIn(5.dp.toPx(), 32.dp.toPx())
+                                        }
+                                        val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                                        val barColor = s.color.copy(alpha = 0.88f)
+                                        val mergedBars = Path()
+                                        val base = topPad + plotH
+                                        for (pIdx in s.samples.indices) {
+                                            val pt = s.samples[pIdx]
+                                            val yv = pt.y ?: continue
+                                            val cx = mapX(pt.x)
+                                            val top = mapY(yv, s.rightAxis)
+                                            mergedBars.addRoundRect(
+                                                RoundRect(
+                                                    rect = Rect(cx - barW / 2f, top, cx + barW / 2f, base),
+                                                    topLeft = radius,
+                                                    topRight = radius,
+                                                    bottomLeft = CornerRadius.Zero,
+                                                    bottomRight = CornerRadius.Zero,
+                                                ),
+                                            )
+                                        }
+                                        cachedBarPaths.add(mergedBars to barColor)
+                                    }
+                                    SeriesMark.SCATTER -> {
+                                        if (showReadings) {
+                                            val r = 2.6.dp.toPx()
+                                            val normalColor = s.color.copy(alpha = 0.55f)
+                                            for (pIdx in s.samples.indices) {
+                                                val pt = s.samples[pIdx]
+                                                val yv = pt.y ?: continue
+                                                val c = if (pt.estimated) tokens.statusWarning else normalColor
+                                                cachedScatterPts.add(Triple(Offset(mapX(pt.x), mapY(yv, s.rightAxis)), r, c))
+                                            }
+                                        }
+                                    }
+                                    SeriesMark.STEP -> {
+                                        val path = Path()
+                                        var started = false
+                                        var prevY = 0f
+                                        for (pIdx in s.samples.indices) {
+                                            val pt = s.samples[pIdx]
+                                            val yv = pt.y
+                                            if (yv == null) {
+                                                started = false
+                                            } else {
+                                                val cx = mapX(pt.x)
+                                                val cy = mapY(yv, s.rightAxis)
+                                                if (!started) {
+                                                    path.moveTo(cx, cy)
+                                                    started = true
+                                                } else {
+                                                    path.lineTo(cx, prevY)
+                                                    path.lineTo(cx, cy)
+                                                }
+                                                prevY = cy
+                                            }
+                                        }
+                                        cachedStrokePaths.add(
+                                            Triple(
+                                                path,
+                                                s.color,
+                                                Stroke(width = s.strokeWidthDp.dp.toPx(), cap = StrokeCap.Round),
                                             ),
                                         )
                                     }
-                                    drawPath(path, color = s.color.copy(alpha = 0.88f))
-                                }
-                            }
-                            SeriesMark.SCATTER -> {
-                                if (showReadings) {
-                                    val r = 2.6.dp.toPx()
-                                    s.samples.forEach { pt ->
-                                        val yv = pt.y ?: return@forEach
-                                        val color = if (pt.estimated) tokens.statusWarning else s.color.copy(alpha = 0.55f)
-                                        drawCircle(
-                                            color = color,
-                                            radius = r,
-                                            center = Offset(mapX(pt.x), mapY(yv, s.rightAxis)),
-                                        )
-                                    }
-                                }
-                            }
-                            SeriesMark.STEP -> {
-                                val path = Path()
-                                var started = false
-                                var prevPt: Offset? = null
-                                s.samples.forEach { pt ->
-                                    val yv = pt.y
-                                    if (yv == null) {
-                                        started = false
-                                        prevPt = null
-                                    } else {
-                                        val cur = Offset(mapX(pt.x), mapY(yv, s.rightAxis))
-                                        if (!started) {
-                                            path.moveTo(cur.x, cur.y)
-                                            started = true
-                                        } else {
-                                            path.lineTo(cur.x, prevPt!!.y)
-                                            path.lineTo(cur.x, cur.y)
-                                        }
-                                        prevPt = cur
-                                    }
-                                }
-                                drawPath(
-                                    path = path,
-                                    color = s.color,
-                                    style = Stroke(width = s.strokeWidthDp.dp.toPx(), cap = StrokeCap.Round),
-                                )
-                            }
-                            SeriesMark.LINE -> {
-                                // Render contiguous non-null runs separately
-                                val runs = mutableListOf<MutableList<Offset>>()
-                                var currentRun = mutableListOf<Offset>()
-                                s.samples.forEach { pt ->
-                                    val yv = pt.y
-                                    if (yv == null) {
-                                        if (currentRun.isNotEmpty()) {
-                                            runs.add(currentRun)
-                                            currentRun = mutableListOf()
-                                        }
-                                    } else {
-                                        currentRun.add(Offset(mapX(pt.x), mapY(yv, s.rightAxis)))
-                                    }
-                                }
-                                if (currentRun.isNotEmpty()) runs.add(currentRun)
-
-                                runs.forEach { pts ->
-                                    val linePath = if (smoothing == SmoothingLevel.OFF) {
-                                        Path().apply {
-                                            pts.forEachIndexed { idx, p ->
-                                                if (idx == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+                                    SeriesMark.LINE -> {
+                                        val runs = mutableListOf<MutableList<Offset>>()
+                                        var currentRun = mutableListOf<Offset>()
+                                        for (pIdx in s.samples.indices) {
+                                            val pt = s.samples[pIdx]
+                                            val yv = pt.y
+                                            if (yv == null) {
+                                                if (currentRun.isNotEmpty()) {
+                                                    runs.add(currentRun)
+                                                    currentRun = mutableListOf()
+                                                }
+                                            } else {
+                                                currentRun.add(Offset(mapX(pt.x), mapY(yv, s.rightAxis)))
                                             }
                                         }
-                                    } else {
-                                        ChartSmoothing.buildMonotoneCubicPath(pts)
-                                    }
-                                    if (s.fill && pts.size >= 2) {
-                                        val fillPath = Path().apply {
-                                            addPath(linePath)
-                                            lineTo(pts.last().x, topPad + plotH)
-                                            lineTo(pts.first().x, topPad + plotH)
-                                            close()
-                                        }
-                                        drawPath(
-                                            path = fillPath,
-                                            brush = Brush.verticalGradient(
+                                        if (currentRun.isNotEmpty()) runs.add(currentRun)
+                                        val stroke = Stroke(width = s.strokeWidthDp.dp.toPx(), cap = StrokeCap.Round)
+                                        val fillBrush = if (s.fill) {
+                                            Brush.verticalGradient(
                                                 colors = listOf(s.color.copy(alpha = 0.24f), Color.Transparent),
                                                 startY = topPad,
                                                 endY = topPad + plotH,
-                                            ),
+                                            )
+                                        } else null
+
+                                        for (rIdx in runs.indices) {
+                                            val pts = runs[rIdx]
+                                            val linePath = if (smoothing == SmoothingLevel.OFF) {
+                                                Path().apply {
+                                                    for (i in pts.indices) {
+                                                        val p = pts[i]
+                                                        if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+                                                    }
+                                                }
+                                            } else {
+                                                ChartSmoothing.buildMonotoneCubicPath(pts)
+                                            }
+                                            if (fillBrush != null && pts.size >= 2) {
+                                                val fillPath = Path().apply {
+                                                    addPath(linePath)
+                                                    lineTo(pts.last().x, topPad + plotH)
+                                                    lineTo(pts.first().x, topPad + plotH)
+                                                    close()
+                                                }
+                                                cachedFillPaths.add(fillPath to fillBrush)
+                                            }
+                                            cachedStrokePaths.add(Triple(linePath, s.color, stroke))
+                                        }
+                                    }
+                                }
+                            }
+
+                            onDrawBehind {
+                                if (showGrid) {
+                                    val gridLines = 4
+                                    for (i in 0..gridLines) {
+                                        val gy = topPad + (plotH / gridLines) * i
+                                        drawLine(
+                                            color = tokens.chartGrid,
+                                            start = Offset(leftPad, gy),
+                                            end = Offset(leftPad + plotW, gy),
+                                            strokeWidth = gridStrokePx,
                                         )
                                     }
-                                    drawPath(
-                                        path = linePath,
-                                        color = s.color,
-                                        style = Stroke(width = s.strokeWidthDp.dp.toPx(), cap = StrokeCap.Round),
+                                }
+
+                                clipRect(right = size.width * revealState.value.coerceIn(0f, 1f)) {
+                                    for (i in cachedBarPaths.indices) {
+                                        val (path, color) = cachedBarPaths[i]
+                                        drawPath(path, color = color)
+                                    }
+                                    for (i in cachedFillPaths.indices) {
+                                        val (path, brush) = cachedFillPaths[i]
+                                        drawPath(path = path, brush = brush)
+                                    }
+                                    for (i in cachedStrokePaths.indices) {
+                                        val (path, color, stroke) = cachedStrokePaths[i]
+                                        drawPath(path = path, color = color, style = stroke)
+                                    }
+                                    for (i in cachedScatterPts.indices) {
+                                        val (center, r, color) = cachedScatterPts[i]
+                                        drawCircle(color = color, radius = r, center = center)
+                                    }
+                                }
+
+                                val curInspected = inspectedXState.value
+                                if (curInspected != null) {
+                                    val cx = mapX(curInspected)
+                                    drawLine(
+                                        color = tokens.textSecondary.copy(alpha = 0.65f),
+                                        start = Offset(cx, topPad),
+                                        end = Offset(cx, topPad + plotH),
+                                        strokeWidth = cursorStrokePx,
+                                        pathEffect = dashEffect,
                                     )
                                 }
                             }
-                        }
-                    }
-                    }
-
-                    // Active cursor line
-                    if (inspectedX != null) {
-                        val cx = mapX(inspectedX)
-                        drawLine(
-                            color = tokens.textSecondary.copy(alpha = 0.65f),
-                            start = Offset(cx, topPad),
-                            end = Offset(cx, topPad + plotH),
-                            strokeWidth = 1.2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
-                        )
-                    }
-                }
+                        },
+                )
             }
 
             // Floating scrub readout pill overlaid inside the fixed-height chart Box
