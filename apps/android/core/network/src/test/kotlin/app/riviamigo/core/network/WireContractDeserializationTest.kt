@@ -250,4 +250,58 @@ class WireContractDeserializationTest {
         val parked = json.decodeFromString<ParkedEnergyResponse>(parkedRaw)
         assertEquals(listOf("since_parked", "8h", "24h"), parked.samples.map { it.window })
     }
+
+    @Test
+    fun decodesEfficiencyWireContractsAndConvertsUnits() {
+        val summaryRaw = """
+            {
+              "avg_wh_per_mi": 438.5,
+              "total_miles": 1240.2,
+              "efficiency_miles": 1190.0,
+              "coverage_percent": 95.9,
+              "p10_wh_per_mi": 370.0,
+              "p90_wh_per_mi": 512.0
+            }
+        """.trimIndent()
+        val summary = json.decodeFromString<EfficiencySummaryResponse>(summaryRaw)
+        assertEquals(438.5, summary.avgEfficiencyWhMi!!, 0.001)
+        assertEquals(370.0, summary.resolvedP10WhMi!!, 0.001)
+        assertEquals(512.0, summary.resolvedP90WhMi!!, 0.001)
+        assertEquals("2.28 mi/kWh", UnitConverter.formatEfficiencyFromWhPerMi(summary.avgEfficiencyWhMi, UnitPreferences()))
+        assertEquals(
+            "438 Wh/mi",
+            UnitConverter.formatEfficiencyFromWhPerMi(summary.avgEfficiencyWhMi, UnitPreferences(efficiencyDisplay = "energy_per_distance")),
+        )
+
+        val byModeRaw = """
+            [
+              {"drive_mode": "all_purpose", "trip_count": 42, "total_miles": 910.4, "avg_wh_per_mi": 445.0},
+              {"drive_mode": "conserve", "trip_count": 8, "total_miles": 329.8, "avg_wh_per_mi": 390.0}
+            ]
+        """.trimIndent()
+        val modes = json.decodeFromString<List<EfficiencyByModePoint>>(byModeRaw)
+        assertEquals(2, modes.size)
+        assertEquals(445.0, modes[0].resolvedEfficiencyWhMi!!, 0.001)
+        assertEquals(42, modes[0].tripCount)
+
+        val trendRaw = """
+            [
+              {"ts": "2026-05-01T14:00:00Z", "trip_efficiency_wh_mi": 420.0, "rolling_24h_wh_mi": 432.0}
+            ]
+        """.trimIndent()
+        val trend = json.decodeFromString<List<TimeSeriesPoint>>(trendRaw)
+        assertEquals(420.0, trend.first().tripEfficiencyWhMi!!, 0.001)
+        assertEquals(432.0, trend.first().resolvedValue!!, 0.001)
+        assertEquals("2026-05-01T14:00:00Z", trend.first().resolvedTimestamp)
+
+        val vsTempRaw = """
+            [
+              {"temp_c_low": 10.0, "temp_c_high": 15.0, "avg_efficiency_wh_mi": 462.5, "trip_count": 12, "total_miles": 210.0, "avg_speed_mph": 41.2}
+            ]
+        """.trimIndent()
+        val vsTemp = json.decodeFromString<List<TimeSeriesPoint>>(vsTempRaw)
+        assertEquals(462.5, vsTemp.first().resolvedValue!!, 0.001)
+        assertEquals(10.0, vsTemp.first().tempCLow!!, 0.001)
+        assertEquals(15.0, vsTemp.first().tempCHigh!!, 0.001)
+    }
 }

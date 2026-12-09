@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.rememberAppHaptics
 import app.riviamigo.core.model.ChargeCurvePoint
 import app.riviamigo.core.model.OwnershipTimelinePoint
 import kotlin.math.ceil
@@ -127,6 +129,7 @@ fun SpeedHistogramChart(
     modifier: Modifier = Modifier,
 ) {
     val tokens = RiviamigoTheme.tokens
+    val haptics = rememberAppHaptics()
     val bins = remember(speeds, binSize) {
         if (speeds.isEmpty()) emptyList()
         else {
@@ -166,7 +169,30 @@ fun SpeedHistogramChart(
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (bins.isEmpty()) {
-            Text("No speed samples", style = MaterialTheme.typography.bodySmall, color = tokens.textTertiary)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Speed,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("No speed samples yet", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            }
         } else {
             // Single consistent 175dp Canvas — never swaps composables on drag!
             Box(modifier = Modifier.fillMaxWidth().height(175.dp)) {
@@ -181,6 +207,9 @@ fun SpeedHistogramChart(
                                     val idx = ((change.position.x / size.width.coerceAtLeast(1)) * bins.size)
                                         .toInt()
                                         .coerceIn(0, bins.lastIndex)
+                                    if (idx != localBinIdx) {
+                                        haptics.scrubTick()
+                                    }
                                     localBinIdx = idx
                                 },
                             )
@@ -190,6 +219,7 @@ fun SpeedHistogramChart(
                                 val idx = ((offset.x / size.width.coerceAtLeast(1)) * bins.size)
                                     .toInt()
                                     .coerceIn(0, bins.lastIndex)
+                                haptics.scrubTick()
                                 localBinIdx = if (localBinIdx == idx) null else idx
                             }
                         },

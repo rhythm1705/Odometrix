@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <application
         android:name=".RiviamigoApplication"
@@ -21,6 +24,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:theme="@style/Theme.Riviamigo.Splash"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -47,6 +51,77 @@
                     android:scheme="riviamigo"
                     android:host="activate" />
             </intent-filter>
+
+            <!-- App Shortcuts & Live Update deep link navigation (overview, battery, charging, trips) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:scheme="riviamigo"
+                    android:host="nav" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Disable default WorkManager initializer so RiviamigoApplication provides HiltWorkerFactory -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <!-- Android 16/17 Live Update dismissal tracker -->
+        <receiver
+            android:name=".notifications.LiveUpdateDismissReceiver"
+            android:exported="false" />
+
+        <!-- Jetpack Glance 2x2 Compact Vehicle Status Widget -->
+        <receiver
+            android:name=".widgets.RiviamigoVehicleStatusWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_vehicle_status_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_vehicle_status_info" />
+        </receiver>
+
+        <!-- Jetpack Glance 4x2 Battery & Recent Activity Widget -->
+        <receiver
+            android:name=".widgets.RiviamigoBatteryActivityWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_battery_activity_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_battery_activity_info" />
+        </receiver>
+
+        <!-- Quick Settings Tile -->
+        <service
+            android:name=".tile.RiviamigoQsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_riviamigo_drive"
+            android:label="@string/qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
     </application>
 </manifest>

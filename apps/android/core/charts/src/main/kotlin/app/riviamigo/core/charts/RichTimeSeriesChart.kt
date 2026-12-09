@@ -11,7 +11,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,9 +32,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.rememberAppHaptics
 import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.abs
 
@@ -92,6 +97,7 @@ fun RichTimeSeriesChart(
     onBarTap: ((Int, ChartSample) -> Unit)? = null,
 ) {
     val tokens = RiviamigoTheme.tokens
+    val haptics = rememberAppHaptics()
     val smoothedSeries = remember(series, smoothing) {
         series.map { s ->
             if (s.allowSmoothing && s.mark == SeriesMark.LINE && smoothing != SmoothingLevel.OFF) {
@@ -105,6 +111,7 @@ fun RichTimeSeriesChart(
     val allX = remember(smoothedSeries) {
         smoothedSeries.flatMap { it.samples }.map { it.x }.filter { it.isFinite() }
     }
+    val isSingleX = remember(allX) { allX.distinct().size <= 1 }
     val xMin = allX.minOrNull() ?: 0.0
     val xMax = (allX.maxOrNull() ?: 1.0).let { if (it <= xMin) xMin + 1.0 else it }
 
@@ -114,6 +121,7 @@ fun RichTimeSeriesChart(
     val rightVals = remember(smoothedSeries) {
         smoothedSeries.filter { it.rightAxis }.flatMap { it.samples }.mapNotNull { it.y }.filter { it.isFinite() }
     }
+    val hasValidData = allX.isNotEmpty() && (leftVals.isNotEmpty() || rightVals.isNotEmpty())
 
     val leftMin = yBounds.min ?: (leftVals.minOrNull() ?: 0.0)
     val leftMax = (yBounds.max ?: (leftVals.maxOrNull() ?: 100.0)).let { if (it <= leftMin) leftMin + 1.0 else it }
@@ -149,9 +157,43 @@ fun RichTimeSeriesChart(
         // Fixed-height chart container — scrub readout floats as an overlay inside this Box
         // so dragging NEVER shifts vertical layout height or causes screen flicker.
         Box(modifier = Modifier.fillMaxWidth().height(height)) {
-            if (allX.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No telemetry samples in timeframe", style = MaterialTheme.typography.bodySmall, color = tokens.textTertiary)
+            if (!hasValidData) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.QueryStats,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "No chart data yet",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Try expanding the timeframe or recording more trips.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
                 }
             } else if (canUseVicoLine) {
                 val immutableSeries = remember(smoothedSeries) { smoothedSeries.toImmutableList() }
@@ -176,7 +218,11 @@ fun RichTimeSeriesChart(
                                     val xVal = xMin + frac * (xMax - xMin)
                                     syncState.activeX = xVal
                                     val first = smoothedSeries.firstOrNull()?.samples.orEmpty()
-                                    syncState.activeIndex = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                    val nextIdx = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                    if (nextIdx != null && nextIdx != syncState.activeIndex) {
+                                        haptics.scrubTick()
+                                    }
+                                    syncState.activeIndex = nextIdx
                                 },
                             )
                         }
@@ -186,7 +232,11 @@ fun RichTimeSeriesChart(
                                 val xVal = xMin + frac * (xMax - xMin)
                                 syncState.activeX = xVal
                                 val first = smoothedSeries.firstOrNull()?.samples.orEmpty()
-                                syncState.activeIndex = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                val nextIdx = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                if (nextIdx != null && nextIdx != syncState.activeIndex) {
+                                    haptics.scrubTick()
+                                }
+                                syncState.activeIndex = nextIdx
                             }
                         },
                 ) {
@@ -202,6 +252,7 @@ fun RichTimeSeriesChart(
                     }
                 }
             } else {
+                val hasBarSeries = remember(smoothedSeries) { smoothedSeries.any { it.mark == SeriesMark.BAR } }
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -213,7 +264,11 @@ fun RichTimeSeriesChart(
                                     val xVal = xMin + frac * (xMax - xMin)
                                     syncState.activeX = xVal
                                     val first = smoothedSeries.firstOrNull()?.samples.orEmpty()
-                                    syncState.activeIndex = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                    val nextIdx = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                    if (nextIdx != null && nextIdx != syncState.activeIndex) {
+                                        haptics.scrubTick()
+                                    }
+                                    syncState.activeIndex = nextIdx
                                 },
                             )
                         }
@@ -224,6 +279,9 @@ fun RichTimeSeriesChart(
                                 syncState.activeX = xVal
                                 val first = smoothedSeries.firstOrNull()?.samples.orEmpty()
                                 val idx = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                if (idx != null && idx != syncState.activeIndex) {
+                                    haptics.scrubTick()
+                                }
                                 syncState.activeIndex = idx
                                 if (idx != null && onBarTap != null) {
                                     onBarTap(idx, first[idx])
@@ -231,15 +289,19 @@ fun RichTimeSeriesChart(
                             }
                         },
                 ) {
-                    val leftPad = 8.dp.toPx()
-                    val rightPad = 8.dp.toPx()
-                    val topPad = 10.dp.toPx()
+                    val horizontalInset = if (hasBarSeries || isSingleX) 24.dp.toPx() else 8.dp.toPx()
+                    val leftPad = horizontalInset
+                    val rightPad = horizontalInset
+                    val topPad = 12.dp.toPx()
                     val bottomPad = 14.dp.toPx()
                     val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
                     val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
-                    fun mapX(x: Double): Float =
+                    fun mapX(x: Double): Float = if (isSingleX) {
+                        leftPad + plotW * 0.5f
+                    } else {
                         leftPad + (((x - xMin) / (xMax - xMin)).toFloat().coerceIn(0f, 1f) * plotW)
+                    }
 
                     fun mapY(y: Double, rightAxis: Boolean): Float {
                         val lo = if (rightAxis) rightMin else leftMin
@@ -261,13 +323,17 @@ fun RichTimeSeriesChart(
                         }
                     }
 
-                    clipRect(right = leftPad + plotW * revealProgress) {
+                    clipRect(right = size.width * revealProgress.coerceIn(0f, 1f)) {
                     smoothedSeries.forEach { s ->
                         when (s.mark) {
                             SeriesMark.BAR -> {
                                 val count = s.samples.size.coerceAtLeast(1)
-                                val barW = (plotW / count * 0.68f).coerceIn(3.dp.toPx(), 28.dp.toPx())
-                                val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                                val barW = if (count == 1) {
+                                    36.dp.toPx().coerceAtMost(plotW * 0.35f)
+                                } else {
+                                    (plotW / count * 0.64f).coerceIn(5.dp.toPx(), 32.dp.toPx())
+                                }
+                                val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                                 s.samples.forEach { pt ->
                                     val yv = pt.y ?: return@forEach
                                     val cx = mapX(pt.x)
@@ -427,7 +493,7 @@ fun RichTimeSeriesChart(
                             )
                             smoothedSeries.take(4).forEach { s ->
                                 val nearest = s.samples.minByOrNull { abs(it.x - inspectedX) }
-                                val valText = nearest?.y?.let { "%.1f%s".format(it, if (s.unit.isNotEmpty()) " ${s.unit}" else "") } ?: "—"
+                                val valText = nearest?.y?.let { "%.1f%s".format(it, if (s.unit.isNotEmpty()) " ${s.unit}" else "") } ?: "No data"
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Box(Modifier.size(8.dp).padding(1.dp)) {
                                         Canvas(Modifier.fillMaxSize()) { drawCircle(s.color) }

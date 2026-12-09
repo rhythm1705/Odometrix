@@ -46,19 +46,35 @@ data class TimeSeriesPoint(
     val timestamp: String? = null,
     val time: String? = null,
     val date: String? = null,
+    val day: String? = null,
     val value: Double? = null,
     @SerialName("drain_pct") val drainPct: Double? = null,
+    @SerialName("total_soc_lost") val totalSocLost: Double? = null,
+    @SerialName("avg_drain_rate") val avgDrainRate: Double? = null,
+    @SerialName("hours_parked") val hoursParked: Double? = null,
     @SerialName("usable_kwh") val usableKwh: Double? = null,
+    @SerialName("rated_kwh") val ratedKwh: Double? = null,
+    @SerialName("capacity_pct") val capacityPct: Double? = null,
+    @SerialName("range_mi") val rangeMi: Double? = null,
     @SerialName("projected_max_range_mi") val projectedMaxRangeMi: Double? = null,
     @SerialName("degradation_pct") val degradationPct: Double? = null,
     @SerialName("odometer_mi") val odometerMi: Double? = null,
+    @SerialName("trip_efficiency_wh_mi") val tripEfficiencyWhMi: Double? = null,
+    @SerialName("rolling_24h_wh_mi") val rolling24hWhMi: Double? = null,
+    @SerialName("avg_efficiency_wh_mi") val avgEfficiencyWhMi: Double? = null,
+    @SerialName("temp_c_low") val tempCLow: Double? = null,
+    @SerialName("temp_c_high") val tempCHigh: Double? = null,
+    @SerialName("trip_count") val tripCount: Int? = null,
     val x: Double? = null,
     val y: Double? = null,
     val label: String? = null,
     val extra: Map<String, JsonElement> = emptyMap(),
 ) {
-    val resolvedTimestamp: String? get() = ts ?: timestamp ?: time ?: date
-    val resolvedValue: Double? get() = value ?: y ?: projectedMaxRangeMi ?: usableKwh ?: degradationPct ?: drainPct
+    val resolvedTimestamp: String? get() = ts ?: timestamp ?: time ?: date ?: day
+    val resolvedValue: Double?
+        get() = value ?: y ?: projectedMaxRangeMi ?: usableKwh ?: capacityPct ?: degradationPct
+            ?: totalSocLost ?: avgDrainRate ?: drainPct ?: rangeMi
+            ?: rolling24hWhMi ?: tripEfficiencyWhMi ?: avgEfficiencyWhMi
 }
 
 @Serializable
@@ -93,15 +109,25 @@ data class IdleDrainPeriod(
     @SerialName("soc_end") val socEnd: Double? = null,
     @SerialName("soc_lost_pct") val socLostPct: Double? = null,
     @SerialName("drain_pct_per_hour") val drainPctPerHour: Double? = null,
+    @SerialName("range_start_mi") val rangeStartMi: Double? = null,
+    @SerialName("range_end_mi") val rangeEndMi: Double? = null,
     @SerialName("range_lost_mi") val rangeLostMi: Double? = null,
     @SerialName("range_lost_per_hour_mi") val rangeLostPerHourMi: Double? = null,
     @SerialName("energy_drained_kwh") val energyDrainedKwh: Double? = null,
     @SerialName("avg_power_w") val avgPowerW: Double? = null,
+    @SerialName("sample_count") val sampleCount: Int? = null,
+    @SerialName("validation_status") val validationStatus: String? = null,
     @SerialName("validation_reason") val validationReason: String? = null,
     @SerialName("has_reduced_range") val hasReducedRange: Boolean? = null,
+    @SerialName("movement_detected") val movementDetected: Boolean? = null,
+    @SerialName("overlaps_trip") val overlapsTrip: Boolean? = null,
+    @SerialName("overlaps_charge") val overlapsCharge: Boolean? = null,
 ) {
     val startedAt: String get() = periodStart.orEmpty()
     val reducedRange: Boolean get() = hasReducedRange == true
+    val isExcluded: Boolean
+        get() = validationStatus?.equals("excluded", ignoreCase = true) == true ||
+            !validationReason.isNullOrBlank()
 }
 
 @Serializable
@@ -185,6 +211,10 @@ data class TripSummary(
     @SerialName("max_speed_mph") val maxSpeedMph: Double? = null,
     @SerialName("soc_start") val socStart: Double? = null,
     @SerialName("soc_end") val socEnd: Double? = null,
+    @SerialName("start_lat") val startLat: Double? = null,
+    @SerialName("start_lng") val startLng: Double? = null,
+    @SerialName("end_lat") val endLat: Double? = null,
+    @SerialName("end_lng") val endLng: Double? = null,
     @SerialName("start_address") val startAddress: String? = null,
     @SerialName("end_address") val endAddress: String? = null,
     @SerialName("start_place") val startPlace: String? = null,
@@ -202,8 +232,20 @@ data class TripSummary(
             val secs = durationSeconds?.takeIf { it > 0L } ?: return@run null
             dist / (secs / 3600.0)
         }
-    val startLabel: String get() = startPlace ?: startAddress ?: "Unknown start"
-    val endLabel: String get() = endPlace ?: endAddress ?: "Unknown destination"
+    val startLabel: String
+        get() = startPlace?.takeIf { it.isNotBlank() }
+            ?: startAddress?.takeIf { it.isNotBlank() }
+            ?: "Start unavailable"
+    val endLabel: String
+        get() = endPlace?.takeIf { it.isNotBlank() }
+            ?: endAddress?.takeIf { it.isNotBlank() }
+            ?: "Destination unavailable"
+    val compactStartLabel: String
+        get() = startPlace?.takeIf { it.isNotBlank() }
+            ?: TelemetryLabelFormatter.compactLocationLabel(startAddress, "Start unavailable")
+    val compactEndLabel: String
+        get() = endPlace?.takeIf { it.isNotBlank() }
+            ?: TelemetryLabelFormatter.compactLocationLabel(endAddress, "Destination unavailable")
 }
 
 @Serializable
@@ -324,9 +366,13 @@ data class ChargeSessionSummary(
     @SerialName("is_public") val isPublic: Boolean? = null,
     @SerialName("location_lat") val locationLat: Double? = null,
     @SerialName("location_lng") val locationLng: Double? = null,
+    @SerialName("source_location_lat") val sourceLocationLat: Double? = null,
+    @SerialName("source_location_lng") val sourceLocationLng: Double? = null,
     @SerialName("location_override_mode") val locationOverrideMode: String? = null,
     @SerialName("cost_override_mode") val costOverrideMode: String? = null,
+    @SerialName("cost_override_usd") val costOverrideUsd: Double? = null,
     @SerialName("cost_usd") val costUsd: Double? = null,
+    @SerialName("rivian_paid_total") val rivianPaidTotal: Double? = null,
     @SerialName("cost_currency") val costCurrency: String? = null,
     @SerialName("is_free_session") val isFreeSession: Boolean? = null,
     val source: String? = null,
@@ -335,9 +381,19 @@ data class ChargeSessionSummary(
 ) {
     val isLive: Boolean get() = endedAt == null
     val isFree: Boolean get() = isFreeSession == true
+    val resolvedLat: Double? get() = locationLat ?: sourceLocationLat
+    val resolvedLng: Double? get() = locationLng ?: sourceLocationLng
+    val resolvedCostUsd: Double? get() = costUsd ?: costOverrideUsd ?: rivianPaidTotal
     val durationSeconds: Long? get() = (durationMinutes ?: durationMin)?.let { (it * 60.0).toLong() }
     val resolvedEnergyKwh: Double? get() = kwhAdded ?: energyAddedKwh ?: energyAddedWhLegacy?.let { it / 1000.0 }
     val resolvedPeakPowerKw: Double? get() = maxChargeRateKw ?: peakPowerKw
+    val resolvedAveragePowerKw: Double?
+        get() {
+            val kwh = resolvedEnergyKwh?.takeIf { it > 0.0 } ?: return null
+            val secs = durationSeconds?.takeIf { it >= 60L } ?: return null
+            val avg = kwh / (secs / 3600.0)
+            return avg.takeIf { it.isFinite() && it > 0.0 }
+        }
     val rangeAddedMiles: Double? get() = rangeAddedKm?.let { it / UnitConverter.MILES_TO_KM }
     val displayLocation: String
         get() = locationName?.takeIf { it.isNotBlank() }
@@ -345,6 +401,13 @@ data class ChargeSessionSummary(
             ?: networkVendor?.takeIf { it.isNotBlank() }
             ?: rivianCity?.takeIf { it.isNotBlank() }
             ?: "Charge Session"
+    val compactLocation: String
+        get() = when {
+            isHome == true && (locationName.isNullOrBlank() || ',' in locationName) -> "Home"
+            !locationName.isNullOrBlank() -> TelemetryLabelFormatter.compactLocationLabel(locationName, displayLocation)
+            !networkVendor.isNullOrBlank() && !rivianCity.isNullOrBlank() -> "$networkVendor · $rivianCity"
+            else -> displayLocation
+        }
 }
 
 @Serializable
@@ -456,6 +519,30 @@ data class ChargingByTypeBreakdown(
 )
 
 @Serializable
+data class ChargingWeeklyRow(
+    @SerialName("week_start") val weekStart: String? = null,
+    val kwh: Double? = null,
+    @SerialName("energy_kwh") val energyKwh: Double? = null,
+    @SerialName("cost_usd") val costUsd: Double? = null,
+    val sessions: Int = 0,
+) {
+    val resolvedEnergyKwh: Double get() = energyKwh ?: kwh ?: 0.0
+}
+
+@Serializable
+data class ChargingChartDayRow(
+    @SerialName("day_local") val dayLocal: String? = null,
+    @SerialName("day_start") val dayStart: String? = null,
+    @SerialName("total_energy_kwh") val totalEnergyKwh: Double = 0.0,
+    @SerialName("session_count") val sessionCount: Int = 0,
+)
+
+@Serializable
+data class ChargingChartSeriesResponse(
+    val daily: List<ChargingChartDayRow> = emptyList(),
+)
+
+@Serializable
 data class ChargingSummaryResponse(
     @SerialName("session_count") val sessionCount: Int = 0,
     @SerialName("total_energy_kwh") val totalEnergyKwh: Double = 0.0,
@@ -468,6 +555,7 @@ data class ChargingSummaryResponse(
     @SerialName("max_charge_rate_kw") val maxChargeRateKw: Double? = null,
     @SerialName("max_charge_limit_pct") val maxChargeLimitPct: Double? = null,
     @SerialName("network_breakdown") val networkBreakdown: List<ChargingNetworkBreakdownRow> = emptyList(),
+    val weekly: List<ChargingWeeklyRow> = emptyList(),
 ) {
     val avgSessionKwh: Double? get() = if (sessionCount > 0) totalEnergyKwh / sessionCount else null
     val homeSharePct: Double? get() = if (totalEnergyKwh > 0 && homeKwh != null) (homeKwh / totalEnergyKwh) * 100.0 else null
@@ -502,6 +590,9 @@ data class ChargingNetworkStat(
 
 @Serializable
 data class EfficiencySummaryResponse(
+    @SerialName("avg_wh_per_mi") val avgWhPerMi: Double? = null,
+    @SerialName("p10_wh_per_mi") val p10WhPerMi: Double? = null,
+    @SerialName("p90_wh_per_mi") val p90WhPerMi: Double? = null,
     val avg: Double? = null,
     val p10: Double? = null,
     val p90: Double? = null,
@@ -509,15 +600,21 @@ data class EfficiencySummaryResponse(
     @SerialName("efficiency_miles") val efficiencyMiles: Double = 0.0,
     @SerialName("coverage_percent") val coveragePercent: Double = 0.0,
 ) {
-    val avgEfficiencyWhMi: Double? get() = avg
+    val avgEfficiencyWhMi: Double? get() = (avgWhPerMi ?: avg)?.takeIf { it.isFinite() && it > 0.0 }
+    val resolvedP10WhMi: Double? get() = (p10WhPerMi ?: p10)?.takeIf { it.isFinite() && it > 0.0 }
+    val resolvedP90WhMi: Double? get() = (p90WhPerMi ?: p90)?.takeIf { it.isFinite() && it > 0.0 }
 }
 
 @Serializable
 data class EfficiencyByModePoint(
     @SerialName("drive_mode") val driveMode: String,
-    @SerialName("avg_efficiency") val avgEfficiency: Double,
+    @SerialName("avg_wh_per_mi") val avgWhPerMi: Double? = null,
+    @SerialName("avg_efficiency") val avgEfficiency: Double? = null,
+    @SerialName("total_miles") val totalMiles: Double? = null,
     @SerialName("trip_count") val tripCount: Int = 0,
-)
+) {
+    val resolvedEfficiencyWhMi: Double? get() = (avgWhPerMi ?: avgEfficiency)?.takeIf { it.isFinite() && it > 0.0 }
+}
 
 @Serializable
 data class EfficiencyByTagPoint(

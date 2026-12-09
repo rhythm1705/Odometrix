@@ -468,6 +468,22 @@ class RiviamigoApiClient(
             lifetime?.let { parameter("lifetime", it) }
         }.unwrap()
 
+    suspend fun getChargingChartSeries(vehicleId: String, from: String? = null, to: String? = null, lifetime: Boolean? = null): ChargingChartSeriesResponse =
+        httpClientProvider().get("${baseUrl()}/v1/charging/chart-series") {
+            parameter("vehicle_id", vehicleId)
+            from?.let { parameter("from", it) }
+            to?.let { parameter("to", it) }
+            lifetime?.let { parameter("lifetime", it) }
+        }.unwrap()
+
+    suspend fun getChargingCurveAnalysis(vehicleId: String, from: String? = null, to: String? = null, lifetime: Boolean? = null): List<ChargeCurvePoint> =
+        httpClientProvider().get("${baseUrl()}/v1/charging/curve-analysis") {
+            parameter("vehicle_id", vehicleId)
+            from?.let { parameter("from", it) }
+            to?.let { parameter("to", it) }
+            lifetime?.let { parameter("lifetime", it) }
+        }.unwrap()
+
     suspend fun getChargeSessionDetail(sessionId: String, vehicleId: String): ChargeSessionDetailResponse =
         httpClientProvider().get("${baseUrl()}/v1/charging/sessions/$sessionId") {
             parameter("vehicle_id", vehicleId)

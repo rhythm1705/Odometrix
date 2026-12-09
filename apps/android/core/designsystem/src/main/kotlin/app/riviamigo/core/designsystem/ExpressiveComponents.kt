@@ -2,6 +2,7 @@ package app.riviamigo.core.designsystem
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -17,7 +18,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,11 +47,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -418,42 +421,56 @@ fun ExpressiveLoadingSkeleton(
 }
 
 /**
- * Native Material 3 Expressive container card using surfaceContainerLow tonal elevation
- * and subtle spring press-scale feedback when interactive.
+ * Material 3 Expressive grouped list item shape: generous 24dp outer corners on the first and
+ * last items with crisp 6dp inner corners between adjacent items (Pixel Weather / Android 16 style).
  */
+fun expressiveGroupedItemShape(index: Int, count: Int): RoundedCornerShape = when {
+    count <= 1 -> RoundedCornerShape(20.dp)
+    index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+    index == count - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+    else -> RoundedCornerShape(6.dp)
+}
+
+/**
+ * Native Material 3 Expressive container card using pure borderless tonal surface elevation
+ * (`surfaceContainerLow` / `surfaceContainerHigh` with subtle `primaryContainer` tint) and
+ * spring press-scale + tactile haptic feedback when interactive.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveCard(
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
+    shape: Shape = MaterialTheme.shapes.large,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val tokens = RiviamigoTheme.tokens
+    val haptics = rememberAppHaptics()
+    val containerColor = if (emphasized) {
+        MaterialTheme.colorScheme.primaryContainer
+            .copy(alpha = if (tokens.isDark) 0.20f else 0.30f)
+            .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
     val colors = CardDefaults.cardColors(
-        containerColor = if (emphasized) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
-    val border = if (emphasized) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-    } else {
-        null
-    }
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val pressed by interactionSource.collectIsPressedAsState()
         val scale by animateFloatAsState(
-            targetValue = if (pressed) 0.985f else 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
+            targetValue = if (pressed) 0.982f else 1f,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
             label = "card-press-scale",
         )
         Card(
-            onClick = onClick,
+            onClick = {
+                haptics.click()
+                onClick()
+            },
             interactionSource = interactionSource,
             modifier = modifier
                 .fillMaxWidth()
@@ -461,19 +478,282 @@ fun ExpressiveCard(
                     scaleX = scale
                     scaleY = scale
                 },
-            shape = MaterialTheme.shapes.large,
+            shape = shape,
             colors = colors,
-            border = border,
             content = content,
         )
     } else {
         Card(
             modifier = modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
+            shape = shape,
             colors = colors,
-            border = border,
             content = content,
         )
+    }
+}
+
+/**
+ * Secondary stat pill inside a [BentoHeroCard].
+ */
+@Immutable
+data class BentoHeroStat(
+    val label: String,
+    val value: String,
+    val valueColor: Color? = null,
+)
+
+/**
+ * Full-width Material 3 Expressive Bento hero card (Pixel Weather / Tessie inspired) with
+ * borderless tonal elevation, oversized tabular hero numeral, squircle icon badge, optional
+ * sparkline background, and secondary stat pills.
+ */
+private fun isUnavailableMetricValue(value: String): Boolean {
+    val trimmed = value.trim()
+    return trimmed.equals("No data", ignoreCase = true) ||
+        trimmed.equals("Unavailable", ignoreCase = true) ||
+        trimmed.equals("Not recorded", ignoreCase = true) ||
+        trimmed == "—"
+}
+
+@Composable
+fun BentoHeroCard(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    iconName: String? = null,
+    valueColorOverride: Color? = null,
+    secondaryStats: List<BentoHeroStat> = emptyList(),
+    sparklineContent: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val tokens = RiviamigoTheme.tokens
+    val badgeBg = if (valueColorOverride != null) {
+        valueColorOverride.copy(alpha = if (tokens.isDark) 0.22f else 0.14f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val badgeFg = valueColorOverride ?: MaterialTheme.colorScheme.onPrimaryContainer
+
+    ExpressiveCard(
+        modifier = modifier,
+        emphasized = true,
+        shape = MaterialTheme.shapes.extraLarge,
+        onClick = onClick,
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (sparklineContent != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(top = 44.dp),
+                ) {
+                    sparklineContent()
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (iconName != null) {
+                            Surface(
+                                shape = ExpressiveShapes.Squircle,
+                                color = badgeBg,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    AppIcon(
+                                        name = iconName,
+                                        contentDescription = null,
+                                        tint = badgeFg,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = value,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + slideInVertically { it / 4 }) togetherWith
+                            (fadeOut(tween(150)) + slideOutVertically { -it / 4 })
+                    },
+                    label = "bento-hero-$title",
+                ) { currentValue ->
+                    val isUnavailable = isUnavailableMetricValue(currentValue)
+                    Text(
+                        text = currentValue,
+                        style = if (isUnavailable) {
+                            MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+                        } else {
+                            MaterialTheme.typography.displaySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            )
+                        },
+                        color = if (isUnavailable) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            valueColorOverride ?: MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (secondaryStats.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        secondaryStats.forEach { stat ->
+                            val statUnavailable = isUnavailableMetricValue(stat.value)
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stat.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stat.value,
+                                        style = if (statUnavailable) {
+                                            MaterialTheme.typography.labelMedium
+                                        } else {
+                                            MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = "tnum",
+                                            )
+                                        },
+                                        color = if (statUnavailable) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            stat.valueColor ?: MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Material 3 Expressive tonal pill/segmented sub-tab bar replacing thin underline tab indicators.
+ * Uses cohesive `surfaceContainerHigh` capsule + spring-animated `primaryContainer` active pill
+ * and tactile `tabSwitch()` haptics.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressivePillTabBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberAppHaptics()
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    label = "pill-tab-bg-$index",
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    label = "pill-tab-fg-$index",
+                )
+                Surface(
+                    onClick = {
+                        if (!selected) {
+                            haptics.tabSwitch()
+                            onSelect(index)
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 38.dp),
+                    shape = CircleShape,
+                    color = bg,
+                    contentColor = fg,
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -637,9 +917,39 @@ fun ExpressiveEmptyState(
 }
 
 /**
- * Rivian-assistant style sound wave (`AssistantWave`): ripples are tallest and gold in the center,
- * travel outward, and flatten to teal at both edges. Hidden for the first 250ms so quick loads
- * never flash it.
+ * Native Material 3 Expressive loading indicator (morphing polygon `ContainedLoadingIndicator` /
+ * `LoadingIndicator`) replacing the web app's custom squiggly wave. Hidden for the first 200ms
+ * when `delayed = true` so fast loads never flash.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveLoadingIndicator(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    contained: Boolean = !compact,
+    delayed: Boolean = true,
+) {
+    var visible by remember(delayed) { mutableStateOf(!delayed) }
+    LaunchedEffect(delayed) {
+        if (delayed) {
+            delay(200L)
+            visible = true
+        }
+    }
+    if (!visible) return
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        if (contained) {
+            ContainedLoadingIndicator(modifier = Modifier.size(if (compact) 36.dp else 48.dp))
+        } else {
+            LoadingIndicator(modifier = Modifier.size(if (compact) 28.dp else 40.dp))
+        }
+    }
+}
+
+/**
+ * Compatibility alias delegating to [ExpressiveLoadingIndicator] so all loading surfaces
+ * uniformly use Material 3 Expressive loading indicators.
  */
 @Composable
 fun AssistantWave(
@@ -647,60 +957,20 @@ fun AssistantWave(
     compact: Boolean = false,
     delayed: Boolean = true,
 ) {
-    var visible by remember(delayed) { mutableStateOf(!delayed) }
-    LaunchedEffect(delayed) {
-        if (delayed) {
-            delay(250L)
-            visible = true
-        }
-    }
-    if (!visible) return
-
-    val tokens = RiviamigoTheme.tokens
-    val transition = rememberInfiniteTransition(label = "assistant-wave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wave-phase",
+    ExpressiveLoadingIndicator(
+        modifier = modifier,
+        compact = compact,
+        contained = !compact,
+        delayed = delayed,
     )
-
-    Canvas(modifier = modifier.height(if (compact) 28.dp else 44.dp).fillMaxWidth()) {
-        val midY = size.height / 2f
-        val maxAmp = size.height * 0.38f
-        val freq = if (compact) 3.2f else 5.0f
-        val path = Path()
-        val steps = 80
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps
-            val x = t * size.width
-            val distFromCenter = abs(t - 0.5f) * 2f
-            val envelope = (1f - distFromCenter * distFromCenter).coerceAtLeast(0f)
-            val y = midY + sin((distFromCenter * freq * PI).toFloat() - phase) * maxAmp * envelope
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        drawPath(
-            path = path,
-            brush = Brush.horizontalGradient(
-                0f to tokens.driveWaveLine,
-                0.35f to tokens.driveWaveLine,
-                0.5f to tokens.driveWaveCrest,
-                0.65f to tokens.driveWaveLine,
-                1f to tokens.driveWaveLine,
-            ),
-            style = Stroke(width = if (compact) 2.5.dp.toPx() else 3.dp.toPx(), cap = StrokeCap.Round),
-        )
-    }
 }
 
 /**
  * Native Material 3 Expressive telemetry KPI card (`SensorChipCard`).
- * Uses tonal surface containers, vibrant series-tinted icon badges, and optional semantic
- * value text color overrides (green / amber / red / info blue).
+ * Uses borderless tonal surface containers, uniform cohesive tonal icon badges (reserving
+ * green/amber/red strictly for semantic statuses), tabular numerals, and non-truncating 2-line labels.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SensorChipCard(
     label: String,
@@ -716,24 +986,31 @@ fun SensorChipCard(
     onClick: (() -> Unit)? = null,
 ) {
     val tokens = RiviamigoTheme.tokens
+    val haptics = rememberAppHaptics()
     val slotColor = tokens.seriesColor(seriesSlot)
-    val iconTint = valueColorOverride ?: slotColor
-    val iconContainer = iconTint.copy(alpha = if (tokens.isDark) 0.20f else 0.14f)
+    val iconTint = when {
+        valueColorOverride != null -> valueColorOverride
+        tokens.isRad -> slotColor
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    val iconContainer = when {
+        valueColorOverride != null -> valueColorOverride.copy(alpha = if (tokens.isDark) 0.20f else 0.14f)
+        tokens.isRad -> slotColor.copy(alpha = if (tokens.isDark) 0.20f else 0.14f)
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
     var showInfo by remember { mutableStateOf(false) }
 
+    val containerColor = if (accentBorder) {
+        MaterialTheme.colorScheme.primaryContainer
+            .copy(alpha = if (tokens.isDark) 0.16f else 0.24f)
+            .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
     val cardColors = CardDefaults.cardColors(
-        containerColor = if (accentBorder) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        containerColor = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
     )
-    val cardBorder = if (accentBorder) {
-        BorderStroke(1.5.dp, (valueColorOverride ?: slotColor).copy(alpha = 0.45f))
-    } else {
-        null
-    }
 
     val cardContent: @Composable ColumnScope.() -> Unit = {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -741,7 +1018,7 @@ fun SensorChipCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .padding(top = 28.dp),
+                        .padding(top = 30.dp),
                 ) {
                     sparklineContent()
                 }
@@ -766,7 +1043,7 @@ fun SensorChipCard(
                             Surface(
                                 shape = CircleShape,
                                 color = iconContainer,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(30.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     AppIcon(
@@ -782,13 +1059,16 @@ fun SensorChipCard(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (infoExplanation != null) {
                         IconButton(
-                            onClick = { showInfo = true },
+                            onClick = {
+                                haptics.click()
+                                showInfo = true
+                            },
                             modifier = Modifier.size(28.dp),
                         ) {
                             Icon(
@@ -808,11 +1088,23 @@ fun SensorChipCard(
                     },
                     label = "sensor-value-$label",
                 ) { currentValue ->
+                    val isUnavailable = isUnavailableMetricValue(currentValue)
                     Text(
                         text = currentValue,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = valueColorOverride
-                            ?: if (tokens.isRad && !tokens.isDark && accentBorder) slotColor else MaterialTheme.colorScheme.onSurface,
+                        style = if (isUnavailable) {
+                            MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal)
+                        } else {
+                            MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            )
+                        },
+                        color = if (isUnavailable) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            valueColorOverride
+                                ?: if (tokens.isRad && !tokens.isDark && accentBorder) slotColor else MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -835,14 +1127,14 @@ fun SensorChipCard(
         val pressed by interactionSource.collectIsPressedAsState()
         val scale by animateFloatAsState(
             targetValue = if (pressed) 0.975f else 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
             label = "sensor-press-scale",
         )
         Card(
-            onClick = onClick,
+            onClick = {
+                haptics.click()
+                onClick()
+            },
             interactionSource = interactionSource,
             modifier = modifier.graphicsLayer {
                 scaleX = scale
@@ -850,7 +1142,6 @@ fun SensorChipCard(
             },
             shape = MaterialTheme.shapes.large,
             colors = cardColors,
-            border = cardBorder,
             content = cardContent,
         )
     } else {
@@ -858,7 +1149,6 @@ fun SensorChipCard(
             modifier = modifier,
             shape = MaterialTheme.shapes.large,
             colors = cardColors,
-            border = cardBorder,
             content = cardContent,
         )
     }
@@ -876,7 +1166,8 @@ fun SensorChipCard(
 }
 
 /**
- * Native Material 3 status pill for the TopAppBar showing connection, battery %, and range.
+ * Native Material 3 status pill for the TopAppBar showing connection, battery %, range,
+ * and an unobtrusive background-sync pulse indicator during SWR revalidation.
  */
 @Composable
 fun StatusBarPill(
@@ -886,6 +1177,7 @@ fun StatusBarPill(
     rangeText: String?,
     isCharging: Boolean,
     isPaused: Boolean,
+    isSyncing: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -899,7 +1191,13 @@ fun StatusBarPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (isPaused) {
+            if (isSyncing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    strokeWidth = 1.75.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else if (isPaused) {
                 Icon(
                     Icons.Rounded.PauseCircle,
                     contentDescription = "Paused",
@@ -947,7 +1245,7 @@ fun StatusBarPill(
                 }
                 Text(
                     text = socText,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
@@ -955,7 +1253,7 @@ fun StatusBarPill(
             if (rangeText != null) {
                 Text(
                     text = rangeText,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
@@ -1380,7 +1678,7 @@ fun AuthenticatedVehicleArtwork(
         modifier = modifier,
         loading = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AssistantWave(compact = compactWave)
+                ExpressiveLoadingIndicator(compact = compactWave)
             }
         },
         error = {

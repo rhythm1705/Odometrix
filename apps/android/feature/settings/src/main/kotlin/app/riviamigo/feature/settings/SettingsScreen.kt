@@ -611,7 +611,7 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.riviamigo.co
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard("Identity") {
-            Text("Email: ${session.me?.email ?: "—"}", style = MaterialTheme.typography.bodyMedium)
+            Text("Email: ${session.me?.email ?: "Unavailable"}", style = MaterialTheme.typography.bodyMedium)
             Text("Role: ${session.me?.role ?: "user"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("OIDC SSO linked: ${if (ui.identities.oidcLinked) "Yes" else "No"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(
@@ -1036,7 +1036,7 @@ private fun ChartsManagerSectionContent(ui: SettingsUiState, vm: SettingsViewMod
                         )
                     }
                     Text(
-                        "${c.slug} · ${c.placements.joinToString(", ").ifBlank { "Unassigned" }}",
+                        "${c.slug.humanizeTelemetry()} · ${c.placements.joinToString(", ") { it.humanizeTelemetry() }.ifBlank { "Unassigned" }}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1096,7 +1096,7 @@ private fun ExternalConnectionsSectionContent(ui: SettingsUiState, vm: SettingsV
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(conn.name, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        text = if (!conn.enabled) "Disabled" else conn.mode.replaceFirstChar { it.uppercase() },
+                        text = if (!conn.enabled) "Disabled" else conn.mode.humanizeTelemetry(),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = healthColor,
                     )
@@ -1133,7 +1133,7 @@ private fun JobsSectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm
                         Column(Modifier.weight(1f)) {
                             Text(j.title, style = MaterialTheme.typography.bodyMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(j.resolvedStatus.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = stColor)
+                                Text(j.resolvedStatus.humanizeTelemetry(), style = MaterialTheme.typography.labelSmall, color = stColor)
                                 Text(
                                     "· ${j.resolvedSummary ?: j.resolvedLastRunAt?.take(16)?.replace("T", " ") ?: "Not run yet"}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -1167,7 +1167,7 @@ private fun JobsSectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm
                     Column(Modifier.weight(1f)) {
                         Text(j.title, style = MaterialTheme.typography.bodyMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(j.resolvedStatus.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = stColor)
+                            Text(j.resolvedStatus.humanizeTelemetry(), style = MaterialTheme.typography.labelSmall, color = stColor)
                             Text(
                                 "· ${j.resolvedSummary ?: j.schedule ?: "Manual"}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -1407,7 +1407,7 @@ private fun VehiclesSectionContent(
                     compactWave = true,
                 )
                 Text(
-                    text = listOfNotNull(v.model, v.trim, v.membershipRole, if (v.isDemo) "Demo" else null, if (v.isDefault) "Default" else null)
+                    text = listOfNotNull(v.model, v.trim, v.membershipRole.humanizeTelemetry(), if (v.isDemo) "Demo" else null, if (v.isDefault) "Default" else null)
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

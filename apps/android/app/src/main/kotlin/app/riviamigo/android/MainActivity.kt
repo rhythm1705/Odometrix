@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,32 +23,43 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.ui.platform.LocalContext
+import androidx.window.core.layout.WindowSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import dev.chrisbanes.haze.hazeSource
@@ -59,9 +72,12 @@ import app.riviamigo.core.model.UnitConverter
 import app.riviamigo.core.model.VehicleCapabilities
 import app.riviamigo.core.network.LiveConnectionState
 import app.riviamigo.core.network.LiveTelemetryClient
+import app.riviamigo.core.network.LocalNetworkHelper
 import app.riviamigo.feature.auth.*
 import app.riviamigo.feature.battery.PhantomDrainScreen
 import app.riviamigo.feature.battery.PhantomDrainViewModel
+import app.riviamigo.feature.battery.buildIdleDrainFastScrollEntries
+import app.riviamigo.feature.battery.phantomDrainSectionItems
 import app.riviamigo.feature.charging.*
 import app.riviamigo.feature.connect.*
 import app.riviamigo.feature.dashboards.DashboardPageShell
@@ -69,19 +85,36 @@ import app.riviamigo.feature.dashboards.DashboardViewModel
 import app.riviamigo.feature.efficiency.EfficiencyDashboardScreen
 import app.riviamigo.feature.health.VehicleHealthScreen
 import app.riviamigo.feature.health.VehicleHealthViewModel
+import app.riviamigo.feature.health.vehicleHealthSectionItems
 import app.riviamigo.feature.ownership.OwnershipScreen
 import app.riviamigo.feature.ownership.OwnershipViewModel
+import app.riviamigo.feature.ownership.ownershipSectionItems
 import app.riviamigo.feature.settings.*
 import app.riviamigo.feature.trips.*
 import app.riviamigo.feature.users.UserManagementScreen
 import app.riviamigo.feature.users.UsersViewModel
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import app.riviamigo.android.notifications.VehicleLiveUpdateManager
+import app.riviamigo.android.widgets.WidgetSnapshotStore
+import app.riviamigo.android.widgets.WidgetSyncWorker
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -93,10 +126,12 @@ data class PendingOidcDeepLink(
 
 @HiltViewModel
 class AppShellViewModel @Inject constructor(
+    @param:ApplicationContext private val appContext: Context,
     val sessionRepo: RiviamigoSessionRepository,
     val api: app.riviamigo.core.network.RiviamigoApiClient,
     val liveClient: LiveTelemetryClient,
     val appPrefs: AppPreferencesRepository,
+    val liveUpdateManager: VehicleLiveUpdateManager,
 ) : ViewModel() {
 
     val sessionState = sessionRepo.state
@@ -108,9 +143,61 @@ class AppShellViewModel @Inject constructor(
         LocalAppPreferences(),
     )
 
+    private var lastWidgetSignature: String? = null
+
     init {
         viewModelScope.launch {
             sessionRepo.hydrateAndBootstrap()
+        }
+        viewModelScope.launch {
+            combine(
+                sessionRepo.state,
+                liveClient.status,
+                liveClient.navigation,
+            ) { session, status, nav ->
+                Triple(session, status, nav)
+            }.collect { (session, status, nav) ->
+                if (session.isAuthenticated) {
+                    val vehicle = session.selectedVehicle
+                    liveUpdateManager.syncLiveTelemetry(
+                        vehicle = vehicle,
+                        status = status,
+                        navigation = nav,
+                        units = session.preferences.units,
+                    )
+                    if (vehicle != null && status != null) {
+                        val sig = buildString {
+                            append(vehicle.id).append('|')
+                            append(status.batteryLevel?.roundToInt()).append('|')
+                            append(status.effectiveRangeMiles?.roundToInt()).append('|')
+                            append(status.isCharging).append('|')
+                            append(status.isDriving).append('|')
+                            append(status.isPluggedIn).append('|')
+                            append(status.doorsLocked).append('|')
+                            append(status.chargePowerKw?.roundToInt()).append('|')
+                            append(session.preferences.units.hashCode())
+                        }
+                        if (sig != lastWidgetSignature) {
+                            lastWidgetSignature = sig
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val existing = WidgetSnapshotStore.read(appContext)
+                                    val snap = WidgetSyncWorker.buildSnapshot(
+                                        vehicle = vehicle,
+                                        status = status,
+                                        units = session.preferences.units,
+                                        lastTripSummary = existing.lastTripSummary,
+                                        lastChargeSummary = existing.lastChargeSummary,
+                                    )
+                                    WidgetSyncWorker.publishSnapshot(appContext, snap)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    liveUpdateManager.cancelLiveUpdate()
+                }
+            }
         }
     }
 
@@ -139,11 +226,19 @@ class AppShellViewModel @Inject constructor(
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject lateinit var sessionRepo: RiviamigoSessionRepository
+
     private val incomingOidc = MutableStateFlow<PendingOidcDeepLink?>(null)
+    private val incomingOidcFlow = incomingOidc.asStateFlow()
     private val incomingInviteToken = MutableStateFlow<String?>(null)
+    private val incomingInviteTokenFlow = incomingInviteToken.asStateFlow()
+    private val incomingNavTab = MutableStateFlow<String?>(null)
+    private val incomingNavTabFlow = incomingNavTab.asStateFlow()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition { !sessionRepo.state.value.hydrated }
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
@@ -195,10 +290,12 @@ class MainActivity : ComponentActivity() {
             ) {
                 RiviamigoRootApp(
                     shellVm = shellVm,
-                    incomingOidc = incomingOidc.asStateFlow(),
+                    incomingOidc = incomingOidcFlow,
                     onConsumeOidc = { incomingOidc.value = null },
-                    incomingInviteToken = incomingInviteToken.asStateFlow(),
+                    incomingInviteToken = incomingInviteTokenFlow,
                     onConsumeInvite = { incomingInviteToken.value = null },
+                    incomingNavTab = incomingNavTabFlow,
+                    onConsumeNavTab = { incomingNavTab.value = null },
                 )
             }
         }
@@ -220,11 +317,20 @@ class MainActivity : ComponentActivity() {
         } else if (data.scheme == "riviamigo" && data.host == "activate") {
             val token = data.fragment ?: data.getQueryParameter("token")
             if (!token.isNullOrBlank()) incomingInviteToken.value = token
+        } else if (data.scheme == "riviamigo" && data.host == "nav") {
+            val tab = data.pathSegments.firstOrNull()?.lowercase()
+            if (tab in setOf("overview", "battery", "charging", "trips")) {
+                incomingNavTab.value = tab
+            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalSharedTransitionApi::class,
+    ExperimentalMaterial3AdaptiveApi::class,
+)
 @Composable
 private fun RiviamigoRootApp(
     shellVm: AppShellViewModel,
@@ -232,12 +338,15 @@ private fun RiviamigoRootApp(
     onConsumeOidc: () -> Unit,
     incomingInviteToken: kotlinx.coroutines.flow.StateFlow<String?>,
     onConsumeInvite: () -> Unit,
+    incomingNavTab: kotlinx.coroutines.flow.StateFlow<String?>,
+    onConsumeNavTab: () -> Unit,
 ) {
     val session by shellVm.sessionState.collectAsState()
     val liveStatus by shellVm.liveStatus.collectAsState()
     val liveConn by shellVm.liveConnection.collectAsState()
     val pendingOidc by incomingOidc.collectAsState()
     val pendingInvite by incomingInviteToken.collectAsState()
+    val pendingNavTab by incomingNavTab.collectAsState()
     val tokens = RiviamigoTheme.tokens
 
     val authVm: AuthViewModel = hiltViewModel()
@@ -256,9 +365,11 @@ private fun RiviamigoRootApp(
     }
 
     if (!session.hydrated) {
+        // Native Android SplashScreen stays visible via setKeepOnScreenCondition while hydrating;
+        // render a clean M3 Expressive loading fallback if Compose is briefly shown before hydration.
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AssistantWave(delayed = false)
+                ExpressiveLoadingIndicator(compact = false, delayed = true)
             }
         }
         return
@@ -308,26 +419,64 @@ private fun RiviamigoRootApp(
         return
     }
 
-    // Authenticated App Shell — 4 cohesive Bottom Navigation hubs (no hamburger menu).
+    // Authenticated App Shell — 4 cohesive Bottom Navigation hubs with independent preserved
+    // back-stacks and scroll state (Now in Android multi-tab pattern).
     // Settings, detail screens, and editors hide the bottom navigation and shell TopAppBar.
-    val backStack = remember { mutableStateListOf<RiviamigoKey>(RiviamigoKey.Overview) }
-    val currentKey = backStack.lastOrNull() ?: RiviamigoKey.Overview
-
-    var vehicleSubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Overview, 1 = Health, 2 = Ownership
-    var batterySubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Battery, 1 = Phantom Drain
-    var tripsSubTab by rememberSaveable { mutableIntStateOf(0) }   // 0 = Trips, 1 = Efficiency
+    var activeTabKey by rememberSaveable { mutableStateOf("tab_overview") }
+    val activeTab: RiviamigoKey = when (activeTabKey) {
+        "tab_battery" -> RiviamigoKey.Battery
+        "tab_charging" -> RiviamigoKey.Charging
+        "tab_trips" -> RiviamigoKey.Trips
+        else -> RiviamigoKey.Overview
+    }
+    fun tabKeyFor(dest: RiviamigoKey): String = when (dest) {
+        RiviamigoKey.Overview -> "tab_overview"
+        RiviamigoKey.Battery -> "tab_battery"
+        RiviamigoKey.Charging -> "tab_charging"
+        RiviamigoKey.Trips -> "tab_trips"
+        else -> "tab_overview"
+    }
+    val tabBackStacks = remember {
+        mapOf<RiviamigoKey, androidx.compose.runtime.snapshots.SnapshotStateList<RiviamigoKey>>(
+            RiviamigoKey.Overview to mutableStateListOf(RiviamigoKey.Overview),
+            RiviamigoKey.Battery to mutableStateListOf(RiviamigoKey.Battery),
+            RiviamigoKey.Charging to mutableStateListOf(RiviamigoKey.Charging),
+            RiviamigoKey.Trips to mutableStateListOf(RiviamigoKey.Trips),
+        )
+    }
+    val activeBackStack = tabBackStacks[activeTab] ?: tabBackStacks.getValue(RiviamigoKey.Overview)
+    val currentKey = activeBackStack.lastOrNull() ?: activeTab
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val haptics = rememberAppHaptics()
 
     val vehicle = session.selectedVehicle
     val units = session.preferences.units
     val isPickup = VehicleCapabilities.isPickup(vehicle?.model)
 
+    fun pushRoute(dest: RiviamigoKey) {
+        activeBackStack.add(dest)
+    }
+
     fun navigateTopLevel(dest: RiviamigoKey) {
-        backStack.clear()
-        backStack.add(dest)
+        haptics.tabSwitch()
+        if (dest == activeTab) {
+            // Re-tapping the active hub pops back to its root
+            while (activeBackStack.size > 1) {
+                activeBackStack.removeAt(activeBackStack.lastIndex)
+            }
+        } else if (dest in tabBackStacks) {
+            activeTabKey = tabKeyFor(dest)
+        } else {
+            activeBackStack.clear()
+            activeBackStack.add(dest)
+        }
     }
 
     fun popBack() {
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        when {
+            activeBackStack.size > 1 -> activeBackStack.removeAt(activeBackStack.lastIndex)
+            activeTab != RiviamigoKey.Overview -> activeTabKey = "tab_overview"
+        }
     }
 
     val topLevelKeys = remember {
@@ -344,25 +493,113 @@ private fun RiviamigoRootApp(
         val key: RiviamigoKey,
         val label: String,
         val iconName: String,
-        val accentColor: Color,
     )
 
     val primaryNavItems = listOf(
-        BottomNavSpec(RiviamigoKey.Overview, "Vehicle", if (isPickup) "pickup" else "suv", tokens.accent),
-        BottomNavSpec(RiviamigoKey.Battery, "Battery", "battery", tokens.statusPositive),
-        BottomNavSpec(RiviamigoKey.Charging, "Charging", "zap", tokens.statusInfo),
-        BottomNavSpec(RiviamigoKey.Trips, "Trips", "route", tokens.seriesColor("series-05")),
+        BottomNavSpec(RiviamigoKey.Overview, "Vehicle", if (isPickup) "pickup" else "suv"),
+        BottomNavSpec(RiviamigoKey.Battery, "Battery", "battery"),
+        BottomNavSpec(RiviamigoKey.Charging, "Charging", "zap"),
+        BottomNavSpec(RiviamigoKey.Trips, "Trips", "route"),
     )
 
-    val adaptiveSuiteType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    val adaptiveInfo = currentWindowAdaptiveInfo()
+    val adaptiveSuiteType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
+    val isExpandedScreen = adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
     val layoutType = if (isTopLevel) adaptiveSuiteType else NavigationSuiteType.None
 
+    val context = LocalContext.current
+    LaunchedEffect(pendingNavTab) {
+        val tab = pendingNavTab ?: return@LaunchedEffect
+        val dest = when (tab) {
+            "battery" -> RiviamigoKey.Battery
+            "charging" -> RiviamigoKey.Charging
+            "trips" -> RiviamigoKey.Trips
+            else -> RiviamigoKey.Overview
+        }
+        activeTabKey = tabKeyFor(dest)
+        tabBackStacks[dest]?.let { stack ->
+            while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        }
+        onConsumeNavTab()
+    }
+
+    LaunchedEffect(vehicle?.id, vehicle?.effectiveName) {
+        val activeVehicle = vehicle ?: return@LaunchedEffect
+        runCatching {
+            val chargingShortcut = ShortcutInfoCompat.Builder(context, "dynamic_charging")
+                .setShortLabel("Charging")
+                .setLongLabel("${activeVehicle.effectiveName} Charging")
+                .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_charging))
+                .setIntent(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("riviamigo://nav/charging")).apply {
+                        setPackage(context.packageName)
+                    },
+                )
+                .build()
+            val tripsShortcut = ShortcutInfoCompat.Builder(context, "dynamic_trips")
+                .setShortLabel("Trips")
+                .setLongLabel("${activeVehicle.effectiveName} Trips")
+                .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_trips))
+                .setIntent(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("riviamigo://nav/trips")).apply {
+                        setPackage(context.packageName)
+                    },
+                )
+                .build()
+            ShortcutManagerCompat.setDynamicShortcuts(context, listOf(chargingShortcut, tripsShortcut))
+        }
+    }
+
+    var hasLocalNetPermission by remember {
+        mutableStateOf(LocalNetworkHelper.hasLocalNetworkPermission(context))
+    }
+    val localNetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasLocalNetPermission = granted || LocalNetworkHelper.hasLocalNetworkPermission(context)
+        if (hasLocalNetPermission) {
+            shellVm.sessionRepo.retryConnectionNow()
+        }
+    }
+    val needsLocalNetworkGrant = remember(session.activeServer?.baseUrl, hasLocalNetPermission) {
+        LocalNetworkHelper.requiresRuntimePermission() &&
+            LocalNetworkHelper.isLocalNetworkUrl(session.activeServer?.baseUrl) &&
+            !hasLocalNetPermission
+    }
+
+    var hasNotificationPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var notifPromptHandled by rememberSaveable { mutableStateOf(false) }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasNotificationPermission = granted
+        notifPromptHandled = true
+    }
+    val shouldPromptLiveUpdates = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !hasNotificationPermission &&
+        !notifPromptHandled &&
+        (liveStatus?.isCharging == true || liveStatus?.isDriving == true)
+
     val dashboardVm: DashboardViewModel = hiltViewModel()
+    val healthVm: VehicleHealthViewModel = hiltViewModel()
+    val ownershipVm: OwnershipViewModel = hiltViewModel()
+    val phantomVm: PhantomDrainViewModel = hiltViewModel()
+    val chargingVm: ChargingViewModel = hiltViewModel()
+    val tripsVm: TripsViewModel = hiltViewModel()
+    val isBackgroundSyncing by dashboardVm.isBackgroundSyncing.collectAsState()
+
     val hazeState = rememberHazeState()
     val appScope = rememberCoroutineScope()
     val topAppBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    var showVehicleSwitcher by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(currentKey) {
+    LaunchedEffect(activeTab, currentKey) {
         topAppBarScrollBehavior.state.heightOffset = 0f
         topAppBarScrollBehavior.state.contentOffset = 0f
     }
@@ -371,12 +608,12 @@ private fun RiviamigoRootApp(
         NavigationSuiteScaffold(
             layoutType = layoutType,
             navigationSuiteColors = NavigationSuiteDefaults.colors(
-                navigationBarContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f),
-                navigationRailContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
+                navigationBarContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+                navigationRailContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
             ),
             navigationSuiteItems = {
                 primaryNavItems.forEach { spec ->
-                    val selected = currentKey == spec.key
+                    val selected = activeTab == spec.key
                     item(
                         selected = selected,
                         onClick = { navigateTopLevel(spec.key) },
@@ -384,14 +621,22 @@ private fun RiviamigoRootApp(
                             AppIcon(
                                 name = spec.iconName,
                                 contentDescription = spec.label,
-                                tint = if (selected) spec.accentColor else spec.accentColor.copy(alpha = 0.68f),
+                                tint = if (selected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 modifier = Modifier.size(22.dp),
                             )
                         },
                         label = {
                             Text(
                                 text = spec.label,
-                                color = if (selected) spec.accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         },
                     )
@@ -407,6 +652,32 @@ private fun RiviamigoRootApp(
                         .consumeWindowInsets(innerPadding),
                 ) {
                     if (isTopLevel) {
+                        if (needsLocalNetworkGrant) {
+                            AppStatusBanner(
+                                title = "Local network permission required",
+                                message = "Android 17 requires Local Network access to connect to your self-hosted LAN server.",
+                                actionLabel = "Allow",
+                                isWarning = true,
+                                onAction = {
+                                    localNetLauncher.launch(LocalNetworkHelper.PERMISSION_ACCESS_LOCAL_NETWORK)
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        } else if (shouldPromptLiveUpdates) {
+                            AppStatusBanner(
+                                title = "Enable Live Updates",
+                                message = "Follow live charging progress and active drive ETA on your lock screen and status bar.",
+                                actionLabel = "Enable",
+                                isWarning = false,
+                                onAction = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                        }
+
                         // Priority AppStatusBanner (Gateway > Offline > Update)
                         when (session.bannerKind) {
                             AppBannerKind.GATEWAY_EXPIRED -> AppStatusBanner(
@@ -430,7 +701,7 @@ private fun RiviamigoRootApp(
                                 message = "A newer Riviamigo release is available.",
                                 actionLabel = "Settings",
                                 isWarning = false,
-                                onAction = { backStack.add(RiviamigoKey.Settings("appearance")) },
+                                onAction = { pushRoute(RiviamigoKey.Settings("appearance")) },
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
                             AppBannerKind.NONE -> Unit
@@ -442,7 +713,7 @@ private fun RiviamigoRootApp(
                                 message = "Renew credentials before the estimated 180-day window expires.",
                                 actionLabel = "Renew",
                                 isWarning = true,
-                                onAction = { backStack.add(RiviamigoKey.Connect(vehicle.id)) },
+                                onAction = { pushRoute(RiviamigoKey.Connect(vehicle.id)) },
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
@@ -450,37 +721,40 @@ private fun RiviamigoRootApp(
 
                     if (session.vehicles.isEmpty() && isTopLevel) {
                         NoVehicleEmptyState(
-                            onConnectClick = { backStack.add(RiviamigoKey.Connect(null)) },
+                            onConnectClick = { pushRoute(RiviamigoKey.Connect(null)) },
                             errorMessage = session.vehiclesError,
                             onRetryClick = { shellVm.viewModelScope.launch { shellVm.sessionRepo.refreshVehicles() } },
                         )
                     } else {
-                        NavDisplay(
-                            backStack = backStack,
-                            onBack = ::popBack,
-                            transitionSpec = {
-                                if (backStack.size > 1) {
-                                    // Gmail-style container-expand transition when opening trips, charging sessions, or settings
-                                    (scaleIn(
-                                        initialScale = 0.88f,
-                                        transformOrigin = TransformOrigin(0.5f, 0.35f),
-                                        animationSpec = spring(
-                                            dampingRatio = 0.86f,
-                                            stiffness = Spring.StiffnessMediumLow,
-                                        ),
-                                    ) + slideInVertically(
-                                        animationSpec = spring(
-                                            dampingRatio = 0.88f,
-                                            stiffness = Spring.StiffnessMediumLow,
-                                        ),
-                                    ) { it / 7 } + fadeIn(tween(220))) togetherWith
-                                        (scaleOut(targetScale = 0.94f, animationSpec = tween(260)) + fadeOut(tween(180)))
-                                } else {
-                                    // Crisp crossfade when switching top-level navigation hubs
-                                    (fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
-                                        fadeOut(tween(150))
-                                }
-                            },
+                        saveableStateHolder.SaveableStateProvider(key = activeTabKey) {
+                            SharedTransitionLayout {
+                                CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                            NavDisplay(
+                                backStack = activeBackStack,
+                                onBack = ::popBack,
+                                transitionSpec = {
+                                    if (activeBackStack.size > 1) {
+                                        // Gmail-style container-expand transition when opening trips, charging sessions, or settings
+                                        (scaleIn(
+                                            initialScale = 0.88f,
+                                            transformOrigin = TransformOrigin(0.5f, 0.35f),
+                                            animationSpec = spring(
+                                                dampingRatio = 0.86f,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        ) + slideInVertically(
+                                            animationSpec = spring(
+                                                dampingRatio = 0.88f,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        ) { it / 7 } + fadeIn(tween(220))) togetherWith
+                                            (scaleOut(targetScale = 0.94f, animationSpec = tween(260)) + fadeOut(tween(180)))
+                                    } else {
+                                        // Crisp crossfade when switching top-level navigation hubs
+                                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.99f, animationSpec = tween(200))) togetherWith
+                                            fadeOut(tween(120))
+                                    }
+                                },
                             popTransitionSpec = {
                                 // Gmail-style container-collapse back into list
                                 (scaleIn(
@@ -500,216 +774,347 @@ private fun RiviamigoRootApp(
                                     } + fadeOut())
                             },
                             entryProvider = entryProvider {
-                                // 1. Vehicle Hub (Overview | Health | Ownership) — horizontally swipeable
+                                // 1. Vehicle Hub — single unified scrollable page (Overview + deduplicated Diagnostics + optional Ownership)
                                 entry<RiviamigoKey.Overview> {
-                                    val healthVm: VehicleHealthViewModel = hiltViewModel()
-                                    val ownershipVm: OwnershipViewModel = hiltViewModel()
-                                    val subTabs = remember(session.preferences.ownershipEnabled) {
-                                        buildList {
-                                            add("Overview")
-                                            add("Health")
-                                            if (session.preferences.ownershipEnabled) add("Ownership")
+                                    val healthUi by healthVm.ui.collectAsState()
+                                    val ownershipUi by ownershipVm.ui.collectAsState()
+                                    var showFullFirmwareHistory by rememberSaveable { mutableStateOf(false) }
+
+                                    LaunchedEffect(vehicle?.id, session.preferences.ownershipEnabled) {
+                                        vehicle?.id?.let { vid ->
+                                            healthVm.load(vid)
+                                            if (session.preferences.ownershipEnabled) {
+                                                ownershipVm.load(vid)
+                                            }
                                         }
                                     }
-                                    val pagerState = rememberPagerState(
-                                        initialPage = vehicleSubTab.coerceIn(0, subTabs.lastIndex),
-                                        pageCount = { subTabs.size },
-                                    )
-                                    val scope = rememberCoroutineScope()
-                                    LaunchedEffect(pagerState.currentPage) {
-                                        vehicleSubTab = pagerState.currentPage
-                                    }
-                                    Column(Modifier.fillMaxSize()) {
-                                        CollapsingTabHeader(scrollBehavior = topAppBarScrollBehavior) {
-                                            PrimaryTabRow(
-                                                selectedTabIndex = pagerState.currentPage,
-                                                containerColor = Color.Transparent,
-                                                modifier = Modifier.riviamigoHazeBar(
-                                                    hazeState = hazeState,
-                                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                                    blurRadius = 20.dp,
-                                                    tintAlpha = 0.78f,
-                                                ),
-                                            ) {
-                                                subTabs.forEachIndexed { idx, label ->
-                                                    Tab(
-                                                        selected = pagerState.currentPage == idx,
-                                                        onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
-                                                        text = { Text(label) },
+
+                                    DashboardPageShell(
+                                        slug = "dashboard",
+                                        title = "Overview",
+                                        viewModel = dashboardVm,
+                                        showTitle = false,
+                                        showEfficiencyToggle = true,
+                                        extraFilterSummary = if (session.preferences.ownershipEnabled && ownershipUi.horizon == "project") {
+                                            "Projected TCO"
+                                        } else if (session.preferences.ownershipEnabled && ownershipUi.data?.isEffectivelyConfigured == true) {
+                                            "To Date"
+                                        } else null,
+                                        extraFilterVisibleForKeys = { keys ->
+                                            keys.any { (it as? String)?.startsWith("ownership-") == true }
+                                        },
+                                        extraFilterSheetContent = if (session.preferences.ownershipEnabled && ownershipUi.data?.isEffectivelyConfigured == true) {
+                                            {
+                                                val projYears = ownershipUi.data?.resolvedProjectionYears ?: 5
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(
+                                                        text = "Ownership Horizon",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
+                                                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                                        listOf("to_date" to "To Date", "project" to "Project (${projYears}y)").forEachIndexed { idx, (k, l) ->
+                                                            SegmentedButton(
+                                                                selected = ownershipUi.horizon == k,
+                                                                onClick = {
+                                                                    haptics.toggle(true)
+                                                                    ownershipVm.setHorizon(k)
+                                                                },
+                                                                shape = SegmentedButtonDefaults.itemShape(idx, 2),
+                                                            ) { Text(l) }
+                                                        }
+                                                    }
                                                 }
                                             }
-                                        }
-                                        HorizontalPager(
-                                            state = pagerState,
-                                            modifier = Modifier.fillMaxSize(),
-                                        ) { page ->
-                                            when (page) {
-                                                0 -> DashboardPageShell(
-                                                    slug = "dashboard",
-                                                    title = "Overview",
-                                                    viewModel = dashboardVm,
+                                        } else null,
+                                        onRefreshExtra = {
+                                            vehicle?.id?.let { vid ->
+                                                healthVm.load(vid, isRefresh = true)
+                                                if (session.preferences.ownershipEnabled) {
+                                                    ownershipVm.load(vid, isRefresh = true)
+                                                }
+                                            }
+                                        },
+                                        extraBottomItems = {
+                                            vehicleHealthSectionItems(
+                                                ui = healthUi,
+                                                vehicle = vehicle,
+                                                serverBaseUrl = session.activeServer?.baseUrl,
+                                                units = units,
+                                                showTitle = false,
+                                                showHeroAndTires = false,
+                                                showFullHistory = showFullFirmwareHistory,
+                                                onToggleFullHistory = { showFullFirmwareHistory = !showFullFirmwareHistory },
+                                                onRetry = { vehicle?.id?.let { healthVm.load(it, isRefresh = true) } },
+                                            )
+                                            if (session.preferences.ownershipEnabled) {
+                                                ownershipSectionItems(
+                                                    ui = ownershipUi,
+                                                    units = units,
+                                                    onOpenOwnershipSettings = { pushRoute(RiviamigoKey.Settings("ownership")) },
+                                                    onSelectHorizon = ownershipVm::setHorizon,
+                                                    onToggleNetOfResale = { ownershipVm.setShowNetOfResale(!ownershipUi.showNetOfResale) },
+                                                    onRetry = { vehicle?.id?.let { ownershipVm.load(it, isRefresh = true) } },
                                                     showTitle = false,
-                                                    showEfficiencyToggle = true,
-                                                )
-                                                1 -> VehicleHealthScreen(
-                                                    viewModel = healthVm,
-                                                    showTitle = false,
-                                                )
-                                                else -> OwnershipScreen(
-                                                    viewModel = ownershipVm,
-                                                    onOpenOwnershipSettings = { backStack.add(RiviamigoKey.Settings("ownership")) },
-                                                    showTitle = false,
+                                                    embedded = true,
+                                                    showInlineHorizonToggle = false,
                                                 )
                                             }
-                                        }
-                                    }
+                                        },
+                                    )
                                 }
 
-                                // 2. Battery Hub (Health & SoC | Phantom Drain) — horizontally swipeable
+                                // 2. Battery Hub — single unified scrollable page (Battery Health & SoC + Phantom Drain)
                                 entry<RiviamigoKey.Battery> {
-                                    val phantomVm: PhantomDrainViewModel = hiltViewModel()
-                                    val pagerState = rememberPagerState(
-                                        initialPage = batterySubTab.coerceIn(0, 1),
-                                        pageCount = { 2 },
-                                    )
-                                    val scope = rememberCoroutineScope()
-                                    LaunchedEffect(pagerState.currentPage) {
-                                        batterySubTab = pagerState.currentPage
+                                    val phantomUi by phantomVm.ui.collectAsState()
+                                    val localPrefs by dashboardVm.localPrefs.collectAsState()
+
+                                    LaunchedEffect(vehicle?.id, localPrefs.selectedTimeframePreset) {
+                                        vehicle?.id?.let { vid ->
+                                            phantomVm.load(
+                                                vehicleId = vid,
+                                                includeExcluded = phantomUi.includeExcluded,
+                                                preset = localPrefs.selectedTimeframePreset,
+                                            )
+                                        }
                                     }
-                                    Column(Modifier.fillMaxSize()) {
-                                        CollapsingTabHeader(scrollBehavior = topAppBarScrollBehavior) {
-                                            PrimaryTabRow(
-                                                selectedTabIndex = pagerState.currentPage,
-                                                containerColor = Color.Transparent,
-                                                modifier = Modifier.riviamigoHazeBar(
-                                                    hazeState = hazeState,
-                                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                                    blurRadius = 20.dp,
-                                                    tintAlpha = 0.78f,
-                                                ),
+
+                                    val idleFastScrollEntries = remember(phantomUi.periods, phantomUi.searchQuery) {
+                                        buildIdleDrainFastScrollEntries(phantomUi.periods, phantomUi.searchQuery)
+                                    }
+
+                                    DashboardPageShell(
+                                        slug = "battery",
+                                        title = "Battery",
+                                        viewModel = dashboardVm,
+                                        showTitle = false,
+                                        fastScrollEntries = idleFastScrollEntries,
+                                        extraFilterSummary = if (phantomUi.includeExcluded) "Excluded shown" else null,
+                                        extraFilterVisibleForKeys = { keys ->
+                                            keys.any { (it as? String)?.startsWith("phantom-") == true }
+                                        },
+                                        extraFilterSheetContent = {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Tab(
-                                                    selected = pagerState.currentPage == 0,
-                                                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                                                    text = { Text("Health & SoC") },
-                                                )
-                                                Tab(
-                                                    selected = pagerState.currentPage == 1,
-                                                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                                                    text = { Text("Phantom Drain") },
-                                                )
-                                            }
-                                        }
-                                        HorizontalPager(
-                                            state = pagerState,
-                                            modifier = Modifier.fillMaxSize(),
-                                        ) { page ->
-                                            if (page == 0) {
-                                                DashboardPageShell(
-                                                    slug = "battery",
-                                                    title = "Battery",
-                                                    viewModel = dashboardVm,
-                                                    showTitle = false,
-                                                )
-                                            } else {
-                                                PhantomDrainScreen(
-                                                    viewModel = phantomVm,
-                                                    embedded = true,
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Include excluded idle periods",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                    )
+                                                    Text(
+                                                        text = "Show short or invalidated parked periods in Phantom Drain",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Switch(
+                                                    checked = phantomUi.includeExcluded,
+                                                    onCheckedChange = { checked ->
+                                                        haptics.toggle(checked)
+                                                        vehicle?.id?.let { vid ->
+                                                            phantomVm.load(
+                                                                vehicleId = vid,
+                                                                includeExcluded = checked,
+                                                                preset = localPrefs.selectedTimeframePreset,
+                                                                userRefresh = true,
+                                                            )
+                                                        }
+                                                    },
                                                 )
                                             }
-                                        }
-                                    }
+                                        },
+                                        onRefreshExtra = {
+                                            vehicle?.id?.let { vid ->
+                                                phantomVm.load(
+                                                    vehicleId = vid,
+                                                    includeExcluded = phantomUi.includeExcluded,
+                                                    preset = localPrefs.selectedTimeframePreset,
+                                                    userRefresh = true,
+                                                )
+                                            }
+                                        },
+                                        extraBottomItems = {
+                                            phantomDrainSectionItems(
+                                                ui = phantomUi,
+                                                units = units,
+                                                onSelectWindow = phantomVm::selectParkedWindow,
+                                                onUpdateSearch = phantomVm::updateSearch,
+                                                onToggleExcluded = null,
+                                                onRetry = {
+                                                    vehicle?.id?.let { vid ->
+                                                        phantomVm.load(
+                                                            vehicleId = vid,
+                                                            includeExcluded = phantomUi.includeExcluded,
+                                                            preset = localPrefs.selectedTimeframePreset,
+                                                            userRefresh = true,
+                                                        )
+                                                    }
+                                                },
+                                                showSectionHeader = true,
+                                            )
+                                        },
+                                    )
                                 }
 
                                 entry<RiviamigoKey.PhantomDrain> {
-                                    val vm: PhantomDrainViewModel = hiltViewModel()
                                     PhantomDrainScreen(
-                                        viewModel = vm,
+                                        viewModel = phantomVm,
                                         onBack = ::popBack,
                                         embedded = false,
                                     )
                                 }
 
-                                // 3. Charging Hub (Analytics + Charge Sessions -> ChargeSessionDetail)
+                                // 3. Charging Hub — adaptive ListDetailPaneScaffold on expanded tablets/foldables,
+                                //    single-pane SharedTransitionLayout on phones
                                 entry<RiviamigoKey.Charging> {
-                                    val vm: ChargingViewModel = hiltViewModel()
-                                    ChargingDashboardScreen(
-                                        dashboardViewModel = dashboardVm,
-                                        chargingViewModel = vm,
-                                        onOpenSession = { id -> backStack.add(RiviamigoKey.ChargeSessionDetail(id)) },
-                                    )
-                                }
-                                entry<RiviamigoKey.ChargeSessionDetail> { key ->
-                                    val vm: ChargeSessionDetailViewModel = hiltViewModel()
-                                    ChargeSessionDetailScreen(
-                                        sessionId = key.sessionId,
-                                        viewModel = vm,
-                                        onBack = ::popBack,
-                                    )
-                                }
-
-                                // 4. Trips Hub (Trips | Efficiency -> TripDetail) — horizontally swipeable
-                                entry<RiviamigoKey.Trips> {
-                                    val tripsVm: TripsViewModel = hiltViewModel()
-                                    val pagerState = rememberPagerState(
-                                        initialPage = tripsSubTab.coerceIn(0, 1),
-                                        pageCount = { 2 },
-                                    )
-                                    val scope = rememberCoroutineScope()
-                                    LaunchedEffect(pagerState.currentPage) {
-                                        tripsSubTab = pagerState.currentPage
-                                    }
-                                    Column(Modifier.fillMaxSize()) {
-                                        CollapsingTabHeader(scrollBehavior = topAppBarScrollBehavior) {
-                                            PrimaryTabRow(
-                                                selectedTabIndex = pagerState.currentPage,
-                                                containerColor = Color.Transparent,
-                                                modifier = Modifier.riviamigoHazeBar(
-                                                    hazeState = hazeState,
-                                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                                    blurRadius = 20.dp,
-                                                    tintAlpha = 0.78f,
-                                                ),
-                                            ) {
-                                                Tab(
-                                                    selected = pagerState.currentPage == 0,
-                                                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                                                    text = { Text("Trips") },
-                                                )
-                                                Tab(
-                                                    selected = pagerState.currentPage == 1,
-                                                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                                                    text = { Text("Efficiency") },
-                                                )
+                                    CompositionLocalProvider(LocalAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+                                        val ownershipUi by ownershipVm.ui.collectAsState()
+                                        LaunchedEffect(vehicle?.id, session.preferences.ownershipEnabled) {
+                                            if (session.preferences.ownershipEnabled) {
+                                                vehicle?.id?.let { ownershipVm.load(it) }
                                             }
                                         }
-                                        HorizontalPager(
-                                            state = pagerState,
-                                            modifier = Modifier.fillMaxSize(),
-                                        ) { page ->
-                                            if (page == 0) {
-                                                TripsDashboardScreen(
-                                                    dashboardViewModel = dashboardVm,
-                                                    tripsViewModel = tripsVm,
-                                                    onOpenTrip = { id -> backStack.add(RiviamigoKey.TripDetail(id)) },
-                                                )
-                                            } else {
-                                                EfficiencyDashboardScreen(
-                                                    dashboardViewModel = dashboardVm,
-                                                    showTitle = false,
-                                                )
-                                            }
+                                        if (isExpandedScreen) {
+                                            val navigator = rememberListDetailPaneScaffoldNavigator<String>()
+                                            val detailScope = rememberCoroutineScope()
+                                            ListDetailPaneScaffold(
+                                                directive = navigator.scaffoldDirective,
+                                                value = navigator.scaffoldValue,
+                                                listPane = {
+                                                    AnimatedPane {
+                                                        ChargingDashboardScreen(
+                                                            dashboardViewModel = dashboardVm,
+                                                            chargingViewModel = chargingVm,
+                                                            onOpenSession = { id ->
+                                                                detailScope.launch {
+                                                                    navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id)
+                                                                }
+                                                            },
+                                                            ownershipEnabled = session.preferences.ownershipEnabled,
+                                                            ownershipSummary = ownershipUi.data,
+                                                            onOpenOwnershipSettings = { pushRoute(RiviamigoKey.Settings("ownership")) },
+                                                            onOpenOwnershipFull = { pushRoute(RiviamigoKey.Ownership) },
+                                                        )
+                                                    }
+                                                },
+                                                detailPane = {
+                                                    AnimatedPane {
+                                                        val selectedId = navigator.currentDestination?.contentKey
+                                                        if (selectedId != null) {
+                                                            val vm: ChargeSessionDetailViewModel = hiltViewModel()
+                                                            ChargeSessionDetailScreen(
+                                                                sessionId = selectedId,
+                                                                viewModel = vm,
+                                                                onBack = { detailScope.launch { navigator.navigateBack() } },
+                                                            )
+                                                        } else {
+                                                            Box(
+                                                                modifier = Modifier.fillMaxSize().padding(32.dp),
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                ExpressiveEmptyState(
+                                                                    icon = Icons.Rounded.EvStation,
+                                                                    title = "Select a Charge Session",
+                                                                    message = "Pick any charging session on the left to inspect its power curve, energy added, cost, and location.",
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        } else {
+                                            ChargingDashboardScreen(
+                                                dashboardViewModel = dashboardVm,
+                                                chargingViewModel = chargingVm,
+                                                onOpenSession = { id -> pushRoute(RiviamigoKey.ChargeSessionDetail(id)) },
+                                                ownershipEnabled = session.preferences.ownershipEnabled,
+                                                ownershipSummary = ownershipUi.data,
+                                                onOpenOwnershipSettings = { pushRoute(RiviamigoKey.Settings("ownership")) },
+                                                onOpenOwnershipFull = { pushRoute(RiviamigoKey.Ownership) },
+                                            )
+                                        }
+                                    }
+                                }
+                                entry<RiviamigoKey.ChargeSessionDetail> { key ->
+                                    CompositionLocalProvider(LocalAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+                                        val vm: ChargeSessionDetailViewModel = hiltViewModel()
+                                        ChargeSessionDetailScreen(
+                                            sessionId = key.sessionId,
+                                            viewModel = vm,
+                                            onBack = ::popBack,
+                                        )
+                                    }
+                                }
+
+                                // 4. Trips Hub — adaptive ListDetailPaneScaffold on expanded tablets/foldables,
+                                //    single-pane SharedTransitionLayout on phones
+                                entry<RiviamigoKey.Trips> {
+                                    CompositionLocalProvider(LocalAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+                                        if (isExpandedScreen) {
+                                            val navigator = rememberListDetailPaneScaffoldNavigator<String>()
+                                            val detailScope = rememberCoroutineScope()
+                                            ListDetailPaneScaffold(
+                                                directive = navigator.scaffoldDirective,
+                                                value = navigator.scaffoldValue,
+                                                listPane = {
+                                                    AnimatedPane {
+                                                        TripsDashboardScreen(
+                                                            dashboardViewModel = dashboardVm,
+                                                            tripsViewModel = tripsVm,
+                                                            onOpenTrip = { id ->
+                                                                detailScope.launch {
+                                                                    navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id)
+                                                                }
+                                                            },
+                                                        )
+                                                    }
+                                                },
+                                                detailPane = {
+                                                    AnimatedPane {
+                                                        val selectedId = navigator.currentDestination?.contentKey
+                                                        if (selectedId != null) {
+                                                            val vm: TripDetailViewModel = hiltViewModel()
+                                                            TripDetailScreen(
+                                                                tripId = selectedId,
+                                                                viewModel = vm,
+                                                                onBack = { detailScope.launch { navigator.navigateBack() } },
+                                                            )
+                                                        } else {
+                                                            Box(
+                                                                modifier = Modifier.fillMaxSize().padding(32.dp),
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                ExpressiveEmptyState(
+                                                                    icon = Icons.Rounded.Route,
+                                                                    title = "Select a Trip",
+                                                                    message = "Pick any recorded trip on the left to explore its route map, elevation, speed, and efficiency breakdown.",
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        } else {
+                                            TripsDashboardScreen(
+                                                dashboardViewModel = dashboardVm,
+                                                tripsViewModel = tripsVm,
+                                                onOpenTrip = { id -> pushRoute(RiviamigoKey.TripDetail(id)) },
+                                            )
                                         }
                                     }
                                 }
                                 entry<RiviamigoKey.TripDetail> { key ->
-                                    val vm: TripDetailViewModel = hiltViewModel()
-                                    TripDetailScreen(
-                                        tripId = key.tripId,
-                                        viewModel = vm,
-                                        onBack = ::popBack,
-                                    )
+                                    CompositionLocalProvider(LocalAnimatedVisibilityScope provides LocalNavAnimatedContentScope.current) {
+                                        val vm: TripDetailViewModel = hiltViewModel()
+                                        TripDetailScreen(
+                                            tripId = key.tripId,
+                                            viewModel = vm,
+                                            onBack = ::popBack,
+                                        )
+                                    }
                                 }
 
                                 // Direct routes (kept for deep-links or internal jumps)
@@ -717,14 +1122,12 @@ private fun RiviamigoRootApp(
                                     EfficiencyDashboardScreen(dashboardViewModel = dashboardVm, showTitle = true)
                                 }
                                 entry<RiviamigoKey.VehicleHealth> {
-                                    val vm: VehicleHealthViewModel = hiltViewModel()
-                                    VehicleHealthScreen(viewModel = vm, showTitle = true)
+                                    VehicleHealthScreen(viewModel = healthVm, showTitle = true)
                                 }
                                 entry<RiviamigoKey.Ownership> {
-                                    val vm: OwnershipViewModel = hiltViewModel()
                                     OwnershipScreen(
-                                        viewModel = vm,
-                                        onOpenOwnershipSettings = { backStack.add(RiviamigoKey.Settings("ownership")) },
+                                        viewModel = ownershipVm,
+                                        onOpenOwnershipSettings = { pushRoute(RiviamigoKey.Settings("ownership")) },
                                         showTitle = true,
                                     )
                                 }
@@ -772,11 +1175,11 @@ private fun RiviamigoRootApp(
                                     SettingsScreen(
                                         initialSectionId = key.sectionId,
                                         viewModel = vm,
-                                        onOpenConnect = { vid -> backStack.add(RiviamigoKey.Connect(vid)) },
-                                        onOpenChartEditor = { cid -> backStack.add(RiviamigoKey.ChartEditor(cid)) },
-                                        onOpenThemeStudio = { tid -> backStack.add(RiviamigoKey.ThemeStudio(tid)) },
-                                        onOpenDashboard = { slug -> backStack.add(RiviamigoKey.CustomDashboard(slug)) },
-                                        onOpenUsers = { backStack.add(RiviamigoKey.Users) },
+                                        onOpenConnect = { vid -> pushRoute(RiviamigoKey.Connect(vid)) },
+                                        onOpenChartEditor = { cid -> pushRoute(RiviamigoKey.ChartEditor(cid)) },
+                                        onOpenThemeStudio = { tid -> pushRoute(RiviamigoKey.ThemeStudio(tid)) },
+                                        onOpenDashboard = { slug -> pushRoute(RiviamigoKey.CustomDashboard(slug)) },
+                                        onOpenUsers = { pushRoute(RiviamigoKey.Users) },
                                         onBack = ::popBack,
                                     )
                                 }
@@ -812,6 +1215,9 @@ private fun RiviamigoRootApp(
                                 }
                             },
                         )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -855,21 +1261,83 @@ private fun RiviamigoRootApp(
                                     "Connecting" -> tokens.statusWarning
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
-                                StatusBarPill(
-                                    stateLabel = stateLabel,
-                                    tone = tone,
-                                    socText = liveStatus?.batteryLevel?.let { "${it.roundToInt()}%" },
-                                    rangeText = liveStatus?.effectiveRangeMiles?.let { UnitConverter.formatDistance(it, units, 0) },
-                                    isCharging = liveStatus?.isCharging == true,
-                                    isPaused = vehicle?.collectionPaused == true,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (vehicle != null) {
+                                        Surface(
+                                            onClick = {
+                                                haptics.click()
+                                                showVehicleSwitcher = true
+                                            },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = vehicle.effectiveName,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (vehicle.isDemo) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    ) {
+                                                        Text(
+                                                            text = "Demo",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                    contentDescription = "Switch vehicle",
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    StatusBarPill(
+                                        stateLabel = stateLabel,
+                                        tone = tone,
+                                        socText = liveStatus?.batteryLevel?.let { "${it.roundToInt()}%" },
+                                        rangeText = null,
+                                        isCharging = liveStatus?.isCharging == true,
+                                        isPaused = vehicle?.collectionPaused == true,
+                                        isSyncing = isBackgroundSyncing,
+                                    )
+                                }
                             },
                             actions = {
-                                IconButton(onClick = { backStack.add(RiviamigoKey.Settings()) }) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        haptics.click()
+                                        pushRoute(RiviamigoKey.Settings())
+                                    },
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .size(38.dp),
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Settings,
                                         contentDescription = "Settings",
-                                        tint = tokens.accent,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             },
@@ -888,36 +1356,129 @@ private fun RiviamigoRootApp(
                     navContent(PaddingValues(0.dp))
                 }
             }
+
+            if (showVehicleSwitcher) {
+                ModalBottomSheet(
+                    onDismissRequest = { showVehicleSwitcher = false },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ExpressiveSectionHeader(
+                            title = "Select Vehicle",
+                            subtitle = "${session.vehicles.size} connected",
+                        )
+                        session.vehicles.forEach { v ->
+                            val isSelected = v.id == vehicle?.id
+                            Surface(
+                                onClick = {
+                                    haptics.toggle(true)
+                                    shellVm.sessionRepo.selectVehicle(v.id)
+                                    showVehicleSwitcher = false
+                                },
+                                shape = MaterialTheme.shapes.large,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = if (VehicleCapabilities.isPickup(v.model)) Icons.Rounded.LocalShipping else Icons.Rounded.DirectionsCar,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = v.effectiveName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            if (v.isDemo) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = "Demo",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = listOfNotNull(v.year?.toString(), v.model, v.trim)
+                                                .joinToString(" · ")
+                                                .ifBlank { "Rivian" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.click()
+                                    showVehicleSwitcher = false
+                                    pushRoute(RiviamigoKey.Settings("vehicles"))
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Manage")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    haptics.click()
+                                    showVehicleSwitcher = false
+                                    pushRoute(RiviamigoKey.Connect(null))
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Connect")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-/**
- * Smoothly collapses the sub-tab header in lockstep with `TopAppBarScrollBehavior` so both the
- * title bar and tab bar scroll out of view together when reading content, maximizing screen space.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CollapsingTabHeader(
-    scrollBehavior: TopAppBarScrollBehavior,
-    content: @Composable () -> Unit,
-) {
-    val fraction = scrollBehavior.state.collapsedFraction.coerceIn(0f, 1f)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clipToBounds()
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                val visibleHeight = (placeable.height * (1f - fraction)).roundToInt().coerceAtLeast(0)
-                layout(placeable.width, visibleHeight) {
-                    placeable.placeRelative(0, -(placeable.height - visibleHeight))
-                }
-            }
-            .graphicsLayer {
-                alpha = (1f - fraction * 1.35f).coerceIn(0f, 1f)
-            },
-    ) {
-        content()
-    }
-}

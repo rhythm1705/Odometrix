@@ -1,6 +1,10 @@
 package app.riviamigo.feature.auth
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
@@ -35,6 +39,7 @@ import app.riviamigo.core.designsystem.RiviamigoBrandMark
 import app.riviamigo.core.designsystem.RiviamigoTheme
 import app.riviamigo.core.designsystem.RiviamigoWordmark
 import app.riviamigo.core.model.*
+import app.riviamigo.core.network.LocalNetworkHelper
 import app.riviamigo.core.network.PkcePair
 import app.riviamigo.core.network.PkceUtil
 import app.riviamigo.core.network.RiviamigoApiClient
@@ -75,6 +80,7 @@ class AuthViewModel @Inject constructor(
         label: String,
         customCaPem: String?,
         pinnedSha256: String?,
+        hasLocalNetworkPermission: Boolean = true,
         onSuccess: () -> Unit,
     ) {
         val cleaned = rawUrl.trim().trimEnd('/').let {
@@ -96,10 +102,15 @@ class AuthViewModel @Inject constructor(
                     onSuccess()
                 },
                 onFailure = { e ->
+                    val diagnosed = LocalNetworkHelper.diagnoseConnectionError(
+                        baseUrl = cleaned,
+                        hasLocalPermission = hasLocalNetworkPermission,
+                        error = e,
+                    )
                     _ui.update {
                         it.copy(
                             loading = false,
-                            error = e.message ?: "Could not connect to Riviamigo server",
+                            error = diagnosed,
                         )
                     }
                 },
@@ -295,6 +306,7 @@ fun ServerSetupScreen(
     val ui by viewModel.ui.collectAsState()
     val session by viewModel.sessionState.collectAsState()
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
 
     var serverUrl by remember(session.activeServer) {
         mutableStateOf(session.activeServer?.baseUrl ?: "https://pi5.local")
@@ -309,17 +321,46 @@ fun ServerSetupScreen(
     var pinnedSha256 by remember(session.activeServer) {
         mutableStateOf(session.activeServer?.pinnedCertSha256.orEmpty())
     }
+    var hasLocalNetPermission by remember {
+        mutableStateOf(LocalNetworkHelper.hasLocalNetworkPermission(context))
+    }
+    var pendingSubmitAfterPermission by remember { mutableStateOf(false) }
+
+    val isLanTarget = remember(serverUrl) { LocalNetworkHelper.isLocalNetworkUrl(serverUrl) }
+    val needsLocalNetGrant = LocalNetworkHelper.requiresRuntimePermission() && isLanTarget && !hasLocalNetPermission
+
+    fun runProbe(granted: Boolean) {
+        viewModel.probeAndSaveServer(
+            rawUrl = serverUrl,
+            label = serverLabel,
+            customCaPem = customCaPem.takeIf { it.isNotBlank() },
+            pinnedSha256 = pinnedSha256.takeIf { it.isNotBlank() },
+            hasLocalNetworkPermission = granted,
+            onSuccess = onConnected,
+        )
+    }
+
+    val localNetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasLocalNetPermission = granted || LocalNetworkHelper.hasLocalNetworkPermission(context)
+        if (pendingSubmitAfterPermission) {
+            pendingSubmitAfterPermission = false
+            runProbe(hasLocalNetPermission)
+        }
+    }
 
     val submit = {
         focusManager.clearFocus()
         if (!ui.loading && serverUrl.isNotBlank()) {
-            viewModel.probeAndSaveServer(
-                rawUrl = serverUrl,
-                label = serverLabel,
-                customCaPem = customCaPem.takeIf { it.isNotBlank() },
-                pinnedSha256 = pinnedSha256.takeIf { it.isNotBlank() },
-                onSuccess = onConnected,
-            )
+            val currentGranted = LocalNetworkHelper.hasLocalNetworkPermission(context)
+            hasLocalNetPermission = currentGranted
+            if (LocalNetworkHelper.requiresRuntimePermission() && isLanTarget && !currentGranted) {
+                pendingSubmitAfterPermission = true
+                localNetLauncher.launch(LocalNetworkHelper.PERMISSION_ACCESS_LOCAL_NETWORK)
+            } else {
+                runProbe(currentGranted)
+            }
         }
     }
 
@@ -397,7 +438,8 @@ fun ServerSetupScreen(
 
                     TextButton(
                         onClick = { showAdvancedTls = !showAdvancedTls },
-                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        shape = MaterialTheme.shapes.small,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -434,6 +476,57 @@ fun ServerSetupScreen(
                                 keyboardActions = KeyboardActions(onDone = { submit() }),
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    }
+
+                    if (needsLocalNetGrant) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.WifiFind, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "Android 17 Local Network Access",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                }
+                                Text(
+                                    text = "This URL targets a local LAN or VPN host. Grant Local Network permission so Riviamigo can reach your self-hosted server.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            pendingSubmitAfterPermission = false
+                                            localNetLauncher.launch(LocalNetworkHelper.PERMISSION_ACCESS_LOCAL_NETWORK)
+                                        },
+                                    ) {
+                                        Text("Allow Local Network")
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val intent = Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", context.packageName, null),
+                                            )
+                                            context.startActivity(intent)
+                                        },
+                                    ) {
+                                        Text("App Settings")
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -709,7 +802,7 @@ fun LoginScreen(
                                     value = setupToken,
                                     onValueChange = { setupToken = it },
                                     label = { Text("One-time Setup Token") },
-                                    placeholder = { Text("RIVIAMIGO_SETUP_TOKEN") },
+                                    placeholder = { Text("Enter setup token") },
                                     leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
                                     singleLine = true,
                                     shape = MaterialTheme.shapes.medium,

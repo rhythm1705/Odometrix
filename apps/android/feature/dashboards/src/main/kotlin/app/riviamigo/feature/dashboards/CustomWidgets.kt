@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.riviamigo.core.designsystem.*
 import app.riviamigo.core.maps.GeoPoint
@@ -54,12 +53,20 @@ fun OverviewVehicleWidget(
     mapExpanded: Boolean,
     mapStyle: String = "follow-theme",
     onToggleView: (String) -> Unit,
-    onToggleMapExpanded: (Boolean) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onToggleMapExpanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = RiviamigoTheme.tokens
+    val haptics = rememberAppHaptics()
     var wholeRouteMode by remember { mutableStateOf(false) }
     var showLockDetails by remember { mutableStateOf(false) }
+    val vehicleGeoPoint = remember(status?.resolvedLocation) {
+        status?.resolvedLocation?.let {
+            val lat = it.resolvedLat
+            val lng = it.resolvedLng
+            if (lat != null && lng != null) GeoPoint(lat, lng) else null
+        }
+    }
 
     val soc = status?.batteryLevel?.coerceIn(0.0, 100.0)
     val limit = status?.batteryLimit?.coerceIn(0.0, 100.0)
@@ -98,25 +105,49 @@ fun OverviewVehicleWidget(
                     Text(
                         text = listOfNotNull(vehicle?.year?.toString(), vehicle?.model, vehicle?.trim)
                             .joinToString(" · ")
-                            .ifBlank { status?.powerState ?: "Live telemetry" },
+                            .ifBlank { status?.powerState?.humanizeTelemetry() ?: "Live telemetry" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptics.click()
+                            showLockDetails = true
+                        },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = when {
+                                !lockKnown -> MaterialTheme.colorScheme.onSurfaceVariant
+                                allLocked -> tokens.statusPositive
+                                else -> tokens.statusWarning
+                            },
+                        ),
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (allLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = if (allLocked) "Vehicle locked" else "Vehicle unlocked",
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                     Icon(
                         Icons.Rounded.Sensors,
                         contentDescription = if (isFresh) "Telemetry fresh" else "Telemetry stale",
                         tint = telemetryColor,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     SingleChoiceSegmentedButtonRow {
                         SegmentedButton(
                             selected = overviewView == "cluster",
-                            onClick = { onToggleView("cluster") },
+                            onClick = {
+                                haptics.toggle(true)
+                                onToggleView("cluster")
+                            },
                             shape = SegmentedButtonDefaults.itemShape(0, 2),
                             icon = {},
                         ) {
@@ -124,7 +155,10 @@ fun OverviewVehicleWidget(
                         }
                         SegmentedButton(
                             selected = overviewView == "map",
-                            onClick = { onToggleView("map") },
+                            onClick = {
+                                haptics.toggle(true)
+                                onToggleView("map")
+                            },
                             shape = SegmentedButtonDefaults.itemShape(1, 2),
                             icon = {},
                         ) {
@@ -190,9 +224,9 @@ fun OverviewVehicleWidget(
                         }
                         val socTone = socStatusColor(soc)
                         Text(
-                            text = soc?.let { "${it.roundToInt()}%" } ?: "—",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = socTone,
+                            text = soc?.let { "${it.roundToInt()}%" } ?: UnitConverter.NO_DATA,
+                            style = if (soc != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelMedium,
+                            color = if (soc != null) socTone else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (!(overviewView == "map" && mapExpanded)) {
                             Text(
@@ -236,28 +270,6 @@ fun OverviewVehicleWidget(
                             .align(Alignment.Center),
                     )
 
-                    Surface(
-                        onClick = { showLockDetails = true },
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (allLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                contentDescription = if (allLocked) "Vehicle locked" else "Vehicle unlocked",
-                                tint = when {
-                                    !lockKnown -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    allLocked -> tokens.statusPositive
-                                    else -> tokens.statusWarning
-                                },
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-
                     ClosureBadge(
                         label = "Frunk",
                         closed = status?.closureFrunkClosed,
@@ -268,11 +280,181 @@ fun OverviewVehicleWidget(
                         closed = if (gateCapability == VehicleGateCapability.TAILGATE) status?.closureTailgateClosed else status?.closureLiftgateClosed,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
+                    if (status?.isChargePortOpen == true) {
+                        ClosureBadge(
+                            label = "Charge Port",
+                            closed = false,
+                            modifier = Modifier.align(Alignment.CenterStart),
+                        )
+                    }
+                    if (status != null && status.openDoorLabels.isNotEmpty()) {
+                        ClosureBadge(
+                            label = if (status.openDoorLabels.size == 1) "${status.openDoorLabels.first()} Door" else "${status.openDoorLabels.size} Doors",
+                            closed = false,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
+                    }
 
                     TirePill(status?.tireFlPsi, status?.tireFlStatus, units, Modifier.align(Alignment.TopStart).padding(top = 28.dp))
-                    TirePill(status?.tireFrPsi, status?.tireFrStatus, units, Modifier.align(Alignment.TopEnd).padding(top = 44.dp))
-                    TirePill(status?.tireRlPsi, status?.tireRlStatus, units, Modifier.align(Alignment.BottomStart).padding(bottom = 24.dp))
-                    TirePill(status?.tireRrPsi, status?.tireRrStatus, units, Modifier.align(Alignment.BottomEnd).padding(bottom = 24.dp))
+                    TirePill(status?.tireFrPsi, status?.tireFrStatus, units, Modifier.align(Alignment.TopEnd).padding(top = 28.dp))
+                    TirePill(status?.tireRlPsi, status?.tireRlStatus, units, Modifier.align(Alignment.BottomStart).padding(bottom = 28.dp))
+                    TirePill(status?.tireRrPsi, status?.tireRrStatus, units, Modifier.align(Alignment.BottomEnd).padding(bottom = 28.dp))
+                }
+            }
+
+            // Live Closures, Windows & Cabin Climate status strip (R2 Parallax + R1 parity)
+            if (status != null) {
+                val gateLabel = if (gateCapability == VehicleGateCapability.TAILGATE) "Tailgate" else "Liftgate"
+                val gateClosed = if (gateCapability == VehicleGateCapability.TAILGATE) status.closureTailgateClosed else status.closureLiftgateClosed
+                val openDoors = status.openDoorLabels
+                val openWindows = status.openWindowLabels
+                val hasClosureOrClimateInfo =
+                    status.allDoorsClosed != null ||
+                        status.allWindowsClosed != null ||
+                        status.closureFrunkClosed != null ||
+                        gateClosed != null ||
+                        status.isChargePortOpen != null ||
+                        status.isPreconditioningActive ||
+                        status.isDefrostActive == true ||
+                        status.isPetModeActive == true ||
+                        status.anySeatClimateActive
+
+                if (hasClosureOrClimateInfo) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        // Doors summary
+                        if (status.allDoorsClosed != null) {
+                            val doorsOpen = openDoors.isNotEmpty()
+                            OverviewStatusChip(
+                                icon = if (doorsOpen) Icons.Rounded.SensorDoor else Icons.Rounded.CheckCircle,
+                                label = when {
+                                    openDoors.size == 1 -> "${openDoors.first()} Door Open"
+                                    openDoors.size > 1 -> "${openDoors.size} Doors Open"
+                                    else -> "Doors Closed"
+                                },
+                                tone = if (doorsOpen) tokens.statusWarning else tokens.statusPositive,
+                                emphasized = doorsOpen,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+
+                        // Windows summary (incl. R2 rear liftgate window)
+                        if (status.allWindowsClosed != null) {
+                            val windowsOpen = openWindows.isNotEmpty()
+                            OverviewStatusChip(
+                                icon = if (windowsOpen) Icons.Rounded.Window else Icons.Rounded.CheckCircle,
+                                label = when {
+                                    openWindows.size == 1 -> "${openWindows.first()} Window Open"
+                                    openWindows.size > 1 -> "${openWindows.size} Windows Open"
+                                    else -> "Windows Closed"
+                                },
+                                tone = if (windowsOpen) tokens.statusWarning else tokens.statusPositive,
+                                emphasized = windowsOpen,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+
+                        // Frunk / Liftgate / Charge Port open alerts
+                        if (status.closureFrunkClosed == false) {
+                            OverviewStatusChip(
+                                icon = Icons.Rounded.DirectionsCar,
+                                label = "Frunk Open",
+                                tone = tokens.statusWarning,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+                        if (gateClosed == false) {
+                            OverviewStatusChip(
+                                icon = Icons.Rounded.DirectionsCar,
+                                label = "$gateLabel Open",
+                                tone = tokens.statusWarning,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+                        if (status.isChargePortOpen == true) {
+                            OverviewStatusChip(
+                                icon = Icons.Rounded.EvStation,
+                                label = "Charge Port Open",
+                                tone = if (status.isPluggedIn) tokens.statusInfo else tokens.statusWarning,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+
+                        // Active Cabin Preconditioning / Defrost / Pet Mode / Seat Climate
+                        if (status.isPreconditioningActive) {
+                            val preconLabel = status.cabinPreconType?.humanizeTelemetry()
+                                ?: status.cabinPreconStatus?.humanizeTelemetry()
+                                ?: "Preconditioning"
+                            OverviewStatusChip(
+                                icon = Icons.Rounded.AcUnit,
+                                label = preconLabel,
+                                tone = tokens.statusInfo,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+                        if (status.isDefrostActive == true) {
+                            OverviewStatusChip(
+                                icon = Icons.Rounded.Whatshot,
+                                label = "Defrost Active",
+                                tone = tokens.statusWarning,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+                        if (status.isPetModeActive == true) {
+                            val petOk = status.petModeTempOk != false
+                            OverviewStatusChip(
+                                icon = Icons.Rounded.Pets,
+                                label = if (petOk) "Pet Mode On" else "Pet Mode Temp Alert",
+                                tone = if (petOk) tokens.statusPositive else tokens.statusDanger,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+                        if (status.anySeatClimateActive) {
+                            OverviewStatusChip(
+                                icon = Icons.Rounded.AirlineSeatReclineNormal,
+                                label = "Seat Climate On",
+                                tone = tokens.accent,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.click()
+                                    showLockDetails = true
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -291,23 +473,25 @@ fun OverviewVehicleWidget(
                 label = "overview-cluster-map",
             ) { currentView ->
                 if (currentView == "map") {
-                    val loc = status?.resolvedLocation?.let {
-                        val lat = it.resolvedLat
-                        val lng = it.resolvedLng
-                        if (lat != null && lng != null) GeoPoint(lat, lng) else null
-                    }
+                    val activeStop = navigation?.takeIf { it.active }?.route?.stops?.lastOrNull()
+                    val mapNavTarget = activeStop?.let { GeoPoint(it.latitude, it.longitude) } ?: vehicleGeoPoint
+                    val mapNavLabel = activeStop?.name?.takeIf { it.isNotBlank() } ?: vehicle?.effectiveName ?: "Vehicle Location"
                     RiviamigoMapSurface(
                         routes = emptyList(),
-                        height = if (mapExpanded) 320.dp else 210.dp,
-                        vehicleLocation = loc,
+                        height = if (mapExpanded) 300.dp else 210.dp,
+                        vehicleLocation = vehicleGeoPoint,
                         vehicleFacingDeg = (status?.facingDeg ?: status?.headingDeg)?.toFloat(),
                         navigation = navigation,
                         mapStyle = mapStyle,
-                        showExpandControl = true,
-                        expanded = mapExpanded,
-                        onToggleExpand = { onToggleMapExpanded(!mapExpanded) },
+                        interactive = false,
+                        popupTitle = vehicle?.effectiveName ?: "Vehicle Location",
+                        navigationTarget = mapNavTarget,
+                        navigationLabel = mapNavLabel,
                         wholeRouteMode = wholeRouteMode,
-                        onToggleWholeRoute = { wholeRouteMode = !wholeRouteMode },
+                        onToggleWholeRoute = {
+                            haptics.toggle(!wholeRouteMode)
+                            wholeRouteMode = !wholeRouteMode
+                        },
                         bottomOverlay = {
                             OverviewDriveWave(
                                 status = status,
@@ -320,10 +504,10 @@ fun OverviewVehicleWidget(
                 } else {
                     val rows = listOf(
                         "Odometer" to UnitConverter.formatDistance(status?.effectiveOdometerMiles, units, decimals = 0),
-                        "Drive Mode" to (status?.driveMode ?: "—"),
+                        "Drive Mode" to status?.driveMode.humanizeTelemetry(UnitConverter.NO_DATA),
                         "Outside Temp" to UnitConverter.formatTemperature(status?.outsideTempC, units),
                         "Cabin Temp" to UnitConverter.formatTemperature(status?.cabinTempC, units),
-                        "Software" to (status?.otaCurrentVersion ?: "—"),
+                        "Software" to (status?.otaCurrentVersion?.takeIf { it.isNotBlank() } ?: UnitConverter.NO_DATA),
                     )
                     Surface(
                         shape = MaterialTheme.shapes.medium,
@@ -332,6 +516,7 @@ fun OverviewVehicleWidget(
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                             rows.forEachIndexed { idx, (label, value) ->
                                 if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                val isMissing = value == UnitConverter.NO_DATA
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -340,7 +525,11 @@ fun OverviewVehicleWidget(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isMissing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                         }
@@ -351,39 +540,154 @@ fun OverviewVehicleWidget(
     }
 
     if (showLockDetails) {
+        val gateLabel = if (gateCapability == VehicleGateCapability.TAILGATE) "Tailgate" else "Liftgate"
+        val gateClosed = if (gateCapability == VehicleGateCapability.TAILGATE) status?.closureTailgateClosed else status?.closureLiftgateClosed
+        val gateLocked = if (gateCapability == VehicleGateCapability.TAILGATE) status?.closureTailgateLocked else status?.closureLiftgateLocked
         AlertDialog(
             onDismissRequest = { showLockDetails = false },
-            title = { Text(if (allLocked) "All Doors Locked" else "Lock & Closure Status") },
+            title = { Text(if (allLocked && status?.allDoorsClosed != false) "Closures & Cabin Status" else "Open or Unlocked Closures") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Doors & Compartments",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     listOf(
-                        "Front Left Door" to status?.doorFrontLeftLocked,
-                        "Front Right Door" to status?.doorFrontRightLocked,
-                        "Rear Left Door" to status?.doorRearLeftLocked,
-                        "Rear Right Door" to status?.doorRearRightLocked,
-                        "Frunk" to status?.closureFrunkLocked,
-                    ).forEach { (name, locked) ->
+                        Triple("Front Left Door", status?.doorFrontLeftClosed, status?.doorFrontLeftLocked),
+                        Triple("Front Right Door", status?.doorFrontRightClosed, status?.doorFrontRightLocked),
+                        Triple("Rear Left Door", status?.doorRearLeftClosed, status?.doorRearLeftLocked),
+                        Triple("Rear Right Door", status?.doorRearRightClosed, status?.doorRearRightLocked),
+                        Triple("Frunk", status?.closureFrunkClosed, status?.closureFrunkLocked),
+                        Triple(gateLabel, gateClosed, gateLocked),
+                        Triple("Charge Port", status?.isChargePortOpen?.let { !it }, null),
+                    ).forEach { (name, closed, locked) ->
+                        val stateParts = buildList {
+                            when (closed) {
+                                true -> add("Closed")
+                                false -> add("Open")
+                                null -> Unit
+                            }
+                            when (locked) {
+                                true -> add("Locked")
+                                false -> add("Unlocked")
+                                null -> Unit
+                            }
+                        }
+                        val isAlert = closed == false || locked == false
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(name)
+                            Text(name, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = when (locked) {
-                                    true -> "Locked"
-                                    false -> "Unlocked"
-                                    null -> "Unavailable"
+                                text = stateParts.joinToString(" · ").ifEmpty { "Unavailable" },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = when {
+                                    isAlert -> tokens.statusWarning
+                                    stateParts.isNotEmpty() -> tokens.statusPositive
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                color = when (locked) {
-                                    true -> tokens.statusPositive
-                                    false -> MaterialTheme.colorScheme.primary
-                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                fontWeight = FontWeight.SemiBold,
                             )
+                        }
+                    }
+
+                    val windows = listOf(
+                        "Front Left" to status?.windowFlClosed,
+                        "Front Right" to status?.windowFrClosed,
+                        "Rear Left" to status?.windowRlClosed,
+                        "Rear Right" to status?.windowRrClosed,
+                        "Rear Window" to status?.windowRearClosed,
+                    ).filter { it.second != null }
+
+                    if (windows.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "Windows",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        windows.forEach { (name, closed) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(name, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = if (closed == true) "Closed" else "Open",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (closed == true) tokens.statusPositive else tokens.statusWarning,
+                                )
+                            }
+                        }
+                    }
+
+                    val climateEntries = listOfNotNull(
+                        status?.cabinPreconStatus?.takeIf { it.isNotBlank() }?.let {
+                            "Preconditioning" to (status.cabinPreconType?.humanizeTelemetry() ?: it.humanizeTelemetry())
+                        },
+                        status?.isDefrostActive?.let { "Defrost" to if (it) "Active" else "Off" },
+                        status?.isPetModeActive?.let {
+                            "Pet Mode" to if (it) {
+                                if (status.petModeTempOk == false) "Active · Check Temp" else "Active"
+                            } else "Off"
+                        },
+                    )
+                    if (climateEntries.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            text = "Cabin Climate",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        climateEntries.forEach { (name, value) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(name, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = value,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (value == "Off") MaterialTheme.colorScheme.onSurfaceVariant else tokens.statusInfo,
+                                )
+                            }
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { showLockDetails = false }) { Text("Close") } },
         )
+    }
+}
+
+@Composable
+private fun OverviewStatusChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tone: androidx.compose.ui.graphics.Color,
+    emphasized: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = RiviamigoTheme.tokens
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = if (emphasized) {
+            tone.copy(alpha = if (tokens.isDark) 0.22f else 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        border = if (emphasized) BorderStroke(1.dp, tone.copy(alpha = 0.45f)) else null,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tone,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (emphasized) tone else MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
@@ -529,7 +833,7 @@ fun ChargingConnectionWidget(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("SoC ${soc.roundToInt()}% / Limit ${(status?.batteryLimit ?: 80.0).roundToInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Added ${UnitConverter.formatEnergy(liveSession?.energyKwh)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Left ${liveSession?.timeRemainingMin?.roundToInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Left ${liveSession?.timeRemainingMin?.roundToInt()?.let { "${it}m" } ?: UnitConverter.NO_DATA}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -550,7 +854,7 @@ fun ActiveWarningsWidget(
             if (status?.wiperFluidLow == true) add("Wiper Fluid Low")
             if (status?.alarmActive == true) add("Alarm Active")
             val derate = status?.jsonElementLabel(status.chargerDerateActive, "Active", "None")
-            if (derate !in setOf("—", "None", "Off", "false")) add("Charger Derate ($derate)")
+            if (derate !in setOf("—", "Unavailable", UnitConverter.NO_DATA, "None", "Off", "false")) add("Charger Derate ($derate)")
             if (status?.hvThermalEvent?.lowercase()?.let { it != "none" && it != "ok" && it.isNotBlank() } == true) {
                 add("HV Thermal Event")
             }

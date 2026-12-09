@@ -230,11 +230,11 @@ val RiviamigoTypography = Typography(
 )
 
 val RiviamigoExpressiveShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 /**
@@ -326,8 +326,10 @@ fun RiviamigoTokens.toMaterialColorScheme(): ColorScheme {
 }
 
 /**
- * Generates a true HCT tonal [ColorScheme] via MaterialKolor 6.1.0 for Classic, RAD,
- * and Theme Studio custom themes while honoring Riviamigo's signature surface ladder.
+ * Generates a unified, cohesive HCT tonal [ColorScheme] via MaterialKolor 6.1.0 for Classic,
+ * RAD, and Theme Studio custom themes — or native Android 12+ Dynamic Color when enabled.
+ * Secondary and container roles are derived harmoniously from the single brand seed so
+ * chips, tonal badges, and active navigation indicators never clash across hues.
  */
 @Composable
 fun rememberRiviamigoColorScheme(
@@ -340,7 +342,7 @@ fun rememberRiviamigoColorScheme(
         return if (tokens.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
 
-    val paletteStyle = if (tokens.isRad) PaletteStyle.Vibrant else PaletteStyle.Expressive
+    val paletteStyle = if (tokens.isRad) PaletteStyle.Vibrant else PaletteStyle.TonalSpot
     val containerLowest = if (tokens.isDark) tokens.bgPage else tokens.bgSurface
     val containerLow = if (tokens.isDark) tokens.bgSurface else lerp(tokens.bgSurface, tokens.bgElevated, 0.45f)
     val containerDefault = if (tokens.isDark) lerp(tokens.bgSurface, tokens.bgElevated, 0.45f) else tokens.bgElevated
@@ -355,8 +357,6 @@ fun rememberRiviamigoColorScheme(
         seedColor = tokens.accent,
         isDark = tokens.isDark,
         primary = tokens.accent,
-        secondary = tokens.statusInfo,
-        tertiary = tokens.statusPositive,
         neutral = tokens.bgSurface,
         neutralVariant = tokens.bgElevated,
         error = tokens.statusDanger,

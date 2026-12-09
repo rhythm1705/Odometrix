@@ -1,6 +1,5 @@
 package app.riviamigo.core.maps
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,17 +22,25 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.riviamigo.core.designsystem.AssistantWave
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.riviamigo.core.designsystem.ExpressiveLoadingIndicator
 import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.rememberAppHaptics
 import app.riviamigo.core.model.LiveNavigationState
+import app.riviamigo.core.model.TelemetryLabelFormatter
 import app.riviamigo.core.model.UnitConverter
 import app.riviamigo.core.model.UnitPreferences
 import app.riviamigo.core.model.VehicleStatus
+import app.riviamigo.core.model.humanizeTelemetry
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -46,6 +53,7 @@ import org.maplibre.compose.expressions.value.LineCap
 import org.maplibre.compose.expressions.value.LineJoin
 import org.maplibre.compose.layers.CircleLayer
 import org.maplibre.compose.layers.LineLayer
+import org.maplibre.compose.map.GestureOptions
 import org.maplibre.compose.map.MapOptions
 import org.maplibre.compose.map.MaplibreMap
 import org.maplibre.compose.map.OrnamentOptions
@@ -161,14 +169,39 @@ fun RiviamigoMapSurface(
     wholeRouteMode: Boolean = false,
     onToggleWholeRoute: (() -> Unit)? = null,
     onRouteTap: ((String) -> Unit)? = null,
+    interactive: Boolean = false,
+    enablePopupOnTap: Boolean = !interactive,
+    popupTitle: String = "Interactive Map",
+    popupSubtitle: String = "Drag to pan · Pinch to zoom",
+    navigationTarget: GeoPoint? = null,
+    navigationLabel: String? = null,
+    onMapClick: (() -> Unit)? = null,
     bottomOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val tokens = RiviamigoTheme.tokens
+    val haptics = rememberAppHaptics()
+    val context = LocalContext.current
     val groundColor = remember(tokens) { BasemapThemeTransformer.mapGround(tokens) }
     val roadGridColor = remember(tokens) { BasemapThemeTransformer.roadFill(tokens) }
     val isPreview = LocalInspectionMode.current
     var showAttribution by remember { mutableStateOf(false) }
     var mapReady by remember { mutableStateOf(false) }
+    var showInteractivePopup by remember { mutableStateOf(false) }
+
+    val effectiveStaticTap: (() -> Unit)? = remember(interactive, onMapClick, enablePopupOnTap) {
+        if (interactive) {
+            null
+        } else if (onMapClick != null) {
+            onMapClick
+        } else if (enablePopupOnTap) {
+            {
+                haptics.click()
+                showInteractivePopup = true
+            }
+        } else {
+            null
+        }
+    }
 
     val navPoints = remember(navigation) {
         if (navigation?.active == true) {
@@ -213,7 +246,7 @@ fun RiviamigoMapSurface(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
             .clip(MaterialTheme.shapes.medium)
             .background(groundColor),
     ) {
@@ -302,6 +335,7 @@ fun RiviamigoMapSurface(
                 baseStyle = BaseStyle.Uri(styleUrl),
                 cameraState = cameraState,
                 options = MapOptions(
+                    gestureOptions = if (interactive) GestureOptions.Standard else GestureOptions.AllDisabled,
                     ornamentOptions = OrnamentOptions(
                         isLogoEnabled = false,
                         isAttributionEnabled = false,
@@ -431,6 +465,31 @@ fun RiviamigoMapSurface(
             }
         }
 
+        // Static-mode touch shield: sits above MaplibreMap so scrolls/swipes pass cleanly to
+        // parent containers while tapping opens the interactive Material 3 Card popup.
+        if (!interactive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (effectiveStaticTap != null) {
+                            Modifier.clickable(
+                                onClickLabel = "Open interactive map",
+                                onClick = effectiveStaticTap,
+                            )
+                        } else {
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent()
+                                    }
+                                }
+                            }
+                        },
+                    ),
+            )
+        }
+
         // Top-left compact attribution toggle (clear of OverviewDriveWave)
         IconButton(
             onClick = { showAttribution = !showAttribution },
@@ -467,8 +526,37 @@ fun RiviamigoMapSurface(
             }
         }
 
-        // Top-right action tab group (Whole-Route + Expand)
-        if (showExpandControl || onToggleWholeRoute != null) {
+        // Top-right action tab group (Whole-Route + Expand / Static Tap-to-Explore pill)
+        if (!interactive && effectiveStaticTap != null) {
+            Surface(
+                onClick = effectiveStaticTap,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInFull,
+                        contentDescription = "Open interactive map",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "Explore",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        } else if (showExpandControl || onToggleWholeRoute != null) {
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd),
                 shape = RoundedCornerShape(bottomStart = 12.dp),
@@ -514,25 +602,194 @@ fun RiviamigoMapSurface(
         // Optional bottom overlay (OverviewDriveWave)
         bottomOverlay?.invoke(this)
 
-        // MapLoadingState (`AssistantWave`)
+        // Material 3 Expressive Loading overlay
         if (loading || (!isPreview && !mapReady && allGeoPoints.isNotEmpty())) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(tokens.bgSurface.copy(alpha = 0.58f)),
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(horizontal = 24.dp),
                 ) {
-                    AssistantWave(compact = height < 300.dp)
+                    ExpressiveLoadingIndicator(compact = height != Dp.Unspecified && height < 240.dp, delayed = false)
                     Text(
                         text = "Loading map",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+            }
+        }
+    }
+
+    // Universal interactive Material 3 Card popup with bottom Navigate & Close buttons
+    if (showInteractivePopup) {
+        val resolvedNavTarget = navigationTarget
+            ?: vehicleLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+            ?: navigation?.route?.stops?.lastOrNull()
+                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+                ?.let { GeoPoint(it.latitude, it.longitude) }
+            ?: validRoutes.firstOrNull()?.points?.lastOrNull()
+                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+        val resolvedNavLabel = navigationLabel?.takeIf { it.isNotBlank() }
+            ?: navigation?.route?.stops?.lastOrNull()?.name?.takeIf { it.isNotBlank() }
+            ?: popupTitle
+        val canNavigate = resolvedNavTarget != null || !navigationLabel.isNullOrBlank()
+
+        Dialog(
+            onDismissRequest = { showInteractivePopup = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            ElevatedCard(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 22.dp)
+                    .systemBarsPadding(),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 8.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = if (canNavigate) {
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    haptics.click()
+                                    NavigationIntents.openLocation(
+                                        context = context,
+                                        latitude = resolvedNavTarget?.latitude,
+                                        longitude = resolvedNavTarget?.longitude,
+                                        label = resolvedNavLabel,
+                                        query = navigationLabel,
+                                    )
+                                }
+                                .padding(vertical = 2.dp)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = popupTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (canNavigate) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Directions,
+                                    contentDescription = "Open in navigation app",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = popupSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(MaterialTheme.shapes.large),
+                    ) {
+                        RiviamigoMapSurface(
+                            routes = routes,
+                            modifier = Modifier.fillMaxSize(),
+                            height = Dp.Unspecified,
+                            vehicleLocation = vehicleLocation,
+                            vehicleFacingDeg = vehicleFacingDeg,
+                            activeHoverPoint = activeHoverPoint,
+                            navigation = navigation,
+                            mapStyle = mapStyle,
+                            loading = loading,
+                            wholeRouteMode = wholeRouteMode,
+                            onToggleWholeRoute = onToggleWholeRoute,
+                            onRouteTap = onRouteTap,
+                            interactive = true,
+                            enablePopupOnTap = false,
+                            bottomOverlay = bottomOverlay,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (canNavigate) {
+                            Button(
+                                onClick = {
+                                    haptics.click()
+                                    NavigationIntents.openLocation(
+                                        context = context,
+                                        latitude = resolvedNavTarget?.latitude,
+                                        longitude = resolvedNavTarget?.longitude,
+                                        label = resolvedNavLabel,
+                                        query = navigationLabel,
+                                    )
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Directions,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Navigate")
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.click()
+                                showInteractivePopup = false
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Close")
+                        }
+                    }
                 }
             }
         }
@@ -540,8 +797,8 @@ fun RiviamigoMapSurface(
 }
 
 /**
- * Riviamigo `OverviewDriveWave`: runs along the map panel's bottom edge with smooth animated humps
- * hugging gear/charging state, speed or "Parked", and destination ETA.
+ * Clean floating Material 3 Expressive drive-status pill integrated inside the bottom edge
+ * of the Overview map, displaying gear/charging state, speed or "Parked", and destination ETA.
  */
 @Composable
 fun OverviewDriveWave(
@@ -551,127 +808,207 @@ fun OverviewDriveWave(
     modifier: Modifier = Modifier,
 ) {
     val tokens = RiviamigoTheme.tokens
-    val gear = status?.effectiveGear?.uppercase()?.take(1)
+    val gear = TelemetryLabelFormatter.formatGearShort(status?.effectiveGear)
     val inReverse = gear == "R"
-    val inGear = gear in setOf("D", "R", "N") && (status?.effectiveSpeedMph ?: 0.0) >= 0.5
+    val isDriving = status?.isDriving == true
     val isPlugged = status?.isPluggedIn == true
     val isCharging = status?.isCharging == true
     val speedParts = UnitConverter.formatSpeedParts(status?.effectiveSpeedMph, units)
-
-    val humpHeight by animateFloatAsState(
-        targetValue = if (inGear) 1f else 0.65f,
-        label = "drive-wave-hump",
-    )
-
-    val lineColor = if (inReverse) tokens.statusWarning else tokens.driveWaveLine
-    val crestColor = if (inReverse) tokens.statusWarning else tokens.driveWaveCrest
+    val remainingMin = status?.timeToEndOfChargeMin?.toInt()?.takeIf { it > 0 }
+    val etaFormatted = remember(navigation?.destinationEta) {
+        val raw = navigation?.destinationEta?.trim().orEmpty()
+        if (raw.isEmpty()) null else runCatching {
+            val instant = java.time.OffsetDateTime.parse(raw).toInstant()
+            java.time.format.DateTimeFormatter.ofPattern("h:mm a")
+                .withZone(java.time.ZoneId.systemDefault())
+                .format(instant)
+        }.getOrElse { raw.takeLast(8).take(5) }
+    }
+    val destName = navigation?.route?.stops?.lastOrNull()?.name?.takeIf { it.isNotBlank() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val baseY = h * 0.72f
-            val peakY = h * (0.68f - 0.52f * humpHeight)
-            val path = Path().apply {
-                moveTo(0f, baseY)
-                cubicTo(w * 0.18f, baseY, w * 0.25f, peakY + 8.dp.toPx(), w * 0.36f, peakY + 4.dp.toPx())
-                cubicTo(w * 0.44f, peakY, w * 0.56f, peakY, w * 0.64f, peakY + 4.dp.toPx())
-                cubicTo(w * 0.75f, peakY + 8.dp.toPx(), w * 0.82f, baseY, w, baseY)
-            }
-            val fillPath = Path().apply {
-                addPath(path)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(fillPath, color = tokens.bgSurface.copy(alpha = 0.88f))
-            drawPath(
-                path = path,
-                brush = Brush.horizontalGradient(
-                    0f to lineColor,
-                    0.35f to lineColor,
-                    0.5f to crestColor,
-                    0.65f to lineColor,
-                    1f to lineColor,
-                ),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Bottom,
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
         ) {
-            // Left hump: Gear or Charging state
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 when {
-                    inGear && gear != null -> Text(
-                        text = gear,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (inReverse) tokens.statusWarning else tokens.textPrimary,
-                    )
-                    isPlugged -> {
+                    isDriving -> {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (inReverse) {
+                                tokens.statusWarning.copy(alpha = 0.2f)
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                        ) {
+                            Text(
+                                text = gear,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (inReverse) tokens.statusWarning else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = speedParts.value,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = speedParts.unit,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                        }
+                    }
+                    isCharging -> {
                         Icon(
                             Icons.Rounded.Bolt,
-                            contentDescription = if (isCharging) "Charging" else "Plugged in",
-                            tint = if (isCharging) tokens.accent else tokens.textTertiary,
-                            modifier = Modifier.size(18.dp),
+                            contentDescription = "Charging",
+                            tint = tokens.statusPositive,
+                            modifier = Modifier.size(16.dp),
                         )
+                        val powerLabel = status.chargePowerKw?.takeIf { it > 0.1 }?.let { UnitConverter.formatPower(it) }
+                        val remLabel = remainingMin?.let { mins ->
+                            if (mins >= 60) "${mins / 60}h ${mins % 60}m left" else "${mins}m left"
+                        }
                         Text(
-                            text = if (isCharging) "Charging" else "Plugged in",
-                            fontSize = 9.sp,
-                            color = tokens.textSecondary,
+                            text = listOfNotNull("Charging", powerLabel, remLabel).joinToString(" · "),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
                         )
                     }
-                    else -> Spacer(Modifier.width(24.dp))
+                    isPlugged -> {
+                        Icon(
+                            Icons.Rounded.Power,
+                            contentDescription = "Plugged in",
+                            tint = tokens.statusInfo,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        val statusText = status.chargerState?.humanizeTelemetry("Plugged In")
+                            ?: "Plugged In"
+                        Text(
+                            text = if (statusText.equals("Plugged In", ignoreCase = true)) {
+                                "Plugged in · Parked"
+                            } else {
+                                "Plugged in · $statusText"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                        Text(
+                            text = "Parked",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
-            }
 
-            // Center hump: Speed or Parked
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (inGear) {
-                    Text(
-                        text = speedParts.value,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = tokens.textPrimary,
-                    )
-                    Text(
-                        text = speedParts.unit,
-                        fontSize = 10.sp,
-                        color = tokens.textSecondary,
-                    )
+                if (navigation?.active == true && etaFormatted != null) {
+                    val destStop = navigation.route?.stops?.lastOrNull()
+                    val navContext = LocalContext.current
+                    Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = destStop != null || destName != null) {
+                                NavigationIntents.openLocation(
+                                    context = navContext,
+                                    latitude = destStop?.latitude,
+                                    longitude = destStop?.longitude,
+                                    label = destName,
+                                    query = destName,
+                                )
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (destName != null) "ETA $etaFormatted · $destName" else "ETA $etaFormatted",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (destStop != null || destName != null) {
+                            Icon(
+                                imageVector = Icons.Rounded.Directions,
+                                contentDescription = "Open destination in navigation app",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                 } else {
-                    Text(
-                        text = "Parked",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary,
-                    )
-                }
-            }
-
-            // Right hump: Navigation ETA when navigating
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (navigation?.active == true && !navigation.destinationEta.isNullOrBlank()) {
-                    Text(
-                        text = navigation.destinationEta!!.takeLast(8).take(5),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = tokens.textPrimary,
-                    )
-                    Text(
-                        text = "ETA",
-                        fontSize = 9.sp,
-                        color = tokens.textSecondary,
-                    )
-                } else {
-                    Spacer(Modifier.width(24.dp))
+                    val loc = status?.resolvedLocation
+                    val locLat = loc?.resolvedLat
+                    val locLng = loc?.resolvedLng
+                    if (locLat != null && locLng != null && (locLat != 0.0 || locLng != 0.0)) {
+                        val navContext = LocalContext.current
+                        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    NavigationIntents.openLocation(
+                                        context = navContext,
+                                        latitude = locLat,
+                                        longitude = locLng,
+                                        label = "Vehicle Location",
+                                    )
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Directions,
+                                contentDescription = "Navigate to vehicle",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Navigate",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
             }
         }

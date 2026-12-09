@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Riviamigo</string>
+    <string name="widget_vehicle_status_label">Vehicle Status (2×2)</string>
+    <string name="widget_vehicle_status_description">Live Rivian battery percentage, range, lock state, and charging status.</string>
+    <string name="widget_battery_activity_label">Battery &amp; Activity (4×2)</string>
+    <string name="widget_battery_activity_description">Battery charge bar, range, recent trip &amp; charge activity, and quick links.</string>
+    <string name="qs_tile_label">Rivian Status</string>
+    <string name="shortcut_charging_short">Charging</string>
+    <string name="shortcut_charging_long">Open Charging</string>
+    <string name="shortcut_trips_short">Trips</string>
+    <string name="shortcut_trips_long">Open Trips</string>
 </resources>

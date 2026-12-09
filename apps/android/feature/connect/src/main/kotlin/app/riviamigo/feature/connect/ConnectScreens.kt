@@ -462,9 +462,9 @@ fun ConnectWizardScreen(
                                 modifier = Modifier.size(56.dp),
                             )
                             Text("Vehicle Connected", style = MaterialTheme.typography.headlineMedium)
-                            AssistantWave(compact = false, delayed = false)
+                            ExpressiveLoadingIndicator(compact = false, delayed = false)
                             Text(
-                                text = "Collector status: ${ui.connectedWorkerHealth ?: "connecting…"}",
+                                text = "Collector status: ${ui.connectedWorkerHealth?.humanizeTelemetry() ?: "Connecting…"}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
