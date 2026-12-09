@@ -1,12 +1,16 @@
 package app.riviamigo.feature.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -14,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.riviamigo.core.charts.*
 import app.riviamigo.core.designsystem.*
@@ -21,7 +27,7 @@ import app.riviamigo.core.model.*
 
 /**
  * Full-Screen Curve-First Chart Editor (`/settings/charts/new`, `/settings/charts/$chartId`):
- * Sticky live chart preview + 4 tabs (`Basics`, `Curves`, `Display`, `Advanced` JSON).
+ * Sticky live chart preview + 4 tabs (`Basics`, `Curves`, `Display`, `Advanced` JSON) with IME-safe scrolling.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,7 +37,8 @@ fun ChartEditorScreen(
     onBack: () -> Unit,
 ) {
     val tokens = RiviamigoTheme.tokens
-    var tab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    val scope = rememberCoroutineScope()
     var def by remember {
         mutableStateOf(
             ChartDefinitionV1(
@@ -66,71 +73,116 @@ fun ChartEditorScreen(
     }
 
     Scaffold(
-        containerColor = tokens.bgPage,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = { Text(if (chartId == null) "New Chart" else "Chart Editor") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Rounded.Close, contentDescription = "Close") } },
-                actions = { Button(onClick = { onSave(def) }) { Text("Save") } },
+                actions = {
+                    Button(
+                        onClick = { onSave(def) },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) { Text("Save") }
+                },
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // Sticky live preview
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                shape = MaterialTheme.shapes.large,
-                color = tokens.bgSurface,
-                border = BorderStroke(1.dp, tokens.borderDefault),
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding),
+        ) {
+            ExpressiveCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Box(Modifier.padding(12.dp)) {
                     RichTimeSeriesChart(
                         series = previewSeries,
-                        height = 170.dp,
+                        height = 160.dp,
                         smoothing = SmoothingLevel.fromId(def.display.smoothing),
                         showGrid = def.display.showGrid,
                     )
                 }
             }
 
-            PrimaryTabRow(selectedTabIndex = tab) {
+            PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
                 listOf("Basics", "Curves", "Display", "Advanced").forEachIndexed { idx, label ->
-                    Tab(selected = tab == idx, onClick = { tab = idx }, text = { Text(label) })
+                    Tab(
+                        selected = pagerState.currentPage == idx,
+                        onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
+                        text = { Text(label) },
+                    )
                 }
             }
 
-            LazyColumn(
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (tab) {
+            ) { page ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when (page) {
                     0 -> item {
-                        OutlinedTextField(value = def.title, onValueChange = { def = def.copy(title = it) }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(value = def.slug, onValueChange = { def = def.copy(slug = it) }, label = { Text("Slug") }, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(value = def.description.orEmpty(), onValueChange = { def = def.copy(description = it) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                        ExpressiveCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OutlinedTextField(
+                                    value = def.title,
+                                    onValueChange = { def = def.copy(title = it) },
+                                    label = { Text("Title") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = def.slug,
+                                    onValueChange = { def = def.copy(slug = it) },
+                                    label = { Text("Slug") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = def.description.orEmpty(),
+                                    onValueChange = { def = def.copy(description = it) },
+                                    label = { Text("Description") },
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                     1 -> {
                         item {
-                            FilledTonalButton(onClick = {
-                                val nextIdx = def.curves.size + 1
-                                def = def.copy(
-                                    curves = def.curves + ChartCurveDefinition(
-                                        id = "c$nextIdx",
-                                        label = "Series $nextIdx",
-                                        sourceId = "metrics",
-                                        valueKey = "speed_mph",
-                                        color = "series-${nextIdx.toString().padStart(2, '0')}",
-                                    ),
-                                )
-                            }) { Text("+ Add Curve") }
+                            FilledTonalButton(
+                                onClick = {
+                                    val nextIdx = def.curves.size + 1
+                                    def = def.copy(
+                                        curves = def.curves + ChartCurveDefinition(
+                                            id = "c$nextIdx",
+                                            label = "Series $nextIdx",
+                                            sourceId = "metrics",
+                                            valueKey = "speed_mph",
+                                            color = "series-${nextIdx.toString().padStart(2, '0')}",
+                                        ),
+                                    )
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Add Curve")
+                            }
                         }
                         items(def.curves.size) { idx ->
                             val c = def.curves[idx]
-                            Surface(shape = MaterialTheme.shapes.medium, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ExpressiveCard {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Box(
@@ -138,7 +190,7 @@ fun ChartEditorScreen(
                                                     .size(24.dp)
                                                     .clip(CircleShape)
                                                     .background(tokens.seriesColor(c.color))
-                                                    .border(1.dp, tokens.borderStrong, CircleShape)
+                                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                                                     .clickable { pickingColorForCurveId = c.id },
                                             )
                                             Text(c.label, style = MaterialTheme.typography.titleSmall)
@@ -154,6 +206,7 @@ fun ChartEditorScreen(
                                         },
                                         label = { Text("Label") },
                                         singleLine = true,
+                                        shape = MaterialTheme.shapes.medium,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -170,19 +223,28 @@ fun ChartEditorScreen(
                         }
                     }
                     2 -> item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Show Grid")
-                            Switch(checked = def.display.showGrid, onCheckedChange = { def = def.copy(display = def.display.copy(showGrid = it)) })
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Show Right Y Axis")
-                            Switch(checked = def.display.showRightAxis, onCheckedChange = { def = def.copy(display = def.display.copy(showRightAxis = it)) })
+                        ExpressiveCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Show Grid")
+                                    Switch(checked = def.display.showGrid, onCheckedChange = { def = def.copy(display = def.display.copy(showGrid = it)) })
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Show Right Y Axis")
+                                    Switch(checked = def.display.showRightAxis, onCheckedChange = { def = def.copy(display = def.display.copy(showRightAxis = it)) })
+                                }
+                            }
                         }
                     }
                     3 -> item {
-                        Text("ChartDefinitionV1 JSON", style = MaterialTheme.typography.labelLarge)
-                        Text(def.toString(), style = MaterialTheme.typography.labelSmall, color = tokens.textSecondary)
+                        ExpressiveCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("ChartDefinitionV1 JSON", style = MaterialTheme.typography.titleSmall)
+                                Text(def.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
+                }
                 }
             }
         }
@@ -201,9 +263,7 @@ fun ChartEditorScreen(
 }
 
 /**
- * Full-Screen Theme Studio (`/settings/themes/$themeId`):
- * Live full-app preview banner, 5 sections (`Overview`, `Interface`, `Charts`, `Brand`, `Review`),
- * automated WCAG 4.5:1 contrast validator blocking publish on failures.
+ * Full-Screen Theme Studio (`/settings/themes/$themeId`) with native M3 Expressive chrome and IME safety.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -213,7 +273,8 @@ fun ThemeStudioScreen(
     onBack: () -> Unit,
 ) {
     val tokens = RiviamigoTheme.tokens
-    var tab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
+    val scope = rememberCoroutineScope()
     var previewing by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("Custom Studio Theme") }
     var darkAccent by remember { mutableStateOf("#FD8304") }
@@ -241,7 +302,8 @@ fun ThemeStudioScreen(
     }
 
     Scaffold(
-        containerColor = tokens.bgPage,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = { Text("Theme Studio") },
@@ -253,76 +315,125 @@ fun ThemeStudioScreen(
                             previewing = !previewing
                             onPreviewTheme(if (previewing) draftTheme else null)
                         },
-                        label = { Text(if (previewing) "Exit Preview" else "Preview App") },
+                        label = { Text(if (previewing) "Exit Preview" else "Preview") },
+                        modifier = Modifier.padding(end = 8.dp),
                     )
                 },
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            PrimaryTabRow(selectedTabIndex = tab) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding),
+        ) {
+            PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
                 listOf("Overview", "Interface", "Charts", "Brand", "Review").forEachIndexed { idx, l ->
-                    Tab(selected = tab == idx, onClick = { tab = idx }, text = { Text(l) })
+                    Tab(
+                        selected = pagerState.currentPage == idx,
+                        onClick = { scope.launch { pagerState.animateScrollToPage(idx) } },
+                        text = { Text(l, maxLines = 1) },
+                    )
                 }
             }
-            LazyColumn(
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (tab) {
+            ) { page ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when (page) {
                     0 -> item {
-                        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Theme Name") }, modifier = Modifier.fillMaxWidth())
+                        ExpressiveCard {
+                            Column(Modifier.padding(16.dp)) {
+                                OutlinedTextField(
+                                    value = name,
+                                    onValueChange = { name = it },
+                                    label = { Text("Theme Name") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                     1 -> item {
-                        listOf("Accent (Dark)" to darkAccent, "Surface (Dark)" to darkSurface, "Primary Text (Dark)" to darkText).forEach { (label, hex) ->
-                            ListItem(
-                                headlineContent = { Text(label) },
-                                supportingContent = { Text(hex) },
-                                trailingContent = {
-                                    Box(
-                                        Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(parseHexColorOrNull(hex) ?: tokens.accent)
-                                            .border(1.dp, tokens.borderStrong, CircleShape),
+                        ExpressiveCard {
+                            Column(Modifier.padding(vertical = 4.dp)) {
+                                listOf("Accent (Dark)" to darkAccent, "Surface (Dark)" to darkSurface, "Primary Text (Dark)" to darkText).forEachIndexed { idx, (label, hex) ->
+                                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    ListItem(
+                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        headlineContent = { Text(label) },
+                                        supportingContent = { Text(hex) },
+                                        trailingContent = {
+                                            Box(
+                                                Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(parseHexColorOrNull(hex) ?: tokens.accent)
+                                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                            )
+                                        },
+                                        modifier = Modifier.clickable { pickingTarget = label },
                                     )
-                                },
-                                modifier = Modifier.clickable { pickingTarget = label },
-                            )
+                                }
+                            }
                         }
                     }
                     2 -> item {
-                        Text("16 Ordered Chart Series Slots", style = MaterialTheme.typography.titleMedium)
-                        tokens.chartSeries.forEachIndexed { i, col ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("series-${(i + 1).toString().padStart(2, '0')}")
-                                Box(Modifier.size(24.dp).clip(CircleShape).background(col))
+                        ExpressiveCard {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("16 Ordered Chart Series Slots", style = MaterialTheme.typography.titleMedium)
+                                tokens.chartSeries.forEachIndexed { i, col ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("series-${(i + 1).toString().padStart(2, '0')}", style = MaterialTheme.typography.bodyMedium)
+                                        Box(Modifier.size(24.dp).clip(CircleShape).background(col))
+                                    }
+                                }
                             }
                         }
                     }
                     3 -> item {
-                        Text("Brand artwork uses validated inherited Riviamigo vector masters (Classic / RAD).", style = MaterialTheme.typography.bodyMedium, color = tokens.textSecondary)
+                        ExpressiveCard {
+                            Text(
+                                text = "Brand artwork uses validated inherited Riviamigo vector masters (Classic / RAD).",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
                     }
                     4 -> item {
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = if (wcagPasses) tokens.statusPositive.copy(alpha = 0.14f) else tokens.statusDanger.copy(alpha = 0.14f),
-                        ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = if (wcagPasses) "WCAG AA Contrast Passed (${"%.2f".format(contrastRatio)}:1)" else "WCAG AA Contrast Failed (${"%.2f".format(contrastRatio)}:1 < 4.5:1)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (wcagPasses) tokens.statusPositive else tokens.statusDanger,
-                                )
-                                Text("Publishing is blocked until primary text on surface meets 4.5:1 contrast.", style = MaterialTheme.typography.bodySmall)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = if (wcagPasses) tokens.statusPositive.copy(alpha = 0.14f) else MaterialTheme.colorScheme.errorContainer,
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = if (wcagPasses) "WCAG AA Contrast Passed (${"%.2f".format(contrastRatio)}:1)" else "WCAG AA Contrast Failed (${"%.2f".format(contrastRatio)}:1 < 4.5:1)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (wcagPasses) tokens.statusPositive else MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                    Text("Publishing is blocked until primary text on surface meets 4.5:1 contrast.", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Button(
+                                onClick = onBack,
+                                enabled = wcagPasses,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                            ) {
+                                Text("Publish & Apply Revision")
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onBack, enabled = wcagPasses, modifier = Modifier.fillMaxWidth()) {
-                            Text("Publish & Apply Revision")
-                        }
                     }
+                }
                 }
             }
         }

@@ -37,6 +37,7 @@ enum class SettingsSection(
 data class SettingsUiState(
     val selectedSection: SettingsSection = SettingsSection.APPEARANCE,
     val loading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val saving: Boolean = false,
     val dirty: Boolean = false,
     val message: String? = null,
@@ -81,13 +82,23 @@ class SettingsViewModel @Inject constructor(
 
     fun selectSection(section: SettingsSection) {
         _ui.update { it.copy(selectedSection = section, error = null, message = null) }
-        loadSectionData(section)
+        loadSectionData(section, userRefresh = false)
     }
 
-    fun loadSectionData(section: SettingsSection) {
+    fun refreshCurrentSection() {
+        loadSectionData(_ui.value.selectedSection, userRefresh = true)
+    }
+
+    fun loadSectionData(section: SettingsSection, userRefresh: Boolean = false) {
         val vehicleId = sessionRepo.state.value.selectedVehicle?.id
         viewModelScope.launch {
-            _ui.update { it.copy(loading = true, error = null) }
+            _ui.update {
+                it.copy(
+                    loading = !userRefresh,
+                    isRefreshing = userRefresh,
+                    error = null,
+                )
+            }
             runCatching {
                 when (section) {
                     SettingsSection.ACCOUNT -> {
@@ -155,7 +166,7 @@ class SettingsViewModel @Inject constructor(
             }.onFailure { e ->
                 _ui.update { it.copy(error = e.message) }
             }
-            _ui.update { it.copy(loading = false) }
+            _ui.update { it.copy(loading = false, isRefreshing = false) }
         }
     }
 
@@ -227,11 +238,15 @@ class SettingsViewModel @Inject constructor(
 
     fun deleteApiKey(id: String) = viewModelScope.launch {
         runCatching { telemetryRepo.api.deleteApiKey(id) }
+            .onSuccess { _ui.update { it.copy(message = "API key revoked") } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.API)
     }
 
     fun runBackupNow() = viewModelScope.launch {
         runCatching { telemetryRepo.api.runBackupNow() }
+            .onSuccess { _ui.update { it.copy(message = "Backup started") } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.BACKUP)
     }
 
@@ -242,49 +257,96 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun preflightRestore(artifactId: String) = viewModelScope.launch {
+        _ui.update { it.copy(restorePreflight = null) }
         runCatching { telemetryRepo.api.preflightRestore(artifactId) }
             .onSuccess { pf -> _ui.update { it.copy(restorePreflight = pf) } }
             .onFailure { e -> _ui.update { it.copy(error = e.message) } }
     }
 
     fun executeRestore(artifactId: String) = viewModelScope.launch {
-        runCatching { telemetryRepo.api.startRestore(artifactId) }
+        val pf = _ui.value.restorePreflight
+        runCatching {
+            telemetryRepo.api.startRestore(
+                artifactId = artifactId,
+                planId = pf?.resolvedPlanId.orEmpty(),
+                packageChecksumSha256 = pf?.resolvedChecksum.orEmpty(),
+            )
+        }
             .onSuccess { _ui.update { it.copy(message = "Restore started — API will restart shortly") } }
             .onFailure { e -> _ui.update { it.copy(error = e.message) } }
     }
 
     fun updateNetworkPolicy(vehicleId: String, vendor: String, mode: String) = viewModelScope.launch {
         runCatching { telemetryRepo.api.updateChargingNetworkCostMode(vehicleId, vendor, mode) }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.CHARGING)
     }
 
     fun disableOptionalConnections() = viewModelScope.launch {
         runCatching { telemetryRepo.api.disableOptionalConnections() }
+            .onSuccess { _ui.update { it.copy(message = "Optional external connections disabled") } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.EXTERNAL)
     }
 
     fun runJob(kind: String) = viewModelScope.launch {
         runCatching { telemetryRepo.api.runMaintenanceJob(kind) }
+            .onSuccess { _ui.update { it.copy(message = "Maintenance job started") } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
+        loadSectionData(SettingsSection.JOBS)
+    }
+
+    fun runVehicleJob(vehicleId: String, kind: String) = viewModelScope.launch {
+        runCatching { telemetryRepo.api.runVehicleMaintenanceJob(vehicleId, kind) }
+            .onSuccess { _ui.update { it.copy(message = "Vehicle job started") } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.JOBS)
     }
 
     fun triggerBackfill(vehicleId: String) = viewModelScope.launch {
         runCatching { telemetryRepo.api.triggerChargingBackfill(vehicleId) }
+            .onSuccess { _ui.update { it.copy(message = "Charging backfill requested") } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.JOBS)
     }
 
+    fun saveChart(chartId: String?, definition: ChartDefinitionV1) = viewModelScope.launch {
+        runCatching {
+            if (chartId == null) telemetryRepo.api.createChart(definition)
+            else telemetryRepo.api.updateChart(chartId, definition)
+        }
+            .onSuccess {
+                _ui.update { it.copy(message = "Chart saved") }
+                loadSectionData(SettingsSection.CHARTS)
+            }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
+    }
+
+    fun deleteChart(chartId: String) = viewModelScope.launch {
+        runCatching { telemetryRepo.api.deleteChart(chartId) }
+            .onSuccess {
+                _ui.update { it.copy(message = "Chart deleted") }
+                loadSectionData(SettingsSection.CHARTS)
+            }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
+    }
+
     fun searchPlaces(query: String) = viewModelScope.launch {
-        val results = runCatching { telemetryRepo.api.searchPlaces(query) }.getOrDefault(emptyList())
-        _ui.update { it.copy(placeSearchResults = results) }
+        runCatching { telemetryRepo.api.searchPlaces(query) }
+            .onSuccess { results -> _ui.update { it.copy(placeSearchResults = results) } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
     }
 
     fun createPlace(place: SavedPlace) = viewModelScope.launch {
         runCatching { telemetryRepo.api.createPlace(place) }
+            .onSuccess { _ui.update { it.copy(message = "Place saved") } }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.PLACES)
     }
 
     fun deletePlace(id: String) = viewModelScope.launch {
         runCatching { telemetryRepo.api.deletePlace(id) }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.PLACES)
     }
 
@@ -293,6 +355,7 @@ class SettingsViewModel @Inject constructor(
             if (active) telemetryRepo.api.stopIngestionCapture(vehicleId)
             else telemetryRepo.api.startIngestionCapture(vehicleId)
         }
+            .onFailure { e -> _ui.update { it.copy(error = e.message) } }
         loadSectionData(SettingsSection.RAW)
     }
 

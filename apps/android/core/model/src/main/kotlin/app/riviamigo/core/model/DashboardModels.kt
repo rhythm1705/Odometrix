@@ -4,6 +4,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class DashboardRecord(
@@ -64,6 +68,69 @@ data class DashboardWidgetConfig(
 )
 
 @Serializable
+data class ChartApiRecord(
+    val id: String,
+    val ownerId: String? = null,
+    val slug: String,
+    val name: String,
+    val description: String? = null,
+    val isDefault: Boolean = false,
+    val isLocked: Boolean = false,
+    val isEnabled: Boolean = true,
+    val config: JsonElement? = null,
+    val baselineRevision: Int? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+) {
+    fun toChartRecord(origin: String = if (ownerId == null) "system" else "personal", hasSystemBase: Boolean = isDefault): ChartRecord {
+        val placementsList = runCatching {
+            config?.jsonObject?.get("placements")?.jsonArray?.mapNotNull { el ->
+                el.jsonObject["dashboardSlug"]?.jsonPrimitive?.contentOrNull
+                    ?: el.jsonPrimitive.contentOrNull
+            }
+        }.getOrNull().orEmpty()
+        return ChartRecord(
+            id = id,
+            slug = slug,
+            name = name,
+            description = description,
+            enabled = isEnabled,
+            isBundled = hasSystemBase || isDefault,
+            isLocked = isLocked,
+            isCustomized = origin == "override",
+            ownerId = ownerId,
+            placements = placementsList,
+            config = config,
+        )
+    }
+}
+
+@Serializable
+data class ChartPermissions(
+    val read: Boolean = true,
+    val edit: Boolean = false,
+    val duplicate: Boolean = true,
+    val reset: Boolean = false,
+    val restore: Boolean = false,
+    val delete: Boolean = false,
+    val lock: Boolean = false,
+)
+
+@Serializable
+data class ChartManagerEntry(
+    val effective: ChartApiRecord,
+    val systemBase: ChartApiRecord? = null,
+    val personalOverride: ChartApiRecord? = null,
+    val origin: String = "system",
+    val permissions: ChartPermissions = ChartPermissions(),
+) {
+    fun toChartRecord(): ChartRecord = effective.toChartRecord(
+        origin = origin,
+        hasSystemBase = systemBase != null || effective.isDefault,
+    )
+}
+
+@Serializable
 data class ChartRecord(
     val id: String,
     val slug: String,
@@ -76,6 +143,7 @@ data class ChartRecord(
     @SerialName("owner_id") val ownerId: String? = null,
     val placements: List<String> = emptyList(),
     val definition: ChartDefinitionV1? = null,
+    val config: JsonElement? = null,
 )
 
 @Serializable
@@ -177,13 +245,29 @@ data class ThemeRevisionRecord(
 )
 
 @Serializable
+data class BasemapStyleDescriptor(
+    val id: String,
+    val label: String = "",
+    val kind: String = "style",
+    @SerialName("light_url") val lightUrl: String = "",
+    @SerialName("dark_url") val darkUrl: String = "",
+    @SerialName("perspective_3d") val perspective3d: Boolean = false,
+)
+
+@Serializable
+data class BasemapAttributionLink(
+    val label: String = "",
+    val url: String? = null,
+)
+
+@Serializable
 data class BasemapConfigResponse(
     val enabled: Boolean = true,
     @SerialName("provider_preference") val providerPreference: String = "auto",
     @SerialName("resolved_provider") val resolvedProvider: String = "openfreemap",
     val revision: String? = null,
-    val styles: Map<String, String> = emptyMap(),
-    val attributions: List<String> = emptyList(),
+    val styles: List<BasemapStyleDescriptor> = emptyList(),
+    val attributions: List<BasemapAttributionLink> = emptyList(),
 )
 
 data class SensorDefinition(

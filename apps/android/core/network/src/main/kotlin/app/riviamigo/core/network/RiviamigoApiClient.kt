@@ -420,8 +420,10 @@ class RiviamigoApiClient(
             lifetime?.let { parameter("lifetime", it) }
         }.unwrap()
 
-    suspend fun getTripDetail(tripId: String): TripDetailResponse =
-        httpClientProvider().get("${baseUrl()}/v1/trips/$tripId/detail").unwrap()
+    suspend fun getTripDetail(tripId: String, vehicleId: String): TripDetailResponse =
+        httpClientProvider().get("${baseUrl()}/v1/trips/$tripId/detail") {
+            parameter("vehicle_id", vehicleId)
+        }.unwrap()
 
     suspend fun listTripTags(vehicleId: String): TripTagListResponse =
         httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/trip-tags").unwrap()
@@ -466,17 +468,33 @@ class RiviamigoApiClient(
             lifetime?.let { parameter("lifetime", it) }
         }.unwrap()
 
-    suspend fun getChargeSession(sessionId: String): ChargeSessionSummary =
-        httpClientProvider().get("${baseUrl()}/v1/charging/sessions/$sessionId").unwrap()
+    suspend fun getChargeSessionDetail(sessionId: String, vehicleId: String): ChargeSessionDetailResponse =
+        httpClientProvider().get("${baseUrl()}/v1/charging/sessions/$sessionId") {
+            parameter("vehicle_id", vehicleId)
+        }.unwrap()
 
-    suspend fun patchChargeSession(sessionId: String, request: ChargeSessionCorrectionRequest): ChargeSessionSummary =
-        httpClientProvider().patch("${baseUrl()}/v1/charging/$sessionId") { setBody(request) }.unwrap()
+    suspend fun getChargeSession(sessionId: String, vehicleId: String): ChargeSessionSummary =
+        getChargeSessionDetail(sessionId, vehicleId).session
 
-    suspend fun getChargeSessionCurve(sessionId: String): List<ChargeCurvePoint> =
-        httpClientProvider().get("${baseUrl()}/v1/charging/sessions/$sessionId/curve").unwrap()
+    suspend fun patchChargeSession(
+        sessionId: String,
+        vehicleId: String,
+        request: ChargeSessionCorrectionRequest,
+    ): ChargeSessionSummary =
+        httpClientProvider().patch("${baseUrl()}/v1/charging/$sessionId") {
+            parameter("vehicle_id", vehicleId)
+            setBody(request)
+        }.unwrap<ChargeSessionDetailResponse>().session
 
-    suspend fun getChargeSessionReadings(sessionId: String): ChargeSessionReadingsResponse =
-        httpClientProvider().get("${baseUrl()}/v1/charging/sessions/$sessionId/readings").unwrap()
+    suspend fun getChargeSessionCurve(sessionId: String, vehicleId: String): List<ChargeCurvePoint> =
+        httpClientProvider().get("${baseUrl()}/v1/charging/sessions/$sessionId/curve") {
+            parameter("vehicle_id", vehicleId)
+        }.unwrap()
+
+    suspend fun getChargeSessionReadings(sessionId: String, vehicleId: String): ChargeSessionReadingsResponse =
+        httpClientProvider().get("${baseUrl()}/v1/charging/sessions/$sessionId/readings") {
+            parameter("vehicle_id", vehicleId)
+        }.unwrap()
 
     suspend fun getLiveChargeSession(vehicleId: String): LiveChargeSessionResponse? {
         val response = httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/live-session")
@@ -549,19 +567,50 @@ class RiviamigoApiClient(
     }
 
     suspend fun listCharts(): List<ChartRecord> =
-        httpClientProvider().get("${baseUrl()}/v1/charts").unwrap()
+        httpClientProvider().get("${baseUrl()}/v1/charts")
+            .unwrap<List<ChartManagerEntry>>()
+            .map { it.toChartRecord() }
 
-    suspend fun createChart(definition: ChartDefinitionV1): ChartRecord =
-        httpClientProvider().post("${baseUrl()}/v1/charts") { setBody(definition) }.unwrap()
+    suspend fun createChart(definition: ChartDefinitionV1): ChartRecord {
+        val configEl = json.encodeToJsonElement(ChartDefinitionV1.serializer(), definition)
+        return httpClientProvider().post("${baseUrl()}/v1/charts") {
+            setBody(
+                buildJsonObject {
+                    put("slug", definition.slug.ifBlank { "custom-chart" })
+                    put("name", definition.title.ifBlank { "Custom Chart" })
+                    definition.description?.let { put("description", it) }
+                    put("isEnabled", true)
+                    put("config", configEl)
+                },
+            )
+        }.unwrap<ChartApiRecord>().toChartRecord()
+    }
 
-    suspend fun updateChart(id: String, definition: ChartDefinitionV1): ChartRecord =
-        httpClientProvider().put("${baseUrl()}/v1/charts/$id") { setBody(definition) }.unwrap()
+    suspend fun updateChart(id: String, definition: ChartDefinitionV1): ChartRecord {
+        val configEl = json.encodeToJsonElement(ChartDefinitionV1.serializer(), definition)
+        return httpClientProvider().put("${baseUrl()}/v1/charts/$id") {
+            setBody(
+                buildJsonObject {
+                    put("name", definition.title.ifBlank { "Custom Chart" })
+                    definition.description?.let { put("description", it) }
+                    put("config", configEl)
+                },
+            )
+        }.unwrap<ChartApiRecord>().toChartRecord()
+    }
 
     suspend fun updateChartPlacements(id: String, placements: List<String>) {
         httpClientProvider().patch("${baseUrl()}/v1/charts/$id/placements") {
             setBody(
                 buildJsonObject {
-                    put("placements", kotlinx.serialization.json.JsonArray(placements.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                    put(
+                        "placements",
+                        kotlinx.serialization.json.JsonArray(
+                            placements.map { slug ->
+                                buildJsonObject { put("dashboardSlug", slug) }
+                            },
+                        ),
+                    )
                 },
             )
         }.ensureSuccess()
@@ -626,7 +675,21 @@ class RiviamigoApiClient(
         httpClientProvider().get("${baseUrl()}/v1/places/search") { parameter("q", query) }.unwrap()
 
     suspend fun createPlace(place: SavedPlace): SavedPlace =
-        httpClientProvider().post("${baseUrl()}/v1/places") { setBody(place) }.unwrap()
+        httpClientProvider().post("${baseUrl()}/v1/places") {
+            setBody(
+                CreatePlaceRequest(
+                    name = place.name,
+                    radiusMeters = place.radiusMeters,
+                    isHome = place.isHome,
+                    isWork = place.isWork,
+                    address = PlaceAddressInput(
+                        displayName = place.name,
+                        latitude = place.latitude,
+                        longitude = place.longitude,
+                    ),
+                ),
+            )
+        }.unwrap()
 
     suspend fun deletePlace(placeId: String) {
         httpClientProvider().delete("${baseUrl()}/v1/places/$placeId").ensureSuccess()
@@ -639,10 +702,41 @@ class RiviamigoApiClient(
         httpClientProvider().post("${baseUrl()}/v1/cost-profiles") { setBody(profile) }.unwrap()
 
     suspend fun getAuthAdminSettings(): AuthenticationAdminSettings =
-        httpClientProvider().get("${baseUrl()}/v1/settings/authentication").unwrap()
+        httpClientProvider().get("${baseUrl()}/v1/settings/authentication")
+            .unwrap<AuthenticationAdminResponse>()
+            .toSettings()
 
     suspend fun updateAuthAdminSettings(settings: AuthenticationAdminSettings) {
-        httpClientProvider().put("${baseUrl()}/v1/settings/authentication") { setBody(settings) }.ensureSuccess()
+        httpClientProvider().put("${baseUrl()}/v1/settings/authentication") {
+            setBody(
+                buildJsonObject {
+                    put("oidc_enabled", settings.oidcEnabled)
+                    put("password_login_enabled", settings.passwordLoginEnabled)
+                    put("oidc_auto_login", settings.oidcAutoLogin)
+                    put("button_label", settings.buttonLabel)
+                    put("issuer_url", settings.issuerUrl.ifBlank { null })
+                    put("public_base_url", settings.publicBaseUrl.ifBlank { null })
+                    put("client_id", settings.clientId.ifBlank { null })
+                    put("scopes", settings.scopes)
+                    put("token_auth_method", settings.tokenAuthMethod)
+                    put("auto_signup", settings.autoSignup)
+                    put("auto_link_verified_email", settings.autoLinkVerifiedEmail)
+                    put(
+                        "allowed_email_domains",
+                        kotlinx.serialization.json.JsonArray(
+                            settings.allowedEmailDomains.map { kotlinx.serialization.json.JsonPrimitive(it) },
+                        ),
+                    )
+                    settings.requiredClaimName?.let { put("required_claim_name", it) }
+                    settings.requiredClaimValue?.let { put("required_claim_value", it) }
+                    if (settings.removeClientSecret) {
+                        put("client_secret", kotlinx.serialization.json.JsonNull)
+                    } else if (!settings.clientSecret.isNullOrBlank()) {
+                        put("client_secret", settings.clientSecret)
+                    }
+                },
+            )
+        }.ensureSuccess()
     }
 
     suspend fun testAuthProvider() {
@@ -678,6 +772,10 @@ class RiviamigoApiClient(
     suspend fun listVehicleMaintenanceJobs(vehicleId: String): List<MaintenanceJobRecord> =
         httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/maintenance-jobs").unwrap()
 
+    suspend fun runVehicleMaintenanceJob(vehicleId: String, kind: String) {
+        httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/maintenance-jobs/$kind").ensureSuccess()
+    }
+
     suspend fun triggerChargingBackfill(vehicleId: String) {
         httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/charging-backfill").ensureSuccess()
     }
@@ -698,17 +796,28 @@ class RiviamigoApiClient(
             setBody(buildJsonObject { put("artifact_id", artifactId) })
         }.unwrap()
 
-    suspend fun startRestore(artifactId: String) {
+    suspend fun startRestore(artifactId: String, planId: String = "", packageChecksumSha256: String = "") {
         httpClientProvider().post("${baseUrl()}/v1/admin/backups/restores") {
-            setBody(buildJsonObject { put("artifact_id", artifactId); put("confirm", "RESTORE") })
+            setBody(
+                buildJsonObject {
+                    put("artifact_id", artifactId)
+                    put("confirmation_phrase", "RESTORE")
+                    put("plan_id", planId)
+                    put("package_checksum_sha256", packageChecksumSha256)
+                },
+            )
         }.ensureSuccess()
     }
 
     suspend fun listAdminUsers(): List<AdminUserSummary> =
-        httpClientProvider().get("${baseUrl()}/v1/admin/users").unwrap()
+        httpClientProvider().get("${baseUrl()}/v1/admin/users")
+            .unwrap<AdminUsersListResponse>()
+            .users
 
     suspend fun listAccountInvitations(): List<AccountInvitationRecord> =
-        httpClientProvider().get("${baseUrl()}/v1/admin/account-invitations").unwrap()
+        httpClientProvider().get("${baseUrl()}/v1/admin/account-invitations")
+            .unwrap<AccountInvitationsListResponse>()
+            .invitations
 
     suspend fun createAccountInvitation(email: String, authMethods: String, vehicleIds: List<String>): AccountInvitationRecord =
         httpClientProvider().post("${baseUrl()}/v1/admin/account-invitations") {

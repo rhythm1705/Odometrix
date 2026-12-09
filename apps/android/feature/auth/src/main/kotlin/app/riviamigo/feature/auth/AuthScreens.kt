@@ -2,25 +2,38 @@ package app.riviamigo.feature.auth
 
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.riviamigo.core.data.RiviamigoSessionRepository
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveIconBadge
 import app.riviamigo.core.designsystem.PasswordRequirementsIndicator
+import app.riviamigo.core.designsystem.RiviamigoBrandMark
 import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.RiviamigoWordmark
 import app.riviamigo.core.model.*
 import app.riviamigo.core.network.PkcePair
 import app.riviamigo.core.network.PkceUtil
@@ -255,13 +268,33 @@ class AuthViewModel @Inject constructor(
 }
 
 @Composable
+private fun AuthErrorBanner(message: String) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(text = message, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
 fun ServerSetupScreen(
     viewModel: AuthViewModel,
     onConnected: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsState()
     val session by viewModel.sessionState.collectAsState()
-    val tokens = RiviamigoTheme.tokens
+    val focusManager = LocalFocusManager.current
 
     var serverUrl by remember(session.activeServer) {
         mutableStateOf(session.activeServer?.baseUrl ?: "https://pi5.local")
@@ -277,34 +310,54 @@ fun ServerSetupScreen(
         mutableStateOf(session.activeServer?.pinnedCertSha256.orEmpty())
     }
 
-    Scaffold(containerColor = tokens.bgPage) { padding ->
+    val submit = {
+        focusManager.clearFocus()
+        if (!ui.loading && serverUrl.isNotBlank()) {
+            viewModel.probeAndSaveServer(
+                rawUrl = serverUrl,
+                label = serverLabel,
+                customCaPem = customCaPem.takeIf { it.isNotBlank() },
+                pinnedSha256 = pinnedSha256.takeIf { it.isNotBlank() },
+                onSuccess = onConnected,
+            )
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
-            Icon(
-                Icons.Rounded.ElectricCar,
-                contentDescription = null,
-                tint = tokens.accent,
-                modifier = Modifier.size(44.dp),
-            )
-            Text("Connect to Riviamigo", style = MaterialTheme.typography.headlineLarge, color = tokens.textPrimary)
-            Text(
-                "Enter your self-hosted Riviamigo server URL. Your Rivian, deeply understood.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.textSecondary,
-            )
-
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = tokens.bgSurface,
-                border = BorderStroke(1.dp, tokens.borderDefault),
+            Spacer(Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                RiviamigoBrandMark(size = 56.dp)
+                RiviamigoWordmark(height = 24.dp)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Connect to Riviamigo",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "Enter your self-hosted Riviamigo server URL. Your Rivian, deeply understood.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            ExpressiveCard {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -316,97 +369,134 @@ fun ServerSetupScreen(
                         placeholder = { Text("https://riviamigo.example.com") },
                         leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Next,
+                            autoCorrectEnabled = false,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = serverLabel,
                         onValueChange = { serverLabel = it },
-                        label = { Text("Label (optional)") },
+                        label = { Text("Server Label (optional)") },
+                        leadingIcon = { Icon(Icons.Rounded.BookmarkBorder, contentDescription = null) },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    TextButton(onClick = { showAdvancedTls = !showAdvancedTls }) {
-                        Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                    TextButton(
+                        onClick = { showAdvancedTls = !showAdvancedTls },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(if (showAdvancedTls) "Hide Private / Caddy CA Options" else "Private / Caddy Local CA Options")
                     }
 
-                    if (showAdvancedTls) {
-                        Text(
-                            "Android trusts user-installed CAs automatically. You can also paste a Caddy/homelab Root CA PEM or pin a SHA-256 cert fingerprint for this host.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary,
-                        )
-                        OutlinedTextField(
-                            value = customCaPem,
-                            onValueChange = { customCaPem = it },
-                            label = { Text("Custom Root CA PEM (optional)") },
-                            minLines = 3,
-                            maxLines = 5,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = pinnedSha256,
-                            onValueChange = { pinnedSha256 = it },
-                            label = { Text("Pinned Certificate SHA-256 (optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    AnimatedVisibility(visible = showAdvancedTls) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "Android trusts user-installed CAs automatically. You can also paste a Caddy/homelab Root CA PEM or pin a SHA-256 certificate fingerprint.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = customCaPem,
+                                onValueChange = { customCaPem = it },
+                                label = { Text("Custom Root CA PEM (optional)") },
+                                minLines = 3,
+                                maxLines = 5,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = pinnedSha256,
+                                onValueChange = { pinnedSha256 = it },
+                                label = { Text("Pinned Certificate SHA-256 (optional)") },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Done,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submit() }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
 
-                    if (ui.error != null) {
-                        Text(ui.error!!, style = MaterialTheme.typography.bodySmall, color = tokens.statusDanger)
-                    }
+                    ui.error?.let { AuthErrorBanner(it) }
 
                     Button(
-                        onClick = {
-                            viewModel.probeAndSaveServer(
-                                rawUrl = serverUrl,
-                                label = serverLabel,
-                                customCaPem = customCaPem.takeIf { it.isNotBlank() },
-                                pinnedSha256 = pinnedSha256.takeIf { it.isNotBlank() },
-                                onSuccess = onConnected,
-                            )
-                        },
+                        onClick = submit,
                         enabled = !ui.loading && serverUrl.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
                     ) {
                         if (ui.loading) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(Modifier.width(10.dp))
                         }
-                        Text("Connect & Continue")
+                        Text("Connect & Continue", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
 
             if (session.servers.isNotEmpty()) {
-                Text("Saved Servers", style = MaterialTheme.typography.labelLarge, color = tokens.textTertiary)
+                Text(
+                    text = "Saved Servers",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 session.servers.forEach { profile ->
-                    Surface(
+                    ExpressiveCard(
                         onClick = {
                             serverUrl = profile.baseUrl
                             serverLabel = profile.label
                             customCaPem = profile.customCaPem.orEmpty()
                             pinnedSha256 = profile.pinnedCertSha256.orEmpty()
                         },
-                        shape = MaterialTheme.shapes.medium,
-                        color = tokens.bgSurface,
-                        border = BorderStroke(1.dp, tokens.borderDefault),
                     ) {
                         ListItem(
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                             headlineContent = { Text(profile.label) },
                             supportingContent = { Text(profile.baseUrl) },
-                            leadingContent = { Icon(Icons.Rounded.Cloud, contentDescription = null, tint = tokens.accent) },
+                            leadingContent = {
+                                ExpressiveIconBadge(
+                                    icon = Icons.Rounded.Cloud,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            },
+                            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
                         )
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     viewModel: AuthViewModel,
@@ -417,6 +507,7 @@ fun LoginScreen(
     val session by viewModel.sessionState.collectAsState()
     val tokens = RiviamigoTheme.tokens
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) { viewModel.loadLoginMetadata() }
 
@@ -435,66 +526,115 @@ fun LoginScreen(
     val setupRequired = ui.setupStatus?.setupRequired == true
     val authCfg = ui.authConfig ?: AuthConfigResponse()
     val serverUrl = session.activeServer?.baseUrl.orEmpty()
+    val canSubmit = !ui.loading && email.isNotBlank() && password.isNotBlank() &&
+        (!setupRequired || (password.length >= 12 && password == confirmPassword))
 
-    Scaffold(containerColor = tokens.bgPage) { padding ->
+    val submit = {
+        focusManager.clearFocus()
+        if (canSubmit) {
+            if (setupRequired) {
+                viewModel.registerFirstOwner(email, password, setupToken)
+            } else {
+                viewModel.loginWithPassword(email, password)
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = {},
+                actions = {
+                    TextButton(onClick = onChangeServer) {
+                        Icon(Icons.Rounded.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Change server")
+                    }
+                },
+            )
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = if (setupRequired) "Initial Owner Setup" else "Sign in",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = tokens.textPrimary,
-                )
-                TextButton(onClick = onChangeServer) { Text("Change server") }
+                RiviamigoBrandMark(size = 52.dp)
+                RiviamigoWordmark(height = 22.dp)
             }
-            Text(serverUrl, style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (setupRequired) "Initial Owner Setup" else "Welcome back",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = serverUrl,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             if (ui.setupStatus?.secureSessionCookies == true && serverUrl.startsWith("http://")) {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
-                    color = tokens.statusWarning.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.4f)),
+                    color = tokens.statusWarning.copy(alpha = 0.16f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
-                    Text(
-                        text = "This server requires HTTPS for cookie sessions. Use an https:// URL so sessions stay active past 15 minutes.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.statusWarning,
-                        modifier = Modifier.padding(12.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = tokens.statusWarning)
+                        Text(
+                            text = "This server requires HTTPS for cookie sessions. Use an https:// URL so sessions stay active past 15 minutes.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
 
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = tokens.bgSurface,
-                border = BorderStroke(1.dp, tokens.borderDefault),
-            ) {
+            ExpressiveCard {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (!setupRequired && authCfg.oidcEnabled && authCfg.oidcReady) {
-                        Button(
+                        FilledTonalButton(
                             onClick = { viewModel.startNativeOidcLogin() },
                             enabled = !ui.loading,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
                         ) {
-                            Icon(Icons.Rounded.Login, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(authCfg.buttonLabel)
                         }
                         if (authCfg.passwordLoginEnabled) {
-                            HorizontalDivider(color = tokens.borderDefault)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+                                Text("or", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+                            }
                         }
                     }
 
@@ -503,14 +643,26 @@ fun LoginScreen(
                             value = email,
                             onValueChange = { email = it },
                             label = { Text("Email") },
+                            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                             singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Next,
+                                autoCorrectEnabled = false,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text("Password") },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                             singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
                             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 IconButton(onClick = { showPassword = !showPassword }) {
@@ -520,6 +672,15 @@ fun LoginScreen(
                                     )
                                 }
                             },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = if (setupRequired) ImeAction.Next else ImeAction.Done,
+                                autoCorrectEnabled = false,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                                onDone = { submit() },
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (setupRequired) {
@@ -527,8 +688,19 @@ fun LoginScreen(
                                 value = confirmPassword,
                                 onValueChange = { confirmPassword = it },
                                 label = { Text("Confirm password") },
+                                leadingIcon = { Icon(Icons.Rounded.LockReset, contentDescription = null) },
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
                                 visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = if (ui.setupStatus?.setupProofRequired == true) ImeAction.Next else ImeAction.Done,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                                    onDone = { submit() },
+                                ),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             PasswordRequirementsIndicator(password = password, confirmPassword = confirmPassword)
@@ -536,48 +708,63 @@ fun LoginScreen(
                                 OutlinedTextField(
                                     value = setupToken,
                                     onValueChange = { setupToken = it },
-                                    label = { Text("One-time Setup Token (RIVIAMIGO_SETUP_TOKEN)") },
+                                    label = { Text("One-time Setup Token") },
+                                    placeholder = { Text("RIVIAMIGO_SETUP_TOKEN") },
+                                    leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
                                     singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Ascii,
+                                        imeAction = ImeAction.Done,
+                                        autoCorrectEnabled = false,
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { submit() }),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
 
-                        if (ui.error != null) {
-                            Text(ui.error!!, style = MaterialTheme.typography.bodySmall, color = tokens.statusDanger)
-                        }
+                        ui.error?.let { AuthErrorBanner(it) }
 
                         Button(
-                            onClick = {
-                                if (setupRequired) {
-                                    viewModel.registerFirstOwner(email, password, setupToken)
-                                } else {
-                                    viewModel.loginWithPassword(email, password)
-                                }
-                            },
-                            enabled = !ui.loading && email.isNotBlank() && password.isNotBlank() &&
-                                (!setupRequired || (password.length >= 12 && password == confirmPassword)),
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            onClick = submit,
+                            enabled = canSubmit,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
                         ) {
                             if (ui.loading) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(10.dp))
                             }
-                            Text(if (setupRequired) "Create Owner Account" else "Sign in")
+                            Text(
+                                text = if (setupRequired) "Create Owner Account" else "Sign in",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
                         }
                     }
                 }
             }
 
             if (!setupRequired) {
-                TextButton(onClick = onOpenActivate, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Have an invitation link or token? Activate account")
+                TextButton(
+                    onClick = onOpenActivate,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("Have an invitation token? Activate account")
                 }
             }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivateAccountScreen(
     initialToken: String?,
@@ -585,23 +772,26 @@ fun ActivateAccountScreen(
     onBack: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsState()
-    val tokens = RiviamigoTheme.tokens
+    val focusManager = LocalFocusManager.current
     var tokenInput by remember(initialToken) { mutableStateOf(initialToken.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialToken) {
         if (!initialToken.isNullOrBlank()) viewModel.previewInvitation(initialToken)
     }
 
     Scaffold(
-        containerColor = tokens.bgPage,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            @OptIn(ExperimentalMaterial3Api::class)
             TopAppBar(
                 title = { Text("Activate Account") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
                 },
             )
         },
@@ -610,37 +800,61 @@ fun ActivateAccountScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            OutlinedTextField(
-                value = tokenInput,
-                onValueChange = { tokenInput = it.substringAfter("#", it) },
-                label = { Text("Invitation token or /activate#<token> link") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            FilledTonalButton(
-                onClick = { viewModel.previewInvitation(tokenInput) },
-                enabled = tokenInput.isNotBlank() && !ui.loading,
-            ) {
-                Text("Verify Invitation")
+            ExpressiveCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it.substringAfter("#", it) },
+                        label = { Text("Invitation token or /activate# link") },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Done,
+                            autoCorrectEnabled = false,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                if (tokenInput.isNotBlank()) viewModel.previewInvitation(tokenInput)
+                            },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            viewModel.previewInvitation(tokenInput)
+                        },
+                        enabled = tokenInput.isNotBlank() && !ui.loading,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Verify Invitation")
+                    }
+                }
             }
 
             ui.invitationPreview?.let { preview ->
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = tokens.bgSurface,
-                    border = BorderStroke(1.dp, tokens.borderDefault),
-                ) {
+                ExpressiveCard(emphasized = true) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Invited: ${preview.email}", style = MaterialTheme.typography.titleMedium)
-                        Text("Allowed sign-in methods: ${preview.authMethods}", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                        Text(
+                            text = "Allowed sign-in methods: ${preview.authMethods}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         if (preview.ssoAvailable) {
-                            Button(
+                            FilledTonalButton(
                                 onClick = { viewModel.acceptInvitationWithOidc(tokenInput) },
-                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
                             ) {
                                 Text(preview.buttonLabel)
                             }
@@ -650,23 +864,60 @@ fun ActivateAccountScreen(
                                 value = password,
                                 onValueChange = { password = it },
                                 label = { Text("New Password") },
-                                visualTransformation = PasswordVisualTransformation(),
+                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password",
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Next,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
                                 value = confirm,
                                 onValueChange = { confirm = it },
                                 label = { Text("Confirm Password") },
+                                leadingIcon = { Icon(Icons.Rounded.LockReset, contentDescription = null) },
                                 visualTransformation = PasswordVisualTransformation(),
                                 singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        if (password.length >= 12 && password == confirm && !ui.loading) {
+                                            viewModel.acceptInvitationWithPassword(tokenInput, password)
+                                        }
+                                    },
+                                ),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             PasswordRequirementsIndicator(password, confirm)
                             Button(
-                                onClick = { viewModel.acceptInvitationWithPassword(tokenInput, password) },
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    viewModel.acceptInvitationWithPassword(tokenInput, password)
+                                },
                                 enabled = password.length >= 12 && password == confirm && !ui.loading,
-                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
                             ) {
                                 Text("Activate Account")
                             }
@@ -674,7 +925,8 @@ fun ActivateAccountScreen(
                     }
                 }
             }
-            ui.error?.let { Text(it, color = tokens.statusDanger, style = MaterialTheme.typography.bodySmall) }
+            ui.error?.let { AuthErrorBanner(it) }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

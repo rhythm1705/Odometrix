@@ -114,6 +114,8 @@ data class IdleDrainResponse(
 data class ParkedEnergySample(
     val window: String? = null,
     @SerialName("source_at") val sourceAt: String? = null,
+    @SerialName("received_at") val receivedAt: String? = null,
+    @SerialName("parked_started_at") val parkedStartedAt: String? = null,
     @SerialName("duration_minutes") val durationMinutes: Double? = null,
     @SerialName("total_kwh") val totalKwh: Double? = null,
     @SerialName("total_range_impact_km") val totalRangeImpactKm: Double? = null,
@@ -121,6 +123,10 @@ data class ParkedEnergySample(
     @SerialName("climate_kwh") val climateKwh: Double? = null,
     @SerialName("gear_guard_kwh") val gearGuardKwh: Double? = null,
     @SerialName("outlets_kwh") val outletsKwh: Double? = null,
+    @SerialName("vehicle_systems_range_impact_km") val vehicleSystemsRangeImpactKm: Double? = null,
+    @SerialName("climate_range_impact_km") val climateRangeImpactKm: Double? = null,
+    @SerialName("gear_guard_range_impact_km") val gearGuardRangeImpactKm: Double? = null,
+    @SerialName("outlets_range_impact_km") val outletsRangeImpactKm: Double? = null,
 ) {
     val rangeImpactMiles: Double? get() = totalRangeImpactKm?.let { it / UnitConverter.MILES_TO_KM }
     val systemsKwh: Double get() = vehicleSystemsKwh ?: 0.0
@@ -188,13 +194,13 @@ data class TripSummary(
     val tags: List<TripTag> = emptyList(),
 ) {
     val distanceMiles: Double? get() = distanceMi ?: distanceMilesLegacy
-    val durationSeconds: Long? get() = durationMin?.let { (it * 60.0).toLong() } ?: durationSecondsLegacy
+    val durationSeconds: Long? get() = durationSecondsLegacy ?: durationMin?.let { (it * 60.0).toLong() }
     val resolvedEfficiencyWhMi: Double? get() = efficiencyWhMi ?: efficiencyWhPerMileLegacy
     val resolvedAvgSpeedMph: Double?
         get() = avgSpeedMph ?: run {
             val dist = distanceMiles ?: return@run null
-            val mins = durationMin?.takeIf { it > 0.0 } ?: return@run null
-            dist / (mins / 60.0)
+            val secs = durationSeconds?.takeIf { it > 0L } ?: return@run null
+            dist / (secs / 3600.0)
         }
     val startLabel: String get() = startPlace ?: startAddress ?: "Unknown start"
     val endLabel: String get() = endPlace ?: endAddress ?: "Unknown destination"
@@ -300,19 +306,28 @@ data class ChargeSessionSummary(
     @SerialName("vehicle_id") val vehicleId: String? = null,
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("ended_at") val endedAt: String? = null,
+    @SerialName("duration_minutes") val durationMinutes: Double? = null,
     @SerialName("duration_min") val durationMin: Double? = null,
     @SerialName("soc_start") val socStart: Double? = null,
     @SerialName("soc_end") val socEnd: Double? = null,
+    @SerialName("kwh_added") val kwhAdded: Double? = null,
     @SerialName("energy_added_kwh") val energyAddedKwh: Double? = null,
     @SerialName("energy_added_wh") val energyAddedWhLegacy: Double? = null,
     @SerialName("range_added_km") val rangeAddedKm: Double? = null,
+    @SerialName("max_charge_rate_kw") val maxChargeRateKw: Double? = null,
     @SerialName("peak_power_kw") val peakPowerKw: Double? = null,
     @SerialName("charger_type") val chargerType: String? = null,
+    @SerialName("rivian_charger_type") val rivianChargerType: String? = null,
     @SerialName("network_vendor") val networkVendor: String? = null,
     @SerialName("location_name") val locationName: String? = null,
+    @SerialName("is_home") val isHome: Boolean? = null,
+    @SerialName("is_public") val isPublic: Boolean? = null,
+    @SerialName("location_lat") val locationLat: Double? = null,
+    @SerialName("location_lng") val locationLng: Double? = null,
     @SerialName("location_override_mode") val locationOverrideMode: String? = null,
     @SerialName("cost_override_mode") val costOverrideMode: String? = null,
     @SerialName("cost_usd") val costUsd: Double? = null,
+    @SerialName("cost_currency") val costCurrency: String? = null,
     @SerialName("is_free_session") val isFreeSession: Boolean? = null,
     val source: String? = null,
     @SerialName("telemetry_sample_count") val telemetrySampleCount: Int? = null,
@@ -320,10 +335,23 @@ data class ChargeSessionSummary(
 ) {
     val isLive: Boolean get() = endedAt == null
     val isFree: Boolean get() = isFreeSession == true
-    val durationSeconds: Long? get() = durationMin?.let { (it * 60.0).toLong() }
-    val resolvedEnergyKwh: Double? get() = energyAddedKwh ?: energyAddedWhLegacy?.let { it / 1000.0 }
+    val durationSeconds: Long? get() = (durationMinutes ?: durationMin)?.let { (it * 60.0).toLong() }
+    val resolvedEnergyKwh: Double? get() = kwhAdded ?: energyAddedKwh ?: energyAddedWhLegacy?.let { it / 1000.0 }
+    val resolvedPeakPowerKw: Double? get() = maxChargeRateKw ?: peakPowerKw
     val rangeAddedMiles: Double? get() = rangeAddedKm?.let { it / UnitConverter.MILES_TO_KM }
+    val displayLocation: String
+        get() = locationName?.takeIf { it.isNotBlank() }
+            ?: "Home".takeIf { isHome == true }
+            ?: networkVendor?.takeIf { it.isNotBlank() }
+            ?: rivianCity?.takeIf { it.isNotBlank() }
+            ?: "Charge Session"
 }
+
+@Serializable
+data class ChargeSessionDetailResponse(
+    val session: ChargeSessionSummary,
+    val curve: List<ChargeCurvePoint> = emptyList(),
+)
 
 @Serializable
 data class PaginatedChargingResponse(
@@ -351,11 +379,15 @@ data class LiveChargeSessionResponse(
 data class ChargeCurvePoint(
     val ts: String? = null,
     @SerialName("minutes_elapsed") val minutesElapsed: Double? = null,
+    val soc: Double? = null,
     @SerialName("soc_pct") val socPct: Double? = null,
+    @SerialName("charge_rate_kw") val chargeRateKw: Double? = null,
     @SerialName("power_kw") val powerKw: Double? = null,
     @SerialName("power_method") val powerMethod: String? = null,
+    @SerialName("sample_source") val sampleSource: String? = null,
 ) {
-    val resolvedSoc: Double? get() = socPct
+    val resolvedSoc: Double? get() = soc ?: socPct
+    val resolvedPowerKw: Double? get() = chargeRateKw ?: powerKw
     val estimated: Boolean get() = powerMethod == "soc_delta"
 }
 
@@ -417,12 +449,20 @@ data class ChargingNetworkBreakdownRow(
 )
 
 @Serializable
+data class ChargingByTypeBreakdown(
+    @SerialName("ac_kwh") val acKwh: Double? = null,
+    @SerialName("ac_l2_kwh") val acL2Kwh: Double? = null,
+    @SerialName("dc_kwh") val dcKwh: Double? = null,
+)
+
+@Serializable
 data class ChargingSummaryResponse(
     @SerialName("session_count") val sessionCount: Int = 0,
     @SerialName("total_energy_kwh") val totalEnergyKwh: Double = 0.0,
     @SerialName("total_cost_usd") val totalCostUsd: Double? = null,
     @SerialName("home_kwh") val homeKwh: Double? = null,
     @SerialName("dc_kwh") val dcKwh: Double? = null,
+    @SerialName("by_type") val byType: ChargingByTypeBreakdown? = null,
     @SerialName("charging_cycles") val chargingCycles: Double? = null,
     @SerialName("charging_efficiency_pct") val chargingEfficiencyPct: Double? = null,
     @SerialName("max_charge_rate_kw") val maxChargeRateKw: Double? = null,
@@ -431,7 +471,8 @@ data class ChargingSummaryResponse(
 ) {
     val avgSessionKwh: Double? get() = if (sessionCount > 0) totalEnergyKwh / sessionCount else null
     val homeSharePct: Double? get() = if (totalEnergyKwh > 0 && homeKwh != null) (homeKwh / totalEnergyKwh) * 100.0 else null
-    val dcSharePct: Double? get() = if (totalEnergyKwh > 0 && dcKwh != null) (dcKwh / totalEnergyKwh) * 100.0 else null
+    val resolvedDcKwh: Double? get() = dcKwh ?: byType?.dcKwh
+    val dcSharePct: Double? get() = if (totalEnergyKwh > 0 && resolvedDcKwh != null) (resolvedDcKwh!! / totalEnergyKwh) * 100.0 else null
     val networks: List<ChargingNetworkStat>
         get() = networkBreakdown.map { row ->
             val kwh = row.energyKwh ?: 0.0

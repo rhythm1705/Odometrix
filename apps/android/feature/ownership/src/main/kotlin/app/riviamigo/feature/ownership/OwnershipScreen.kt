@@ -1,6 +1,5 @@
 package app.riviamigo.feature.ownership
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +26,8 @@ import javax.inject.Inject
 
 data class OwnershipUiState(
     val loading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val loadedVehicleId: String? = null,
     val data: OwnershipResponse? = null,
     val horizon: String = "to_date", // to_date | project
     val showNetOfResale: Boolean = true,
@@ -43,12 +44,38 @@ class OwnershipViewModel @Inject constructor(
     val ui: StateFlow<OwnershipUiState> = _ui.asStateFlow()
     val sessionState = sessionRepo.state
 
-    fun load(vehicleId: String) {
+    fun load(vehicleId: String, isRefresh: Boolean = false) {
         viewModelScope.launch {
-            _ui.update { it.copy(loading = true, error = null) }
+            val vehicleChanged = _ui.value.loadedVehicleId != null && _ui.value.loadedVehicleId != vehicleId
+            _ui.update { cur ->
+                cur.copy(
+                    loading = !isRefresh,
+                    isRefreshing = isRefresh,
+                    data = if (vehicleChanged) null else cur.data,
+                    error = null,
+                )
+            }
             telemetryRepo.getOwnership(vehicleId).fold(
-                onSuccess = { res -> _ui.update { it.copy(loading = false, data = res) } },
-                onFailure = { e -> _ui.update { it.copy(loading = false, error = e.message) } },
+                onSuccess = { res ->
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            isRefreshing = false,
+                            loadedVehicleId = vehicleId,
+                            data = res,
+                            error = null,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            isRefreshing = false,
+                            error = e.message ?: "Unable to load ownership data.",
+                        )
+                    }
+                },
             )
         }
     }
@@ -58,19 +85,14 @@ class OwnershipViewModel @Inject constructor(
 }
 
 /**
- * Full-parity Ownership / Total Cost of Ownership screen (`/ownership`):
- * - `To Date` vs `Project` horizon toggle + Settings > Ownership shortcut
- * - 5 KPI tiles (Total Spent, Net Cost, Net per Mile/Km, Odometer/Projected, Rank)
- * - Compare Vehicles toggle chips (built-in + custom)
- * - CostTimelineChart (`Net of resale` vs `Money spent` + MonthSlider + Readout)
- * - Cost Breakdown cheapest-first stacked horizontal bars (Depreciation, Fuel/energy, Maintenance, Tires, Insurance)
- * - Detailed comparison cards
+ * Native Material 3 Expressive Ownership / TCO screen.
+ * Supports both precomputed breakdown/timeline payloads and live backend `settings` + `usage` payloads.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OwnershipScreen(
     viewModel: OwnershipViewModel,
     onOpenOwnershipSettings: () -> Unit,
+    showTitle: Boolean = false,
 ) {
     val ui by viewModel.ui.collectAsState()
     val session by viewModel.sessionState.collectAsState()
@@ -83,6 +105,24 @@ fun OwnershipScreen(
     }
 
     val data = ui.data
+    val months = data?.usage?.months.orEmpty()
+    val totalTrackedMiles = remember(months) { months.sumOf { it.miles } }
+    val totalChargedKwh = remember(months) { months.sumOf { it.chargedKwh } }
+    val totalChargingCost = remember(months) { months.sumOf { it.chargingCostUsd } }
+    val purchasePrice = data?.resolvedPurchasePrice
+    val resaleValue = data?.resolvedResaleValue
+    val insuranceMonthly = data?.settings?.insuranceMonthlyUsd ?: ((data?.annualInsuranceUsd ?: 2400.0) / 12.0)
+    val trackedMonthsCount = months.size.coerceAtLeast(1)
+    val estimatedInsurance = insuranceMonthly * trackedMonthsCount
+    val estimatedDepreciation = if (purchasePrice != null && resaleValue != null) {
+        (purchasePrice - resaleValue).coerceAtLeast(0.0)
+    } else {
+        0.0
+    }
+    val computedTotalSpent = (purchasePrice ?: 0.0) + totalChargingCost + estimatedInsurance
+    val computedNetCost = estimatedDepreciation + totalChargingCost + estimatedInsurance
+    val computedNetPerMile = if (totalTrackedMiles > 1.0) computedNetCost / totalTrackedMiles else null
+
     val primaryBreakdown = data?.breakdowns?.firstOrNull()
     val sortedBreakdowns = remember(data?.breakdowns) {
         data?.breakdowns.orEmpty().sortedBy { it.netCostUsd }
@@ -91,41 +131,68 @@ fun OwnershipScreen(
         if (primaryBreakdown == null) null else sortedBreakdowns.indexOfFirst { it.vehicleId == primaryBreakdown.vehicleId } + 1
     }
 
+    ExpressivePullToRefreshBox(
+        isRefreshing = ui.isRefreshing,
+        onRefresh = { vehicle?.id?.let { viewModel.load(it, isRefresh = true) } },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    if (ui.loading && ui.data == null) {
+        ExpressiveLoadingSkeleton(
+            showHeroCard = false,
+            cardCount = 3,
+            loadingLabel = "Loading ownership data…",
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Ownership (TCO)", style = MaterialTheme.typography.headlineMedium)
-                IconButton(onClick = onOpenOwnershipSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Ownership settings")
+        item(key = "header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showTitle) {
+                    Text("Ownership (TCO)", style = MaterialTheme.typography.headlineMedium)
+                } else {
+                    Text("Total Cost of Ownership", style = MaterialTheme.typography.titleMedium)
+                }
+                FilledTonalButton(onClick = onOpenOwnershipSettings) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Configure")
                 }
             }
         }
 
-        if (ui.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (ui.error != null) {
+            item(key = "error") {
+                ExpressiveErrorCard(
+                    title = "Couldn't load ownership summary",
+                    message = ui.error ?: "Check your server connection and try again.",
+                    onRetry = { vehicle?.id?.let { viewModel.load(it) } },
+                )
+            }
+        }
 
-        if (data != null && !data.configured) {
-            item {
-                Surface(shape = MaterialTheme.shapes.large, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Configure Purchase Price", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "Enter your vehicle purchase price, insurance, and resale estimate in Settings > Ownership to unlock TCO projections and comparisons.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary,
-                        )
-                        Button(onClick = onOpenOwnershipSettings) { Text("Open Ownership Settings") }
-                    }
-                }
+        if (data != null && !data.isEffectivelyConfigured) {
+            item(key = "unconfigured") {
+                ExpressiveEmptyState(
+                    icon = Icons.Rounded.AccountBalanceWallet,
+                    title = "Configure Purchase Price",
+                    message = "Enter your vehicle purchase price, insurance, and resale estimate in Ownership settings to unlock TCO projections and monthly cost tracking.",
+                    actionLabel = "Open Ownership Settings",
+                    onAction = onOpenOwnershipSettings,
+                )
             }
         } else if (data != null) {
             // Horizon toggle
-            item {
+            item(key = "horizon") {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("to_date" to "To Date", "project" to "Project (${data.projectionYears}y)").forEachIndexed { idx, (k, l) ->
+                    listOf("to_date" to "To Date", "project" to "Project (${data.resolvedProjectionYears}y)").forEachIndexed { idx, (k, l) ->
                         SegmentedButton(
                             selected = ui.horizon == k,
                             onClick = { viewModel.setHorizon(k) },
@@ -135,96 +202,180 @@ fun OwnershipScreen(
                 }
             }
 
-            // 5 KPI tiles
-            item {
+            // KPI grid (uses precomputed breakdowns if present, else live settings + usage)
+            item(key = "kpis") {
+                val totalSpent = primaryBreakdown?.totalSpentUsd ?: computedTotalSpent
+                val netCost = primaryBreakdown?.netCostUsd ?: computedNetCost
+                val netPerMi = primaryBreakdown?.netPerMileUsd ?: computedNetPerMile
+                val displayOdo = if (ui.horizon == "project" && data.projectedOdometer > 0.0) {
+                    data.projectedOdometer
+                } else {
+                    data.resolvedOdometer
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SensorChipCard("Total Spent", UnitConverter.formatCurrency(primaryBreakdown?.totalSpentUsd), iconName = "dollar-sign", accentBorder = true, modifier = Modifier.weight(1f))
-                        SensorChipCard("Net Cost", UnitConverter.formatCurrency(primaryBreakdown?.netCostUsd), iconName = "wallet", seriesSlot = "series-03", modifier = Modifier.weight(1f))
+                        SensorChipCard(
+                            label = if (purchasePrice != null) "Total Spent" else "Charging Spend",
+                            value = UnitConverter.formatCurrency(if (purchasePrice != null || primaryBreakdown != null) totalSpent else totalChargingCost),
+                            subtitle = if (purchasePrice == null && primaryBreakdown == null) "${UnitConverter.formatEnergy(totalChargedKwh)} charged" else null,
+                            iconName = "dollar-sign",
+                            accentBorder = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SensorChipCard(
+                            label = "Net Cost",
+                            value = UnitConverter.formatCurrency(netCost),
+                            subtitle = if (estimatedDepreciation > 0.0) "Dep ${UnitConverter.formatCurrency(estimatedDepreciation)}" else null,
+                            iconName = "wallet",
+                            seriesSlot = "series-03",
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SensorChipCard(
                             label = if (units.distanceUnit == "kilometers") "Net / km" else "Net / mi",
-                            value = primaryBreakdown?.netPerMileUsd?.let {
+                            value = netPerMi?.let {
                                 val v = if (units.distanceUnit == "kilometers") it / UnitConverter.MILES_TO_KM else it
                                 UnitConverter.formatCurrency(v)
                             } ?: "—",
+                            subtitle = if (totalTrackedMiles > 0.0) "${UnitConverter.formatDistance(totalTrackedMiles, units, 0)} tracked" else null,
                             iconName = "route",
                             modifier = Modifier.weight(1f),
                         )
+                        val rankColor = when {
+                            rankIndex == null || sortedBreakdowns.isEmpty() -> null
+                            rankIndex == 1 -> tokens.statusPositive
+                            rankIndex == sortedBreakdowns.size -> tokens.statusWarning
+                            else -> tokens.statusInfo
+                        }
                         SensorChipCard(
-                            label = "Rank",
-                            value = if (rankIndex != null && sortedBreakdowns.isNotEmpty()) "#$rankIndex of ${sortedBreakdowns.size}" else "—",
-                            subtitle = UnitConverter.formatDistance(if (ui.horizon == "project") data.projectedOdometer else data.odometer, units, 0),
+                            label = if (rankIndex != null && sortedBreakdowns.isNotEmpty()) "Rank" else "Odometer",
+                            value = if (rankIndex != null && sortedBreakdowns.isNotEmpty()) {
+                                "#$rankIndex of ${sortedBreakdowns.size}"
+                            } else {
+                                UnitConverter.formatDistance(displayOdo.takeIf { it > 0.0 }, units, 0)
+                            },
+                            subtitle = if (rankIndex != null) UnitConverter.formatDistance(displayOdo.takeIf { it > 0.0 }, units, 0) else "${months.size} mo history",
                             iconName = "bar-chart",
+                            seriesSlot = "series-04",
+                            valueColorOverride = rankColor,
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
             }
 
-            // Cost Timeline Chart Card
-            item {
-                Surface(shape = MaterialTheme.shapes.large, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Cost Timeline", style = MaterialTheme.typography.titleMedium)
-                            FilterChip(
-                                selected = ui.showNetOfResale,
-                                onClick = { viewModel.setShowNetOfResale(!ui.showNetOfResale) },
-                                label = { Text(if (ui.showNetOfResale) "Net of resale" else "Money spent") },
+            // Cost Timeline Chart Card (when timeline points exist)
+            if (data.timeline.isNotEmpty()) {
+                item(key = "timeline") {
+                    ExpressiveCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Cost Timeline", style = MaterialTheme.typography.titleMedium)
+                                FilterChip(
+                                    selected = ui.showNetOfResale,
+                                    onClick = { viewModel.setShowNetOfResale(!ui.showNetOfResale) },
+                                    label = { Text(if (ui.showNetOfResale) "Net of resale" else "Money spent") },
+                                )
+                            }
+                            val names = data.breakdowns.associate { it.vehicleId to it.name }
+                            CostTimelineChart(
+                                timeline = data.timeline,
+                                seriesNames = names,
+                                showNetOfResale = ui.showNetOfResale,
                             )
                         }
-                        val names = data.breakdowns.associate { it.vehicleId to it.name }
-                        CostTimelineChart(
-                            timeline = data.timeline,
-                            seriesNames = names,
-                            showNetOfResale = ui.showNetOfResale,
-                        )
                     }
                 }
             }
 
-            // Cost Breakdown Stacked Horizontal Bars (cheapest first)
-            item {
-                Surface(shape = MaterialTheme.shapes.large, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Cost Breakdown (Cheapest First)", style = MaterialTheme.typography.titleMedium)
-                        val maxNet = (sortedBreakdowns.maxOfOrNull { it.netCostUsd } ?: 1.0).coerceAtLeast(1.0)
-                        sortedBreakdowns.forEachIndexed { idx, row ->
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(row.name, style = MaterialTheme.typography.bodyMedium)
-                                    Text(UnitConverter.formatCurrency(row.netCostUsd), style = MaterialTheme.typography.labelLarge)
+            // Precomputed Comparison Breakdown OR Live Monthly Usage Breakdown
+            if (sortedBreakdowns.isNotEmpty()) {
+                item(key = "breakdowns") {
+                    ExpressiveCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Cost Breakdown (Cheapest First)", style = MaterialTheme.typography.titleMedium)
+                            val maxNet = (sortedBreakdowns.maxOfOrNull { it.netCostUsd } ?: 1.0).coerceAtLeast(1.0)
+                            sortedBreakdowns.forEach { row ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(row.name, style = MaterialTheme.typography.bodyMedium)
+                                        Text(UnitConverter.formatCurrency(row.netCostUsd), style = MaterialTheme.typography.labelLarge)
+                                    }
+                                    val total = (row.depreciationUsd + row.fuelEnergyUsd + row.maintenanceUsd + row.tiresUsd + row.insuranceUsd).coerceAtLeast(1.0)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth((row.netCostUsd / maxNet).toFloat().coerceIn(0.15f, 1f))
+                                            .height(10.dp)
+                                            .clip(RoundedCornerShape(5.dp)),
+                                    ) {
+                                        listOf(
+                                            row.depreciationUsd to tokens.chartSeries[0],
+                                            row.fuelEnergyUsd to tokens.chartSeries[1],
+                                            row.maintenanceUsd to tokens.chartSeries[2],
+                                            row.tiresUsd to tokens.chartSeries[3],
+                                            row.insuranceUsd to tokens.chartSeries[4],
+                                        ).forEach { (amt, col) ->
+                                            val w = (amt / total).toFloat()
+                                            if (w > 0.01f) Box(Modifier.weight(w).fillMaxHeight().background(col))
+                                        }
+                                    }
+                                    Text(
+                                        "Dep ${UnitConverter.formatCurrency(row.depreciationUsd)} · Energy ${UnitConverter.formatCurrency(row.fuelEnergyUsd)} · Maint ${UnitConverter.formatCurrency(row.maintenanceUsd)} · Ins ${UnitConverter.formatCurrency(row.insuranceUsd)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                val total = (row.depreciationUsd + row.fuelEnergyUsd + row.maintenanceUsd + row.tiresUsd + row.insuranceUsd).coerceAtLeast(1.0)
+                            }
+                        }
+                    }
+                }
+            } else if (months.isNotEmpty()) {
+                item(key = "monthly-usage") {
+                    ExpressiveCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ExpressiveSectionHeader(
+                                title = "Monthly Energy & Driving",
+                                subtitle = listOfNotNull(
+                                    data.usage?.trackedFrom?.take(10),
+                                    data.usage?.trackedTo?.take(10),
+                                ).joinToString(" → ").ifBlank { null },
+                            )
+                            months.takeLast(12).reversed().forEachIndexed { idx, month ->
+                                if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxWidth((row.netCostUsd / maxNet).toFloat().coerceIn(0.15f, 1f))
-                                        .height(10.dp)
-                                        .clip(RoundedCornerShape(5.dp)),
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    listOf(
-                                        row.depreciationUsd to tokens.chartSeries[0],
-                                        row.fuelEnergyUsd to tokens.chartSeries[1],
-                                        row.maintenanceUsd to tokens.chartSeries[2],
-                                        row.tiresUsd to tokens.chartSeries[3],
-                                        row.insuranceUsd to tokens.chartSeries[4],
-                                    ).forEach { (amt, col) ->
-                                        val w = (amt / total).toFloat()
-                                        if (w > 0.01f) Box(Modifier.weight(w).fillMaxHeight().background(col))
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(month.month, style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "${UnitConverter.formatDistance(month.miles, units, 0)} · ${UnitConverter.formatEnergy(month.chargedKwh)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
+                                    Text(
+                                        UnitConverter.formatCurrency(month.chargingCostUsd),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (month.chargingCostUsd <= 0.0) tokens.statusPositive else tokens.accent,
+                                    )
                                 }
-                                Text(
-                                    "Dep ${UnitConverter.formatCurrency(row.depreciationUsd)} · Energy ${UnitConverter.formatCurrency(row.fuelEnergyUsd)} · Maint ${UnitConverter.formatCurrency(row.maintenanceUsd)} · Ins ${UnitConverter.formatCurrency(row.insuranceUsd)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.textTertiary,
-                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+    }
+    NonShiftingTopProgressBar(
+        visible = ui.loading && ui.data != null && !ui.isRefreshing,
+        modifier = Modifier.align(Alignment.TopCenter),
+    )
     }
 }

@@ -152,4 +152,142 @@ class WireContractDeserializationTest {
         assertEquals("plugged", cfg.widgets.first().visibility.first().value)
         assertEquals(6, cfg.widgets.first().layout?.w)
     }
+
+    @Test
+    fun `decodes real ChargeSessionDetailResponse envelope with kwh_added, duration_minutes, max_charge_rate_kw and charge_rate_kw curve`() {
+        val raw = """
+            {
+              "session": {
+                "id": "sess-1",
+                "vehicle_id": "veh-1",
+                "started_at": "2026-12-08T01:00:00Z",
+                "ended_at": "2026-12-08T01:42:00Z",
+                "soc_start": 22.0,
+                "soc_end": 80.0,
+                "kwh_added": 78.4,
+                "duration_minutes": 42.0,
+                "max_charge_rate_kw": 212.5,
+                "charger_type": "dc",
+                "is_home": false,
+                "is_public": true,
+                "network_vendor": "rivian",
+                "location_name": "Rivian Adventure Network",
+                "estimated_cost_usd": 31.36,
+                "cost_currency": "USD"
+              },
+              "curve": [
+                { "ts": "2026-12-08T01:00:00Z", "soc": 22.0, "charge_rate_kw": 185.0 },
+                { "ts": "2026-12-08T01:20:00Z", "soc": 55.0, "charge_rate_kw": 212.5 }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<ChargeSessionDetailResponse>(raw)
+        assertEquals("sess-1", parsed.session.id)
+        assertEquals(78.4, parsed.session.resolvedEnergyKwh!!, 1e-6)
+        assertEquals(2520L, parsed.session.durationSeconds)
+        assertEquals(212.5, parsed.session.resolvedPeakPowerKw!!, 1e-6)
+        assertEquals("Rivian Adventure Network", parsed.session.displayLocation)
+        assertEquals(2, parsed.curve.size)
+        assertEquals(22.0, parsed.curve[0].resolvedSoc!!, 1e-6)
+        assertEquals(185.0, parsed.curve[0].resolvedPowerKw!!, 1e-6)
+    }
+
+    @Test
+    fun `decodes real TripDetailResponse with duration_seconds and columnar samples`() {
+        val raw = """
+            {
+              "trip": {
+                "id": "trip-1",
+                "started_at": "2026-12-08T10:00:00Z",
+                "ended_at": "2026-12-08T10:30:00Z",
+                "distance_miles": 25.0,
+                "duration_seconds": 1800,
+                "energy_used_kwh": 10.0,
+                "efficiency_wh_mi": 400.0,
+                "soc_start": 80.0,
+                "soc_end": 72.0
+              },
+              "samples": {
+                "elapsed_s": [0.0, 60.0],
+                "lat": [37.3861, 37.3900],
+                "lng": [-122.0839, -122.0800],
+                "speed_mph": [45.0, 55.0],
+                "power_kw": [20.0, 28.0]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<TripDetailResponse>(raw)
+        assertEquals(1800L, parsed.trip.durationSeconds)
+        assertEquals(50.0, parsed.trip.resolvedAvgSpeedMph!!, 1e-6)
+        val track = parsed.toTrackPoints()
+        assertEquals(2, track.size)
+        assertEquals(55.0, track[1].speedMph!!, 1e-6)
+    }
+
+    @Test
+    fun `decodes real VehicleHealthResponse with nullable software version, tires, and closures`() {
+        val raw = """
+            {
+              "vehicle_id": "veh-1",
+              "current_software_version": "2026.14.0",
+              "thermal_events_30d": 0,
+              "tires": {
+                "tire_fl_psi": 48.0,
+                "tire_fr_psi": 48.5,
+                "tire_rl_psi": 47.5,
+                "tire_rr_psi": 48.0,
+                "tire_fl_status": "OK"
+              },
+              "closures": {
+                "closure_frunk_closed": true,
+                "closure_liftgate_closed": true,
+                "door_front_left_closed": true
+              },
+              "software_history": [
+                { "version": "2026.14.0", "installed_at": "2026-12-01T00:00:00Z" },
+                { "version": null, "first_seen_at": "2026-11-01T00:00:00Z" }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<VehicleHealthResponse>(raw)
+        assertEquals("2026.14.0", parsed.currentSoftwareVersion)
+        assertEquals(48.0, parsed.tires?.tireFlPsi!!, 1e-6)
+        assertEquals(true, parsed.closures?.closureFrunkClosed)
+        assertEquals(2, parsed.softwareHistory.size)
+        assertEquals(null, parsed.softwareHistory[1].version)
+    }
+
+    @Test
+    fun `decodes real OwnershipResponse with settings and monthly usage payload`() {
+        val raw = """
+            {
+              "vehicle_id": "veh-1",
+              "can_edit": true,
+              "settings": {
+                "purchase_price_usd": 84500.0,
+                "resale_value_usd": 62000.0,
+                "insurance_monthly_usd": 195.0,
+                "projection_years": 5
+              },
+              "usage": {
+                "odometer_mi": 15240.0,
+                "tracked_from": "2026-01-01",
+                "tracked_to": "2026-12-01",
+                "months": [
+                  { "month": "2026-11", "miles": 1120.0, "charged_kwh": 460.0, "charging_cost_usd": 78.2 }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString<OwnershipResponse>(raw)
+        assertTrue(parsed.isEffectivelyConfigured)
+        assertEquals(84500.0, parsed.resolvedPurchasePrice!!, 1e-6)
+        assertEquals(62000.0, parsed.resolvedResaleValue!!, 1e-6)
+        assertEquals(15240.0, parsed.resolvedOdometer, 1e-6)
+        assertEquals(1, parsed.usage?.months?.size)
+    }
 }

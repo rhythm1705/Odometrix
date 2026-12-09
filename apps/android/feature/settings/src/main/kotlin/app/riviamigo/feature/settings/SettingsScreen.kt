@@ -1,23 +1,56 @@
 package app.riviamigo.feature.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.riviamigo.core.designsystem.*
 import app.riviamigo.core.model.*
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+private data class SettingsMenuEntry(
+    val section: SettingsSection?,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val accentSlot: String = "series-01",
+    val isUsersRoute: Boolean = false,
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun SettingsScreen(
     initialSectionId: String? = null,
@@ -26,147 +59,297 @@ fun SettingsScreen(
     onOpenChartEditor: (chartId: String?) -> Unit,
     onOpenThemeStudio: (themeId: String) -> Unit,
     onOpenDashboard: (slug: String) -> Unit,
+    onOpenUsers: () -> Unit = {},
+    onBack: () -> Unit = {},
 ) {
     val ui by viewModel.ui.collectAsState()
     val session by viewModel.sessionState.collectAsState()
     val localPrefs by viewModel.localPrefs.collectAsState()
     val tokens = RiviamigoTheme.tokens
-    val me = session.me
     val vehicle = session.selectedVehicle
+    val scope = rememberCoroutineScope()
+    val settingsHazeState = rememberHazeState()
 
-    val visibleSections = remember(me) {
-        SettingsSection.entries
-            .filter { (!it.adminOnly || me?.isAdmin == true) && (!it.superUserOnly || me?.isSuperUser == true) }
-            .sortedBy { it.title }
+    val initialTarget = remember(initialSectionId) {
+        SettingsSection.entries.firstOrNull { it.id == initialSectionId }
+    }
+    val navigator = rememberListDetailPaneScaffoldNavigator<String>()
+    var pendingExitAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(initialTarget) {
+        if (initialTarget != null) {
+            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, initialTarget.id)
+        }
     }
 
-    LaunchedEffect(initialSectionId) {
-        val target = SettingsSection.entries.firstOrNull { it.id == initialSectionId }
-            ?: SettingsSection.APPEARANCE
-        viewModel.selectSection(target)
+    val currentSectionId = navigator.currentDestination?.contentKey
+    val currentSection = remember(currentSectionId) {
+        SettingsSection.entries.firstOrNull { it.id == currentSectionId }
+    }
+    val isDualPane = navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Expanded &&
+        navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
+    val effectiveDetailSection = currentSection ?: if (isDualPane) SettingsSection.APPEARANCE else null
+
+    LaunchedEffect(effectiveDetailSection) {
+        effectiveDetailSection?.let { viewModel.selectSection(it) }
     }
 
-    var pendingSectionSwitch by remember { mutableStateOf<SettingsSection?>(null) }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Header with running server version
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Settings", style = MaterialTheme.typography.headlineMedium)
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(session.appVersion, style = MaterialTheme.typography.labelSmall, color = tokens.textPrimary)
-                    Text(
-                        text = if (session.latestReleaseVersion != null) "Update ${session.latestReleaseVersion}" else "Up to date",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (session.latestReleaseVersion != null) tokens.statusWarning else tokens.textTertiary,
-                    )
-                }
-            }
-
-            // Horizontal section picker chips (all 15 sections alphabetically)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                visibleSections.forEach { sec ->
-                    FilterChip(
-                        selected = ui.selectedSection == sec,
-                        onClick = {
-                            if (ui.dirty && sec != ui.selectedSection) {
-                                pendingSectionSwitch = sec
-                            } else {
-                                viewModel.selectSection(sec)
-                            }
-                        },
-                        label = { Text(sec.title) },
-                        leadingIcon = { AppIcon(sec.icon, null, modifier = Modifier.size(16.dp)) },
-                    )
-                }
-            }
-
-            if (ui.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ui.message?.let { msg ->
-                    item {
-                        Surface(shape = MaterialTheme.shapes.small, color = tokens.statusPositive.copy(alpha = 0.14f)) {
-                            Text(msg, color = tokens.statusPositive, modifier = Modifier.fillMaxWidth().padding(12.dp))
-                        }
-                    }
-                }
-                ui.error?.let { err ->
-                    item {
-                        Surface(shape = MaterialTheme.shapes.small, color = tokens.statusDanger.copy(alpha = 0.14f)) {
-                            Text(err, color = tokens.statusDanger, modifier = Modifier.fillMaxWidth().padding(12.dp))
-                        }
-                    }
-                }
-
-                item {
-                    when (ui.selectedSection) {
-                        SettingsSection.ACCOUNT -> AccountSectionContent(ui, session, viewModel)
-                        SettingsSection.API -> ApiAccessSectionContent(ui, vehicle, viewModel)
-                        SettingsSection.APPEARANCE -> AppearanceSectionContent(ui, session, localPrefs, viewModel, onOpenThemeStudio)
-                        SettingsSection.AUTHENTICATION -> AuthenticationSectionContent(ui, viewModel)
-                        SettingsSection.BACKUP -> BackupSectionContent(ui, viewModel)
-                        SettingsSection.CHARGING -> ChargingPolicySectionContent(ui, vehicle, viewModel)
-                        SettingsSection.CHARTS -> ChartsManagerSectionContent(ui, onOpenChartEditor)
-                        SettingsSection.DASHBOARDS -> DashboardsManagerSectionContent(ui, localPrefs, viewModel, onOpenDashboard)
-                        SettingsSection.EXTERNAL -> ExternalConnectionsSectionContent(ui, viewModel)
-                        SettingsSection.JOBS -> JobsSectionContent(ui, vehicle, viewModel)
-                        SettingsSection.OWNERSHIP -> OwnershipSettingsContent(ui, viewModel)
-                        SettingsSection.PLACES -> PlacesSectionContent(ui, viewModel)
-                        SettingsSection.RAW -> RawTelemetrySectionContent(ui, vehicle, viewModel)
-                        SettingsSection.UNITS -> UnitsSectionContent(ui, session, viewModel)
-                        SettingsSection.VEHICLES -> VehiclesSectionContent(session, viewModel, onOpenConnect)
-                    }
-                }
+    val handleBack: () -> Unit = {
+        val navigateBack: () -> Unit = {
+            if (!isDualPane && navigator.canNavigateBack() && initialTarget == null) {
+                scope.launch { navigator.navigateBack() }
+            } else {
+                onBack()
             }
         }
-
-        // Shared sticky UnsavedChangesBar
-        UnsavedChangesBar(
-            visible = ui.dirty,
-            saving = ui.saving,
-            errorMessage = ui.error,
-            onSave = viewModel::saveStagedDraft,
-            onDiscard = viewModel::discardStagedDraft,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        if (ui.dirty) {
+            pendingExitAction = navigateBack
+        } else {
+            navigateBack()
+        }
     }
 
-    // 3-choice unsaved-changes leave dialog (Stay / Discard / Save)
-    pendingSectionSwitch?.let { nextSec ->
+    // Predictive Back gesture via androidx.navigationevent (SDK 36+ native)
+    val shouldInterceptBack = ui.dirty || (!isDualPane && navigator.canNavigateBack() && initialTarget == null)
+    val backEventState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = backEventState,
+        isBackEnabled = shouldInterceptBack,
+        onBackCompleted = handleBack,
+    )
+    val backProgress = (backEventState.transitionState as? NavigationEventTransitionState.InProgress)
+        ?.latestEvent?.progress ?: 0f
+
+    CompositionLocalProvider(LocalHazeState provides settingsHazeState) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.riviamigoHazeBar(
+                        hazeState = settingsHazeState,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        blurRadius = 22.dp,
+                        tintAlpha = 0.78f,
+                    ),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+                    title = {
+                        Column {
+                            Text(
+                                text = when {
+                                    isDualPane -> "Settings"
+                                    currentSection != null -> currentSection.title
+                                    else -> "Settings"
+                                },
+                            )
+                            if (currentSection == null || isDualPane) {
+                                Text(
+                                    text = buildString {
+                                        append("Server ${session.appVersion}")
+                                        if (session.latestReleaseVersion != null) {
+                                            append(" · Update ${session.latestReleaseVersion}")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (session.latestReleaseVersion != null) {
+                                        tokens.statusWarning
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = handleBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (effectiveDetailSection != null) {
+                    UnsavedChangesBar(
+                        visible = ui.dirty,
+                        saving = ui.saving,
+                        errorMessage = ui.error,
+                        onSave = viewModel::saveStagedDraft,
+                        onDiscard = viewModel::discardStagedDraft,
+                    )
+                }
+            },
+        ) { padding ->
+            ListDetailPaneScaffold(
+                directive = navigator.scaffoldDirective,
+                value = navigator.scaffoldValue,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = settingsHazeState)
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                listPane = {
+                    AnimatedPane {
+                        SettingsHubList(
+                            session = session,
+                            selectedSection = if (isDualPane) effectiveDetailSection else null,
+                            onSelectSection = { sec ->
+                                val openSection = {
+                                    scope.launch {
+                                        navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, sec.id)
+                                    }
+                                    Unit
+                                }
+                                if (ui.dirty && effectiveDetailSection != sec) {
+                                    pendingExitAction = openSection
+                                } else {
+                                    openSection()
+                                }
+                            },
+                            onOpenUsers = onOpenUsers,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                },
+                detailPane = {
+                    AnimatedPane {
+                        val section = effectiveDetailSection
+                        if (section == null) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                ExpressiveEmptyState(
+                                    icon = Icons.Rounded.Settings,
+                                    title = "Choose a settings section",
+                                    message = "Select any category from the list to inspect or update configuration.",
+                                    modifier = Modifier.padding(24.dp),
+                                )
+                            }
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                ExpressivePullToRefreshBox(
+                                    isRefreshing = ui.isRefreshing,
+                                    onRefresh = viewModel::refreshCurrentSection,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val s = 1f - backProgress * 0.05f
+                                                scaleX = s
+                                                scaleY = s
+                                                translationX = backProgress * 48f
+                                            },
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        if (isDualPane) {
+                                            item(key = "pane-title") {
+                                                Text(
+                                                    text = section.title,
+                                                    style = MaterialTheme.typography.headlineSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(bottom = 4.dp),
+                                                )
+                                            }
+                                        }
+                                        ui.message?.let { msg ->
+                                            item(key = "msg") {
+                                                Surface(
+                                                    shape = MaterialTheme.shapes.medium,
+                                                    color = tokens.statusPositive.copy(alpha = 0.14f),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(12.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = tokens.statusPositive, modifier = Modifier.size(18.dp))
+                                                        Text(msg, color = tokens.statusPositive, style = MaterialTheme.typography.bodySmall)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        ui.error?.let { err ->
+                                            item(key = "err") {
+                                                Surface(
+                                                    shape = MaterialTheme.shapes.medium,
+                                                    color = MaterialTheme.colorScheme.errorContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(12.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Text(err, style = MaterialTheme.typography.bodySmall)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        item(key = section.id) {
+                                            when (section) {
+                                                SettingsSection.ACCOUNT -> AccountSectionContent(ui, session, viewModel)
+                                                SettingsSection.API -> ApiAccessSectionContent(ui, vehicle, viewModel)
+                                                SettingsSection.APPEARANCE -> AppearanceSectionContent(ui, session, localPrefs, viewModel, onOpenThemeStudio)
+                                                SettingsSection.AUTHENTICATION -> AuthenticationSectionContent(ui, viewModel)
+                                                SettingsSection.BACKUP -> BackupSectionContent(ui, viewModel)
+                                                SettingsSection.CHARGING -> ChargingPolicySectionContent(ui, vehicle, viewModel)
+                                                SettingsSection.CHARTS -> ChartsManagerSectionContent(ui, viewModel, onOpenChartEditor)
+                                                SettingsSection.DASHBOARDS -> DashboardsManagerSectionContent(ui, localPrefs, viewModel, onOpenDashboard)
+                                                SettingsSection.EXTERNAL -> ExternalConnectionsSectionContent(ui, viewModel)
+                                                SettingsSection.JOBS -> JobsSectionContent(ui, vehicle, viewModel)
+                                                SettingsSection.OWNERSHIP -> OwnershipSettingsContent(ui, viewModel)
+                                                SettingsSection.PLACES -> PlacesSectionContent(ui, viewModel)
+                                                SettingsSection.RAW -> RawTelemetrySectionContent(ui, vehicle, viewModel)
+                                                SettingsSection.UNITS -> UnitsSectionContent(ui, session, viewModel)
+                                                SettingsSection.VEHICLES -> VehiclesSectionContent(session, viewModel, onOpenConnect)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (ui.loading) {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(Alignment.TopCenter),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    pendingExitAction?.let { proceed ->
         AlertDialog(
-            onDismissRequest = { pendingSectionSwitch = null },
+            onDismissRequest = { pendingExitAction = null },
             title = { Text("Unsaved changes") },
-            text = { Text("Save or discard your staged settings changes before switching to ${nextSec.title}?") },
+            text = { Text("Save or discard your staged settings changes before leaving?") },
             confirmButton = {
                 Button(onClick = {
                     viewModel.saveStagedDraft()
-                    viewModel.selectSection(nextSec)
-                    pendingSectionSwitch = null
+                    pendingExitAction = null
+                    proceed()
                 }) { Text("Save") }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
                         viewModel.discardStagedDraft()
-                        viewModel.selectSection(nextSec)
-                        pendingSectionSwitch = null
+                        pendingExitAction = null
+                        proceed()
                     }) { Text("Discard") }
-                    TextButton(onClick = { pendingSectionSwitch = null }) { Text("Stay") }
+                    TextButton(onClick = { pendingExitAction = null }) { Text("Stay") }
                 }
             },
         )
@@ -174,16 +357,244 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsHubList(
+    session: app.riviamigo.core.data.SessionUiState,
+    selectedSection: SettingsSection?,
+    onSelectSection: (SettingsSection) -> Unit,
+    onOpenUsers: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val tokens = RiviamigoTheme.tokens
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = tokens.bgSurface,
-        border = BorderStroke(1.dp, tokens.borderDefault),
-        modifier = Modifier.fillMaxWidth(),
+    val isAdmin = session.me?.isAdmin == true
+    val isSuperUser = session.me?.isSuperUser == true
+
+    val groups = remember(isAdmin, isSuperUser, session.me?.email, session.vehicles.size, session.preferences.units.mode) {
+        buildList {
+            add(
+                "Personalization & Account" to listOf(
+                    SettingsMenuEntry(
+                        section = SettingsSection.ACCOUNT,
+                        title = "Account",
+                        subtitle = session.me?.email ?: "Identity, password & sign out",
+                        icon = Icons.Rounded.Person,
+                        accentSlot = "series-03",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.APPEARANCE,
+                        title = "Appearance & Themes",
+                        subtitle = "${session.themePreferenceV2.mode.replaceFirstChar { it.uppercase() }} · ${session.themePreferenceV2.selection.id.uppercase()}",
+                        icon = Icons.Rounded.Palette,
+                        accentSlot = "series-01",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.UNITS,
+                        title = "Units & Timezone",
+                        subtitle = "${session.preferences.units.mode.replaceFirstChar { it.uppercase() }} · ${session.timezone}",
+                        icon = Icons.Rounded.Straighten,
+                        accentSlot = "series-05",
+                    ),
+                ),
+            )
+            add(
+                "Vehicle & Energy" to listOf(
+                    SettingsMenuEntry(
+                        section = SettingsSection.VEHICLES,
+                        title = "Vehicles",
+                        subtitle = "${session.vehicles.size} connected vehicle${if (session.vehicles.size == 1) "" else "s"}",
+                        icon = Icons.Rounded.ElectricCar,
+                        accentSlot = "series-02",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.CHARGING,
+                        title = "Charging Policies",
+                        subtitle = "Network pricing & free charging rules",
+                        icon = Icons.Rounded.EvStation,
+                        accentSlot = "series-04",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.PLACES,
+                        title = "Places & Geofences",
+                        subtitle = "Home, work & favorite charging stops",
+                        icon = Icons.Rounded.Place,
+                        accentSlot = "series-08",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.OWNERSHIP,
+                        title = "Ownership (TCO)",
+                        subtitle = "Enable or configure total cost tracking",
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        accentSlot = "series-09",
+                    ),
+                ),
+            )
+            add(
+                "Dashboards & Diagnostics" to listOf(
+                    SettingsMenuEntry(
+                        section = SettingsSection.DASHBOARDS,
+                        title = "Dashboards",
+                        subtitle = "Custom views & layout edit controls",
+                        icon = Icons.Rounded.Dashboard,
+                        accentSlot = "series-07",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.CHARTS,
+                        title = "Charts",
+                        subtitle = "Manage & author custom telemetry charts",
+                        icon = Icons.Rounded.BarChart,
+                        accentSlot = "series-06",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.API,
+                        title = "API Access",
+                        subtitle = "Read-only keys for Home Assistant & scripts",
+                        icon = Icons.Rounded.Key,
+                        accentSlot = "series-10",
+                    ),
+                    SettingsMenuEntry(
+                        section = SettingsSection.RAW,
+                        title = "Raw Telemetry",
+                        subtitle = "Diagnostic ingestion capture & JSON viewer",
+                        icon = Icons.Rounded.Code,
+                        accentSlot = "series-11",
+                    ),
+                ),
+            )
+            if (isAdmin) {
+                val adminEntries = buildList {
+                    add(
+                        SettingsMenuEntry(
+                            section = null,
+                            title = "Users & Invitations",
+                            subtitle = "Manage server members and invite links",
+                            icon = Icons.Rounded.People,
+                            accentSlot = "series-03",
+                            isUsersRoute = true,
+                        ),
+                    )
+                    if (isSuperUser) {
+                        add(
+                            SettingsMenuEntry(
+                                section = SettingsSection.AUTHENTICATION,
+                                title = "Authentication & SSO",
+                                subtitle = "OIDC provider and password sign-in policy",
+                                icon = Icons.Rounded.AdminPanelSettings,
+                                accentSlot = "series-12",
+                            ),
+                        )
+                    }
+                    add(
+                        SettingsMenuEntry(
+                            section = SettingsSection.BACKUP,
+                            title = "Backups & Recovery",
+                            subtitle = "Snapshots, S3 sync & restore preflight",
+                            icon = Icons.Rounded.Backup,
+                            accentSlot = "series-05",
+                        ),
+                    )
+                    add(
+                        SettingsMenuEntry(
+                            section = SettingsSection.EXTERNAL,
+                            title = "External Connections",
+                            subtitle = "Egress mode & optional third-party services",
+                            icon = Icons.Rounded.CloudSync,
+                            accentSlot = "series-02",
+                        ),
+                    )
+                    add(
+                        SettingsMenuEntry(
+                            section = SettingsSection.JOBS,
+                            title = "Maintenance Jobs",
+                            subtitle = "Charging backfill & scheduled server jobs",
+                            icon = Icons.Rounded.Build,
+                            accentSlot = "series-01",
+                        ),
+                    )
+                }
+                add("Administration" to adminEntries)
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        groups.forEach { (groupTitle, items) ->
+            item(key = groupTitle) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = groupTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    ExpressiveCard {
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            items.forEachIndexed { idx, entry ->
+                                if (idx > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                    )
+                                }
+                                val isSelected = selectedSection != null && entry.section == selectedSection
+                                val badgeAccent = tokens.seriesColor(entry.accentSlot)
+                                ListItem(
+                                    modifier = Modifier.clickable {
+                                        if (entry.isUsersRoute) {
+                                            onOpenUsers()
+                                        } else {
+                                            entry.section?.let(onSelectSection)
+                                        }
+                                    },
+                                    colors = ListItemDefaults.colors(
+                                        containerColor = if (isSelected) {
+                                            badgeAccent.copy(alpha = 0.14f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    ),
+                                    leadingContent = {
+                                        ExpressiveIconBadge(
+                                            icon = entry.icon,
+                                            containerColor = badgeAccent.copy(alpha = if (isSelected) 0.28f else 0.16f),
+                                            contentColor = badgeAccent,
+                                        )
+                                    },
+                                    headlineContent = {
+                                        Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            text = entry.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "bottom-spacer") { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    ExpressiveCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             content()
         }
     }
@@ -191,24 +602,84 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
 
 @Composable
 private fun AccountSectionContent(ui: SettingsUiState, session: app.riviamigo.core.data.SessionUiState, vm: SettingsViewModel) {
+    val focusManager = LocalFocusManager.current
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
+    var showCurrent by remember { mutableStateOf(false) }
+    var showNew by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard("Identity") {
             Text("Email: ${session.me?.email ?: "—"}", style = MaterialTheme.typography.bodyMedium)
-            Text("Role: ${session.me?.role ?: "user"}", style = MaterialTheme.typography.bodySmall)
-            Text("OIDC SSO linked: ${if (ui.identities.oidcLinked) "Yes" else "No"}", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = vm::signOut) { Text("Sign Out") }
+            Text("Role: ${session.me?.role ?: "user"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("OIDC SSO linked: ${if (ui.identities.oidcLinked) "Yes" else "No"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(
+                onClick = vm::signOut,
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Text("Sign Out")
+            }
         }
         SectionCard("Change Password") {
-            OutlinedTextField(value = currentPw, onValueChange = { currentPw = it }, label = { Text("Current password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = newPw, onValueChange = { newPw = it }, label = { Text("New password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = confirmPw, onValueChange = { confirmPw = it }, label = { Text("Confirm new password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = currentPw,
+                onValueChange = { currentPw = it },
+                label = { Text("Current password") },
+                visualTransformation = if (showCurrent) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showCurrent = !showCurrent }) {
+                        Icon(if (showCurrent) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle password")
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = newPw,
+                onValueChange = { newPw = it },
+                label = { Text("New password") },
+                visualTransformation = if (showNew) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showNew = !showNew }) {
+                        Icon(if (showNew) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle password")
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = confirmPw,
+                onValueChange = { confirmPw = it },
+                label = { Text("Confirm new password") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        if (currentPw.isNotBlank() && newPw.length >= 12 && newPw == confirmPw) {
+                            vm.changePassword(currentPw, newPw)
+                        }
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
             PasswordRequirementsIndicator(newPw, confirmPw)
             Button(
-                onClick = { vm.changePassword(currentPw, newPw) },
+                onClick = {
+                    focusManager.clearFocus()
+                    vm.changePassword(currentPw, newPw)
+                },
                 enabled = currentPw.isNotBlank() && newPw.length >= 12 && newPw == confirmPw,
+                shape = RoundedCornerShape(999.dp),
             ) { Text("Update Password") }
         }
     }
@@ -216,27 +687,78 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.riviamigo.co
 
 @Composable
 private fun ApiAccessSectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm: SettingsViewModel) {
+    val focusManager = LocalFocusManager.current
     var keyName by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard("Issue Read-Only API Key") {
-            OutlinedTextField(value = keyName, onValueChange = { keyName = it }, label = { Text("Key name (e.g. Home Assistant)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { if (vehicle != null && keyName.isNotBlank()) vm.createApiKey(keyName, vehicle.id) }, enabled = vehicle != null && keyName.isNotBlank()) {
+            OutlinedTextField(
+                value = keyName,
+                onValueChange = { keyName = it },
+                label = { Text("Key name (e.g. Home Assistant)") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        if (vehicle != null && keyName.isNotBlank()) vm.createApiKey(keyName, vehicle.id)
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    if (vehicle != null && keyName.isNotBlank()) vm.createApiKey(keyName, vehicle.id)
+                },
+                enabled = vehicle != null && keyName.isNotBlank(),
+                shape = RoundedCornerShape(999.dp),
+            ) {
                 Text("Create Key")
             }
             ui.newlyCreatedApiKeySecret?.let { secret ->
-                Surface(shape = MaterialTheme.shapes.small, color = RiviamigoTheme.tokens.accentMuted) {
-                    Text("One-time secret (copy now): $secret", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(10.dp))
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Text(
+                        text = "One-time secret (copy now): $secret",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp),
+                    )
                 }
             }
         }
-        SectionCard("Active Keys (${ui.apiKeys.size})") {
+        SectionCard("API Keys (${ui.apiKeys.size})") {
+            val tokens = RiviamigoTheme.tokens
+            if (ui.apiKeys.isEmpty()) {
+                Text("No API keys created yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             ui.apiKeys.forEach { k ->
+                val stateColor = when {
+                    k.isRevoked -> tokens.statusDanger
+                    k.expiryState == "expiring_soon" -> tokens.statusWarning
+                    else -> tokens.statusPositive
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(k.name, style = MaterialTheme.typography.bodyMedium)
-                        Text(k.prefix ?: k.id.take(8), style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (k.isRevoked) "Revoked" else k.expiryState.replace("_", " ").replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = stateColor,
+                            )
+                            Text(
+                                text = "· ${k.accessLevel} · ${k.createdAt?.take(10) ?: k.id.take(8)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    IconButton(onClick = { vm.deleteApiKey(k.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Revoke") }
+                    if (!k.isRevoked) {
+                        IconButton(onClick = { vm.deleteApiKey(k.id) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Revoke", tint = tokens.statusDanger)
+                        }
+                    }
                 }
             }
         }
@@ -252,6 +774,7 @@ private fun AppearanceSectionContent(
     vm: SettingsViewModel,
     onOpenThemeStudio: (String) -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     val activeMode = session.themePreferenceV2.mode
     val activeThemeId = session.themePreferenceV2.selection.id
     val mapStyle = ui.stagedMapStyle ?: session.preferences.mapStyle
@@ -261,13 +784,17 @@ private fun AppearanceSectionContent(
         SectionCard("Appearance Mode") {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("dark" to "Dark", "light" to "Light", "system" to "System").forEachIndexed { idx, (k, l) ->
-                    SegmentedButton(selected = activeMode == k, onClick = { vm.setThemeMode(k) }, shape = SegmentedButtonDefaults.itemShape(idx, 3)) { Text(l) }
+                    SegmentedButton(
+                        selected = activeMode == k,
+                        onClick = { vm.setThemeMode(k) },
+                        shape = SegmentedButtonDefaults.itemShape(idx, 3),
+                    ) { Text(l) }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Material You Dynamic Color (Android)", style = MaterialTheme.typography.bodyMedium)
-                    Text("Adapt surfaces & primary accent to device wallpaper", style = MaterialTheme.typography.bodySmall, color = RiviamigoTheme.tokens.textSecondary)
+                    Text("Material You Dynamic Color", style = MaterialTheme.typography.bodyMedium)
+                    Text("Adapt surfaces & accent to device wallpaper", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = localPrefs.dynamicColorEnabled, onCheckedChange = vm::setDynamicColor)
             }
@@ -297,8 +824,27 @@ private fun AppearanceSectionContent(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = newThemeName, onValueChange = { newThemeName = it }, label = { Text("New custom theme name") }, singleLine = true, modifier = Modifier.weight(1f))
-                FilledTonalButton(onClick = { if (newThemeName.isNotBlank()) vm.createCustomTheme(newThemeName, "classic", onOpenThemeStudio) }) { Text("Studio") }
+                OutlinedTextField(
+                    value = newThemeName,
+                    onValueChange = { newThemeName = it },
+                    label = { Text("New custom theme name") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            if (newThemeName.isNotBlank()) vm.createCustomTheme(newThemeName, "classic", onOpenThemeStudio)
+                        },
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        if (newThemeName.isNotBlank()) vm.createCustomTheme(newThemeName, "classic", onOpenThemeStudio)
+                    },
+                ) { Text("Studio") }
             }
         }
         SectionCard("OpenFreeMap Basemap Style") {
@@ -313,6 +859,7 @@ private fun AppearanceSectionContent(
 
 @Composable
 private fun AuthenticationSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
+    val focusManager = LocalFocusManager.current
     val cfg = ui.stagedAuthAdmin ?: ui.authAdmin
     SectionCard("Sign-In & OIDC SSO (Super User)") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -327,36 +874,94 @@ private fun AuthenticationSectionContent(ui: SettingsUiState, vm: SettingsViewMo
             Text("Automatic SSO Login")
             Switch(checked = cfg.oidcAutoLogin, onCheckedChange = { vm.stageAuthAdmin(cfg.copy(oidcAutoLogin = it)) })
         }
-        OutlinedTextField(value = cfg.issuerUrl, onValueChange = { vm.stageAuthAdmin(cfg.copy(issuerUrl = it)) }, label = { Text("Issuer URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = cfg.publicBaseUrl, onValueChange = { vm.stageAuthAdmin(cfg.copy(publicBaseUrl = it)) }, label = { Text("Public Base URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = cfg.clientId, onValueChange = { vm.stageAuthAdmin(cfg.copy(clientId = it)) }, label = { Text("Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = cfg.scopes, onValueChange = { vm.stageAuthAdmin(cfg.copy(scopes = it)) }, label = { Text("Scopes") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            value = cfg.issuerUrl,
+            onValueChange = { vm.stageAuthAdmin(cfg.copy(issuerUrl = it)) },
+            label = { Text("Issuer URL") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = cfg.publicBaseUrl,
+            onValueChange = { vm.stageAuthAdmin(cfg.copy(publicBaseUrl = it)) },
+            label = { Text("Public Base URL") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = cfg.clientId,
+            onValueChange = { vm.stageAuthAdmin(cfg.copy(clientId = it)) },
+            label = { Text("Client ID") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = cfg.scopes,
+            onValueChange = { vm.stageAuthAdmin(cfg.copy(scopes = it)) },
+            label = { Text("Scopes") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
         if (cfg.callbackUrl.isNotBlank()) {
-            Text("Callback URL: ${cfg.callbackUrl}", style = MaterialTheme.typography.labelSmall)
+            Text("Callback URL: ${cfg.callbackUrl}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun BackupSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
+    val tokens = RiviamigoTheme.tokens
     var restoreCandidateId by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard("Backup Actions") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = vm::runBackupNow) { Text("Run Backup Now") }
-                OutlinedButton(onClick = vm::testS3) { Text("Test S3") }
+                Button(onClick = vm::runBackupNow, shape = RoundedCornerShape(999.dp)) { Text("Run Backup Now") }
+                OutlinedButton(onClick = vm::testS3, shape = RoundedCornerShape(999.dp)) { Text("Test S3") }
             }
-            Text("Schedule: ${ui.backupStatus.schedule} at ${ui.backupStatus.runTime} · Retention ${ui.backupStatus.retentionCount}", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (ui.backupStatus.scheduledEnabled) "Scheduled" else "Manual only",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (ui.backupStatus.scheduledEnabled) tokens.statusPositive else tokens.statusWarning,
+                )
+                Text(
+                    text = "· ${ui.backupStatus.schedule} at ${ui.backupStatus.runTime} · Retention ${ui.backupStatus.retentionCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            ui.backupStatus.s3CatalogError?.let { s3Err ->
+                Text("S3: $s3Err", style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger)
+            }
             ui.backupStatus.activeJobStatus?.let { st ->
-                Text("Active backup job: $st", style = MaterialTheme.typography.labelLarge, color = RiviamigoTheme.tokens.accent)
+                Text("Active backup job: $st", style = MaterialTheme.typography.labelLarge, color = tokens.statusInfo)
             }
         }
         SectionCard("Recovery Packages (${ui.backupStatus.artifacts.size})") {
+            if (ui.backupStatus.artifacts.isEmpty()) {
+                Text("No recovery packages found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             ui.backupStatus.artifacts.forEach { art ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(art.filename, style = MaterialTheme.typography.bodyMedium)
-                        Text("${art.location} · ${art.sizeBytes / 1024} KB", style = MaterialTheme.typography.labelSmall)
+                        Text(art.resolvedFilename, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${art.resolvedLocation.uppercase()} · ${(art.sizeBytes / 1024).coerceAtLeast(1)} KB${art.createdAt?.let { " · ${it.take(10)}" }.orEmpty()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     OutlinedButton(onClick = {
                         vm.preflightRestore(art.id)
@@ -367,9 +972,15 @@ private fun BackupSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
         }
     }
     restoreCandidateId?.let { artId ->
+        val pf = ui.restorePreflight
+        val statusText = when {
+            pf == null -> "checking compatibility…"
+            pf.isCompatible -> "Compatible (plan ${pf.resolvedPlanId.take(8)})"
+            else -> "Blocked: ${pf.resolvedBlockers.joinToString("; ").ifBlank { "incompatible" }}"
+        }
         DestructiveTypedConfirmDialog(
             title = "Restore Backup Package",
-            impactSummary = "This replaces live database state with the selected package and restarts the Riviamigo API. Preflight compatible: ${ui.restorePreflight?.compatible ?: "checking…"}",
+            impactSummary = "This replaces live database state with the selected package and restarts the Riviamigo API. Preflight: $statusText",
             requiredPhrase = "RESTORE",
             confirmLabel = "Restore Now",
             onConfirm = {
@@ -384,10 +995,15 @@ private fun BackupSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
 @Composable
 private fun ChargingPolicySectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm: SettingsViewModel) {
     SectionCard("Observed Charging Network Policies") {
-        if (ui.chargingNetworks.isEmpty()) Text("No networks observed yet.", style = MaterialTheme.typography.bodySmall)
+        if (ui.chargingNetworks.isEmpty()) {
+            Text("No networks observed yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         ui.chargingNetworks.forEach { net ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(net.label ?: net.vendor, style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.weight(1f)) {
+                    Text(net.label ?: net.vendor, style = MaterialTheme.typography.bodyMedium)
+                    Text("${net.sessionCount} sessions", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 FilterChip(
                     selected = net.costMode == "free",
                     onClick = {
@@ -401,16 +1017,38 @@ private fun ChargingPolicySectionContent(ui: SettingsUiState, vehicle: VehicleSu
 }
 
 @Composable
-private fun ChartsManagerSectionContent(ui: SettingsUiState, onOpenChartEditor: (String?) -> Unit) {
+private fun ChartsManagerSectionContent(ui: SettingsUiState, vm: SettingsViewModel, onOpenChartEditor: (String?) -> Unit) {
+    val tokens = RiviamigoTheme.tokens
     SectionCard("Charts (${ui.charts.size})") {
-        Button(onClick = { onOpenChartEditor(null) }) { Text("Create Custom Chart") }
+        Button(onClick = { onOpenChartEditor(null) }, shape = RoundedCornerShape(999.dp)) { Text("Create Custom Chart") }
+        if (ui.charts.isEmpty()) {
+            Text("No charts found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         ui.charts.forEach { c ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(c.name, style = MaterialTheme.typography.bodyMedium)
-                    Text("${c.slug} · ${c.placements.joinToString(", ").ifBlank { "Unassigned" }}", style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(c.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = if (c.enabled) "Active" else "Hidden",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (c.enabled) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        "${c.slug} · ${c.placements.joinToString(", ").ifBlank { "Unassigned" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                TextButton(onClick = { onOpenChartEditor(c.id) }) { Text("Edit") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!c.isBundled) {
+                        IconButton(onClick = { vm.deleteChart(c.id) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete chart", tint = tokens.statusDanger)
+                        }
+                    }
+                    TextButton(onClick = { onOpenChartEditor(c.id) }) { Text("Edit") }
+                }
             }
         }
     }
@@ -425,14 +1063,14 @@ private fun DashboardsManagerSectionContent(
 ) {
     SectionCard("Dashboards (${ui.dashboards.size})") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Show edit button on dashboard pages")
+            Text("Show edit button on dashboard pages", modifier = Modifier.weight(1f))
             Switch(checked = localPrefs.showDashboardEditButton, onCheckedChange = vm::setShowDashboardEdit)
         }
         ui.dashboards.forEach { d ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(d.name, style = MaterialTheme.typography.bodyMedium)
-                    Text("/d/${d.slug} ${if (d.isLocked) "· Locked" else ""}", style = MaterialTheme.typography.labelSmall)
+                    Text("/d/${d.slug} ${if (d.isLocked) "· Locked" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { onOpenDashboard(d.slug) }) { Text("Open") }
             }
@@ -442,13 +1080,34 @@ private fun DashboardsManagerSectionContent(
 
 @Composable
 private fun ExternalConnectionsSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
-    SectionCard("External Connections (Egress: ${ui.externalConnections.egressMode})") {
-        OutlinedButton(onClick = vm::disableOptionalConnections) { Text("Disable All Optional Services") }
+    val tokens = RiviamigoTheme.tokens
+    SectionCard("External Connections (${ui.externalConnections.connections.size})") {
+        if (ui.externalConnections.canManage) {
+            OutlinedButton(onClick = vm::disableOptionalConnections, shape = RoundedCornerShape(999.dp)) { Text("Disable All Optional Services") }
+        }
         ui.externalConnections.connections.forEach { conn ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
+            val healthColor = when {
+                !conn.enabled || conn.mode == "disabled" -> MaterialTheme.colorScheme.onSurfaceVariant
+                conn.lastError != null || conn.observedHealth == "error" -> tokens.statusDanger
+                conn.observedHealth == "degraded" -> tokens.statusWarning
+                else -> tokens.statusPositive
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(conn.name, style = MaterialTheme.typography.bodyMedium)
-                    Text("${conn.mode} · ${conn.requestCount} requests", style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = if (!conn.enabled) "Disabled" else conn.mode.replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = healthColor,
+                    )
+                }
+                Text(
+                    text = "${conn.requestCount} requests today${conn.cache?.let { " · ${it.entries} cached" }.orEmpty()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                conn.lastError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger, maxLines = 2)
                 }
             }
         }
@@ -457,28 +1116,71 @@ private fun ExternalConnectionsSectionContent(ui: SettingsUiState, vm: SettingsV
 
 @Composable
 private fun JobsSectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm: SettingsViewModel) {
+    val tokens = RiviamigoTheme.tokens
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (vehicle != null) {
             SectionCard("Vehicle Jobs (${vehicle.effectiveName})") {
-                Button(onClick = { vm.triggerBackfill(vehicle.id) }) { Text("Run Charging History Backfill") }
+                Button(onClick = { vm.triggerBackfill(vehicle.id) }, shape = RoundedCornerShape(999.dp)) { Text("Run Charging History Backfill") }
                 ui.vehicleJobs.forEach { j ->
+                    val stColor = when (j.resolvedStatus) {
+                        "done" -> tokens.statusPositive
+                        "running" -> tokens.statusInfo
+                        "paused" -> tokens.statusWarning
+                        "error", "failed" -> tokens.statusDanger
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(j.title, style = MaterialTheme.typography.bodyMedium)
-                            Text("${j.status} · Last run: ${j.lastRunAt ?: "Not run yet"}", style = MaterialTheme.typography.labelSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(j.resolvedStatus.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = stColor)
+                                Text(
+                                    "· ${j.resolvedSummary ?: j.resolvedLastRunAt?.take(16)?.replace("T", " ") ?: "Not run yet"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            j.resolvedError?.let { err ->
+                                Text(err, style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger)
+                            }
+                        }
+                        if (j.canRun) {
+                            FilledTonalButton(onClick = { vm.runVehicleJob(vehicle.id, j.kind) }) { Text("Run") }
                         }
                     }
                 }
             }
         }
         SectionCard("Site-Wide Maintenance Jobs") {
+            if (ui.jobs.isEmpty()) {
+                Text("No site-wide jobs available.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             ui.jobs.forEach { j ->
+                val stColor = when (j.resolvedStatus) {
+                    "done" -> tokens.statusPositive
+                    "running" -> tokens.statusInfo
+                    "paused" -> tokens.statusWarning
+                    "error", "failed" -> tokens.statusDanger
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(j.title, style = MaterialTheme.typography.bodyMedium)
-                        Text("${j.status} · ${j.schedule ?: "Manual"}", style = MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(j.resolvedStatus.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = stColor)
+                            Text(
+                                "· ${j.resolvedSummary ?: j.schedule ?: "Manual"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        j.resolvedError?.let { err ->
+                            Text(err, style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger)
+                        }
                     }
-                    FilledTonalButton(onClick = { vm.runJob(j.kind) }) { Text("Run") }
+                    if (j.canRun) {
+                        FilledTonalButton(onClick = { vm.runJob(j.kind) }) { Text("Run") }
+                    }
                 }
             }
         }
@@ -490,7 +1192,7 @@ private fun OwnershipSettingsContent(ui: SettingsUiState, vm: SettingsViewModel)
     val enabled = ui.stagedOwnershipEnabled ?: true
     SectionCard("Ownership Preview") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Show Ownership tab in navigation")
+            Text("Show Ownership tab in Vehicle hub", modifier = Modifier.weight(1f))
             Switch(checked = enabled, onCheckedChange = vm::stageOwnershipEnabled)
         }
     }
@@ -498,6 +1200,7 @@ private fun OwnershipSettingsContent(ui: SettingsUiState, vm: SettingsViewModel)
 
 @Composable
 private fun PlacesSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
+    val focusManager = LocalFocusManager.current
     var name by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var lat by remember { mutableStateOf("37.3861") }
@@ -506,34 +1209,94 @@ private fun PlacesSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard("Add Saved Place / Geofence") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Search address") }, singleLine = true, modifier = Modifier.weight(1f))
-                FilledTonalButton(onClick = { vm.searchPlaces(search) }) { Text("Find") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text("Search address") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            vm.searchPlaces(search)
+                        },
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(onClick = {
+                    focusManager.clearFocus()
+                    vm.searchPlaces(search)
+                }) { Text("Find") }
             }
             ui.placeSearchResults.take(3).forEach { r ->
-                TextButton(onClick = { lat = r.lat.toString(); lng = r.lon.toString(); if (name.isBlank()) name = r.displayName.take(24) }) {
+                TextButton(onClick = { lat = r.resolvedLat.toString(); lng = r.resolvedLng.toString(); if (name.isBlank()) name = r.displayName.take(24) }) {
                     Text(r.displayName)
                 }
             }
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Place name (e.g. Home)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Place name (e.g. Home)") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = lat, onValueChange = { lat = it }, label = { Text("Lat") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = lng, onValueChange = { lng = it }, label = { Text("Lng") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedTextField(value = radius, onValueChange = { radius = it }, label = { Text("Radius m") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(
+                    value = lat,
+                    onValueChange = { lat = it },
+                    label = { Text("Lat") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = lng,
+                    onValueChange = { lng = it },
+                    label = { Text("Lng") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = radius,
+                    onValueChange = { radius = it },
+                    label = { Text("Radius m") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.weight(1f),
+                )
             }
-            Button(onClick = {
-                if (name.isNotBlank()) {
-                    vm.createPlace(SavedPlace("", name, lat.toDoubleOrNull() ?: 0.0, lng.toDoubleOrNull() ?: 0.0, radius.toDoubleOrNull() ?: 150.0))
-                    name = ""
-                }
-            }) { Text("Save Place") }
+            Button(
+                onClick = {
+                    focusManager.clearFocus()
+                    if (name.isNotBlank()) {
+                        vm.createPlace(SavedPlace("", name, lat.toDoubleOrNull() ?: 0.0, lng.toDoubleOrNull() ?: 0.0, radius.toDoubleOrNull() ?: 150.0))
+                        name = ""
+                    }
+                },
+                shape = RoundedCornerShape(999.dp),
+            ) { Text("Save Place") }
         }
         SectionCard("Saved Places (${ui.places.size})") {
+            if (ui.places.isEmpty()) {
+                Text("No saved places yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             ui.places.forEach { p ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                        Text("${p.effectivePlaceType} · ${p.radiusMeters.toInt()}m", style = MaterialTheme.typography.labelSmall)
+                        Text("${p.effectivePlaceType} · ${p.radiusMeters.toInt()}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { vm.deletePlace(p.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete place") }
                 }
@@ -548,7 +1311,7 @@ private fun RawTelemetrySectionContent(ui: SettingsUiState, vehicle: VehicleSumm
         SectionCard("Diagnostic Ingestion Capture") {
             Text(if (ui.captureStatus.active) "Capture active (${ui.captureStatus.eventCount} events)" else "Not capturing")
             if (vehicle != null && !vehicle.isDemo) {
-                Button(onClick = { vm.toggleIngestionCapture(vehicle.id, ui.captureStatus.active) }) {
+                Button(onClick = { vm.toggleIngestionCapture(vehicle.id, ui.captureStatus.active) }, shape = RoundedCornerShape(999.dp)) {
                     Text(if (ui.captureStatus.active) "Stop Capture" else "Start 1-Hour Redacted Capture")
                 }
             }
@@ -557,6 +1320,7 @@ private fun RawTelemetrySectionContent(ui: SettingsUiState, vehicle: VehicleSumm
             Text(
                 text = ui.rawTelemetryJson.take(1200).ifBlank { "No raw telemetry loaded" },
                 style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -564,6 +1328,7 @@ private fun RawTelemetrySectionContent(ui: SettingsUiState, vehicle: VehicleSumm
 
 @Composable
 private fun UnitsSectionContent(ui: SettingsUiState, session: app.riviamigo.core.data.SessionUiState, vm: SettingsViewModel) {
+    val focusManager = LocalFocusManager.current
     val units = ui.stagedUnits ?: session.preferences.units
     val tz = ui.stagedTimezone ?: session.timezone
     SectionCard("Measurement Units & Timezone") {
@@ -608,11 +1373,15 @@ private fun UnitsSectionContent(ui: SettingsUiState, session: app.riviamigo.core
             label = { Text("Application Time Zone (IANA)") },
             enabled = session.me?.isAdmin == true,
             singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VehiclesSectionContent(
     session: app.riviamigo.core.data.SessionUiState,
@@ -621,11 +1390,11 @@ private fun VehiclesSectionContent(
 ) {
     var deleteCandidate by remember { mutableStateOf<VehicleSummary?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onOpenConnect(null) }) { Text("Add Vehicle") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onOpenConnect(null) }, shape = RoundedCornerShape(999.dp)) { Text("Add Vehicle") }
             if (session.me?.isAdmin == true) {
-                OutlinedButton(onClick = { vm.createDemoVehicle("R1S") }) { Text("+ Demo R1S") }
-                OutlinedButton(onClick = { vm.createDemoVehicle("R1T") }) { Text("+ Demo R1T") }
+                OutlinedButton(onClick = { vm.createDemoVehicle("R1S") }, shape = RoundedCornerShape(999.dp)) { Text("+ Demo R1S") }
+                OutlinedButton(onClick = { vm.createDemoVehicle("R1T") }, shape = RoundedCornerShape(999.dp)) { Text("+ Demo R1T") }
             }
         }
         session.vehicles.forEach { v ->
@@ -638,11 +1407,12 @@ private fun VehiclesSectionContent(
                     compactWave = true,
                 )
                 Text(
-                    listOfNotNull(v.model, v.trim, v.membershipRole, if (v.isDemo) "Demo" else null, if (v.isDefault) "Default" else null)
+                    text = listOfNotNull(v.model, v.trim, v.membershipRole, if (v.isDemo) "Demo" else null, if (v.isDefault) "Default" else null)
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!v.isDefault) {
                         OutlinedButton(onClick = { vm.setDefaultVehicle(v.id) }) { Text("Set Default") }
                     }
@@ -653,7 +1423,7 @@ private fun VehiclesSectionContent(
                     }
                     if (v.isOwner && !v.isDemo) {
                         OutlinedButton(onClick = { onOpenConnect(v.id) }) { Text("Refresh Login") }
-                        TextButton(onClick = { deleteCandidate = v }) { Text("Delete", color = RiviamigoTheme.tokens.statusDanger) }
+                        TextButton(onClick = { deleteCandidate = v }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }

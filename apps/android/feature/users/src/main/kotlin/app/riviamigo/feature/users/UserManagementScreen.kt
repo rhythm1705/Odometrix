@@ -1,21 +1,29 @@
 package app.riviamigo.feature.users
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.riviamigo.core.data.RiviamigoSessionRepository
 import app.riviamigo.core.data.TelemetryRepository
-import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.*
 import app.riviamigo.core.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
@@ -24,6 +32,7 @@ import javax.inject.Inject
 
 data class UsersUiState(
     val loading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val users: List<AdminUserSummary> = emptyList(),
     val invitations: List<AccountInvitationRecord> = emptyList(),
     val createdInviteUrl: String? = null,
@@ -41,16 +50,16 @@ class UsersViewModel @Inject constructor(
     val ui: StateFlow<UsersUiState> = _ui.asStateFlow()
     val sessionState = sessionRepo.state
 
-    fun load() {
+    fun load(userRefresh: Boolean = false) {
         viewModelScope.launch {
-            _ui.update { it.copy(loading = true, error = null) }
+            _ui.update { it.copy(loading = !userRefresh, isRefreshing = userRefresh, error = null) }
             runCatching {
                 val users = telemetryRepo.api.listAdminUsers()
                 val invites = telemetryRepo.api.listAccountInvitations()
                 users to invites
             }.fold(
-                onSuccess = { (u, inv) -> _ui.update { it.copy(loading = false, users = u, invitations = inv) } },
-                onFailure = { e -> _ui.update { it.copy(loading = false, error = e.message) } },
+                onSuccess = { (u, inv) -> _ui.update { it.copy(loading = false, isRefreshing = false, users = u, invitations = inv, error = null) } },
+                onFailure = { e -> _ui.update { it.copy(loading = false, isRefreshing = false, error = e.message ?: "Unable to load users") } },
             )
         }
     }
@@ -61,7 +70,7 @@ class UsersViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { telemetryRepo.api.createAccountInvitation(email.trim(), authMethods, vehicleIds) }
                 .onSuccess { rec ->
-                    val link = rec.url ?: rec.token?.let { "/activate#$it" }
+                    val link = rec.url ?: rec.resolvedToken?.let { "/activate#$it" }
                     _ui.update { it.copy(createdInviteUrl = link) }
                     load()
                 }
@@ -77,12 +86,16 @@ class UsersViewModel @Inject constructor(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UserManagementScreen(viewModel: UsersViewModel) {
+fun UserManagementScreen(
+    viewModel: UsersViewModel,
+    onBack: () -> Unit = {},
+) {
     val ui by viewModel.ui.collectAsState()
     val session by viewModel.sessionState.collectAsState()
-    val tokens = RiviamigoTheme.tokens
-    var tab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val scope = rememberCoroutineScope()
     var showInviteDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.load() }
@@ -92,70 +105,168 @@ fun UserManagementScreen(viewModel: UsersViewModel) {
         else ui.users.filter { it.email.contains(ui.search, true) || it.role.contains(ui.search, true) }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Users & Invitations", style = MaterialTheme.typography.headlineMedium)
-            Button(onClick = { showInviteDialog = true }) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Invite")
-            }
-        }
-        PrimaryTabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Users (${ui.users.size})") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Invitations (${ui.invitations.size})") })
-        }
-        if (ui.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            ui.createdInviteUrl?.let { url ->
-                item {
-                    Surface(shape = MaterialTheme.shapes.medium, color = tokens.accentMuted) {
-                        Text("One-time invite link: $url", style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth().padding(12.dp))
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = { Text("Users & Invitations") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showInviteDialog = true },
+                icon = { Icon(Icons.Rounded.PersonAdd, contentDescription = null) },
+                text = { Text("Invite") },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding),
+        ) {
+            PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+                Tab(
+                    selected = pagerState.currentPage == 0,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
+                    text = { Text("Users (${ui.users.size})") },
+                )
+                Tab(
+                    selected = pagerState.currentPage == 1,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
+                    text = { Text("Invitations (${ui.invitations.size})") },
+                )
             }
-            if (tab == 0) {
-                item {
-                    OutlinedTextField(
-                        value = ui.search,
-                        onValueChange = viewModel::updateSearch,
-                        placeholder = { Text("Search users…") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                items(filteredUsers, key = { it.id }) { u ->
-                    Surface(shape = MaterialTheme.shapes.medium, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
-                        ListItem(
-                            headlineContent = { Text(u.email) },
-                            supportingContent = { Text("${u.role} · ${if (u.isDisabled) "Disabled" else "Active"} · ${if (u.oidcLinked) "SSO linked" else "Password"}") },
-                            leadingContent = { Icon(Icons.Rounded.Person, contentDescription = null, tint = tokens.accent) },
-                        )
-                    }
-                }
-            } else {
-                items(ui.invitations, key = { it.id }) { inv ->
-                    Surface(shape = MaterialTheme.shapes.medium, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
-                        ListItem(
-                            headlineContent = { Text(inv.inviteeEmail) },
-                            supportingContent = { Text("Methods: ${inv.authMethods} · Expires: ${inv.expiresAt.take(10)}") },
-                            trailingContent = {
-                                if (inv.acceptedAt == null && inv.revokedAt == null) {
-                                    TextButton(onClick = { viewModel.revokeInvitation(inv.id) }) { Text("Revoke", color = tokens.statusDanger) }
+            Box(modifier = Modifier.fillMaxSize()) {
+                ExpressivePullToRefreshBox(
+                    isRefreshing = ui.isRefreshing,
+                    onRefresh = { viewModel.load(userRefresh = true) },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ui.error?.let { err ->
+                                item(key = "error") {
+                                    ExpressiveErrorCard(
+                                        title = "Couldn't load users",
+                                        message = err,
+                                        onRetry = { viewModel.load() },
+                                    )
                                 }
-                            },
-                        )
+                            }
+                            ui.createdInviteUrl?.let { url ->
+                                item(key = "invite-url") {
+                                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
+                                        Text(
+                                            text = "One-time invite link: $url",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (page == 0) {
+                                item(key = "search") {
+                                    OutlinedTextField(
+                                        value = ui.search,
+                                        onValueChange = viewModel::updateSearch,
+                                        placeholder = { Text("Search users") },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                        trailingIcon = if (ui.search.isNotEmpty()) {
+                                            {
+                                                IconButton(onClick = { viewModel.updateSearch("") }) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                                }
+                                            }
+                                        } else null,
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(999.dp),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                items(filteredUsers, key = { it.id }) { u ->
+                                    val tokens = RiviamigoTheme.tokens
+                                    val statusColor = if (u.isDisabled) tokens.statusDanger else tokens.statusPositive
+                                    ExpressiveCard(modifier = Modifier.animateItem()) {
+                                        ListItem(
+                                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                            headlineContent = { Text(u.email) },
+                                            supportingContent = {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(
+                                                        text = if (u.isDisabled) "Disabled" else "Active",
+                                                        color = statusColor,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                    )
+                                                    Text(
+                                                        text = "· ${u.role} · ${u.vehicleCount} vehicle${if (u.vehicleCount == 1) "" else "s"}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            },
+                                            leadingContent = {
+                                                ExpressiveIconBadge(
+                                                    icon = Icons.Rounded.Person,
+                                                    containerColor = statusColor.copy(alpha = 0.16f),
+                                                    contentColor = statusColor,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            } else {
+                                if (ui.invitations.isEmpty() && !ui.loading) {
+                                    item(key = "empty-invites") {
+                                        ExpressiveEmptyState(
+                                            icon = Icons.Rounded.MarkEmailUnread,
+                                            title = "No invitations",
+                                    message = "Tap Invite to generate a one-time onboarding link for a family member or driver.",
+                                )
+                            }
+                        }
+                        items(ui.invitations, key = { it.id }) { inv ->
+                            ExpressiveCard(modifier = Modifier.animateItem()) {
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    headlineContent = { Text(inv.inviteeEmail) },
+                                    supportingContent = { Text("Methods: ${inv.authMethods} · Expires: ${inv.expiresAt.take(10)}") },
+                                    trailingContent = {
+                                        if (inv.acceptedAt == null && inv.revokedAt == null) {
+                                            TextButton(onClick = { viewModel.revokeInvitation(inv.id) }) {
+                                                Text("Revoke", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                                }
+                            }
+                        }
                     }
+                }
+                if (ui.loading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter),
+                    )
                 }
             }
         }
@@ -170,10 +281,21 @@ fun UserManagementScreen(viewModel: UsersViewModel) {
             title = { Text("Invite User") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true)
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                    )
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         listOf("both" to "Both", "password" to "Pass", "sso" to "SSO").forEachIndexed { idx, (k, l) ->
-                            SegmentedButton(selected = authMethods == k, onClick = { authMethods = k }, shape = SegmentedButtonDefaults.itemShape(idx, 3)) { Text(l) }
+                            SegmentedButton(
+                                selected = authMethods == k,
+                                onClick = { authMethods = k },
+                                shape = SegmentedButtonDefaults.itemShape(idx, 3),
+                            ) { Text(l) }
                         }
                     }
                     session.vehicles.forEach { v ->
@@ -194,7 +316,7 @@ fun UserManagementScreen(viewModel: UsersViewModel) {
                         showInviteDialog = false
                     },
                     enabled = email.contains('@'),
-                ) { Text("Create Invite Link") }
+                ) { Text("Create Invite") }
             },
             dismissButton = { TextButton(onClick = { showInviteDialog = false }) { Text("Cancel") } },
         )

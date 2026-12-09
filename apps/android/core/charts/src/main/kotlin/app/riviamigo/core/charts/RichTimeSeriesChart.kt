@@ -1,13 +1,17 @@
 package app.riviamigo.core.charts
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,22 +20,20 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.riviamigo.core.designsystem.RiviamigoTheme
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 enum class SeriesMark {
     LINE,
@@ -119,48 +121,85 @@ fun RichTimeSeriesChart(
     val rightMax = (y2Bounds.max ?: (rightVals.maxOrNull() ?: 100.0)).let { if (it <= rightMin) rightMin + 1.0 else it }
     val hasRightAxis = rightVals.isNotEmpty()
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Active scrub readout strip
-        val inspectedX = syncState.activeX
-        if (inspectedX != null && smoothedSeries.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = tokens.bgElevated,
-                border = BorderStroke(1.dp, tokens.borderDefault),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = xLabelFormatter(inspectedX),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textSecondary,
-                    )
-                    smoothedSeries.take(4).forEach { s ->
-                        val nearest = s.samples.minByOrNull { abs(it.x - inspectedX) }
-                        val valText = nearest?.y?.let { "%.1f%s".format(it, if (s.unit.isNotEmpty()) " ${s.unit}" else "") } ?: "—"
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(8.dp).padding(1.dp)) {
-                                Canvas(Modifier.fillMaxSize()) { drawCircle(s.color) }
-                            }
-                            Text(
-                                text = valText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = tokens.textPrimary,
-                            )
-                        }
-                    }
-                }
+    val canUseVicoLine = remember(smoothedSeries, hasRightAxis, onBarTap) {
+        !hasRightAxis &&
+            onBarTap == null &&
+            smoothedSeries.isNotEmpty() &&
+            smoothedSeries.all { s ->
+                s.mark == SeriesMark.LINE &&
+                    s.samples.count { it.x.isFinite() && it.y != null && it.y.isFinite() } >= 2
             }
-        }
+    }
 
+    // Key entrance reveal stably on series IDs & sample counts so scrubbing/recomposition NEVER replays reveal
+    val revealKey = remember(series) {
+        series.map { Triple(it.id, it.samples.size, it.samples.firstOrNull()?.x) }
+    }
+    var revealTarget by remember(revealKey) { mutableFloatStateOf(0f) }
+    LaunchedEffect(revealKey) { revealTarget = 1f }
+    val revealProgress by animateFloatAsState(
+        targetValue = revealTarget,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "chart-reveal",
+    )
+
+    val inspectedX = syncState.activeX
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Fixed-height chart container — scrub readout floats as an overlay inside this Box
+        // so dragging NEVER shifts vertical layout height or causes screen flicker.
         Box(modifier = Modifier.fillMaxWidth().height(height)) {
             if (allX.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("No telemetry samples in timeframe", style = MaterialTheme.typography.bodySmall, color = tokens.textTertiary)
+                }
+            } else if (canUseVicoLine) {
+                val immutableSeries = remember(smoothedSeries) { smoothedSeries.toImmutableList() }
+                VicoTimeSeriesLineChart(
+                    series = immutableSeries,
+                    height = height,
+                    smooth = smoothing != SmoothingLevel.OFF,
+                    showGrid = showGrid,
+                    yBounds = yBounds,
+                    xLabelFormatter = xLabelFormatter,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Transparent scrub/cursor overlay so multi-chart synchronized scrubbing still works seamlessly
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(xMin, xMax, smoothedSeries) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {},
+                                onHorizontalDrag = { change, _ ->
+                                    val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    val xVal = xMin + frac * (xMax - xMin)
+                                    syncState.activeX = xVal
+                                    val first = smoothedSeries.firstOrNull()?.samples.orEmpty()
+                                    syncState.activeIndex = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                                },
+                            )
+                        }
+                        .pointerInput(xMin, xMax, smoothedSeries) {
+                            detectTapGestures { offset ->
+                                val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val xVal = xMin + frac * (xMax - xMin)
+                                syncState.activeX = xVal
+                                val first = smoothedSeries.firstOrNull()?.samples.orEmpty()
+                                syncState.activeIndex = first.indices.minByOrNull { abs(first[it].x - xVal) }
+                            }
+                        },
+                ) {
+                    if (inspectedX != null) {
+                        val cx = (((inspectedX - xMin) / (xMax - xMin)).toFloat().coerceIn(0f, 1f)) * size.width
+                        drawLine(
+                            color = tokens.textSecondary.copy(alpha = 0.65f),
+                            start = Offset(cx, 8.dp.toPx()),
+                            end = Offset(cx, size.height - 20.dp.toPx()),
+                            strokeWidth = 1.2.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                        )
+                    }
                 }
             } else {
                 Canvas(
@@ -222,6 +261,7 @@ fun RichTimeSeriesChart(
                         }
                     }
 
+                    clipRect(right = leftPad + plotW * revealProgress) {
                     smoothedSeries.forEach { s ->
                         when (s.mark) {
                             SeriesMark.BAR -> {
@@ -342,6 +382,7 @@ fun RichTimeSeriesChart(
                             }
                         }
                     }
+                    }
 
                     // Active cursor line
                     if (inspectedX != null) {
@@ -353,6 +394,52 @@ fun RichTimeSeriesChart(
                             strokeWidth = 1.2.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
                         )
+                    }
+                }
+            }
+
+            // Floating scrub readout pill overlaid inside the fixed-height chart Box
+            // so touching or dragging NEVER alters layout height.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = inspectedX != null && smoothedSeries.isNotEmpty(),
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                if (inspectedX != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 2.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = xLabelFormatter(inspectedX),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            smoothedSeries.take(4).forEach { s ->
+                                val nearest = s.samples.minByOrNull { abs(it.x - inspectedX) }
+                                val valText = nearest?.y?.let { "%.1f%s".format(it, if (s.unit.isNotEmpty()) " ${s.unit}" else "") } ?: "—"
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(Modifier.size(8.dp).padding(1.dp)) {
+                                        Canvas(Modifier.fillMaxSize()) { drawCircle(s.color) }
+                                    }
+                                    Text(
+                                        text = valText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -376,56 +463,6 @@ fun RichTimeSeriesChart(
                     color = tokens.statusInfo,
                 )
             }
-        }
-    }
-}
-
-@Composable
-fun MiniSparkline(
-    values: List<Double>,
-    color: Color,
-    mode: String = "area", // line | area | bar | daily_delta
-    modifier: Modifier = Modifier,
-) {
-    if (values.size < 2) return
-    val minV = values.min()
-    val maxV = values.max().let { if (it <= minV) minV + 1.0 else it }
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        if (mode == "bar" || mode == "daily_delta") {
-            val barW = (w / values.size * 0.6f).coerceAtLeast(2f)
-            values.forEachIndexed { idx, v ->
-                val norm = ((v - minV) / (maxV - minV)).toFloat().coerceIn(0.08f, 1f)
-                val x = (idx.toFloat() / values.size) * w + barW * 0.25f
-                val top = h * (1f - norm * 0.7f)
-                drawRect(
-                    color = color.copy(alpha = 0.22f),
-                    topLeft = Offset(x, top),
-                    size = Size(barW, h - top),
-                )
-            }
-        } else {
-            val pts = values.mapIndexed { idx, v ->
-                val x = (idx.toFloat() / (values.size - 1)) * w
-                val norm = ((v - minV) / (maxV - minV)).toFloat().coerceIn(0f, 1f)
-                Offset(x, h * (0.85f - norm * 0.65f))
-            }
-            val path = ChartSmoothing.buildMonotoneCubicPath(pts)
-            if (mode == "area") {
-                val fill = Path().apply {
-                    addPath(path)
-                    lineTo(w, h)
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(
-                    fill,
-                    brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.18f), Color.Transparent)),
-                )
-            }
-            drawPath(path, color = color.copy(alpha = 0.45f), style = Stroke(width = 1.6.dp.toPx()))
         }
     }
 }

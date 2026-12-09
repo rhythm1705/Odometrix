@@ -518,10 +518,35 @@ data class ExtendedHealthTelemetry(
 
 @Serializable
 data class FirmwareHistoryEntry(
-    val version: String,
+    val version: String? = null,
     @SerialName("installed_at") val installedAt: String? = null,
     @SerialName("observed_until") val observedUntil: String? = null,
     @SerialName("first_seen_at") val firstSeenAt: String? = null,
+)
+
+@Serializable
+data class VehicleHealthTires(
+    val ts: String? = null,
+    @SerialName("tire_fl_psi") val tireFlPsi: Double? = null,
+    @SerialName("tire_fr_psi") val tireFrPsi: Double? = null,
+    @SerialName("tire_rl_psi") val tireRlPsi: Double? = null,
+    @SerialName("tire_rr_psi") val tireRrPsi: Double? = null,
+    @SerialName("tire_fl_status") val tireFlStatus: String? = null,
+    @SerialName("tire_fr_status") val tireFrStatus: String? = null,
+    @SerialName("tire_rl_status") val tireRlStatus: String? = null,
+    @SerialName("tire_rr_status") val tireRrStatus: String? = null,
+)
+
+@Serializable
+data class VehicleHealthClosures(
+    val ts: String? = null,
+    @SerialName("closure_frunk_closed") val closureFrunkClosed: Boolean? = null,
+    @SerialName("closure_liftgate_closed") val closureLiftgateClosed: Boolean? = null,
+    @SerialName("closure_tailgate_closed") val closureTailgateClosed: Boolean? = null,
+    @SerialName("door_front_left_closed") val doorFrontLeftClosed: Boolean? = null,
+    @SerialName("door_front_right_closed") val doorFrontRightClosed: Boolean? = null,
+    @SerialName("door_rear_left_closed") val doorRearLeftClosed: Boolean? = null,
+    @SerialName("door_rear_right_closed") val doorRearRightClosed: Boolean? = null,
 )
 
 @Serializable
@@ -531,6 +556,8 @@ data class VehicleHealthResponse(
     @SerialName("generated_at") val generatedAt: String? = null,
     val runtime: VehicleHealthRuntime? = null,
     val latest: VehicleHealthLatest? = null,
+    val tires: VehicleHealthTires? = null,
+    val closures: VehicleHealthClosures? = null,
     @SerialName("current_software_version") val currentSoftwareVersion: String? = null,
     @SerialName("ota_release_notes_url") val otaReleaseNotesUrl: String? = null,
     @SerialName("thermal_events_30d") val thermalEvents30d: Int = 0,

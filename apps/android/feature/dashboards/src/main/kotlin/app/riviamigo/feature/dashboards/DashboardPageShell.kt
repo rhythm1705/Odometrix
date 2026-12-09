@@ -1,9 +1,14 @@
 package app.riviamigo.feature.dashboards
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -26,6 +31,9 @@ import javax.inject.Inject
 
 data class DashboardUiState(
     val loading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val loadedVehicleId: String? = null,
+    val loadedSlug: String? = null,
     val error: String? = null,
     val dashboard: DashboardRecord = BundledCatalogs.defaultDashboardForSlug("dashboard"),
     val editMode: Boolean = false,
@@ -57,9 +65,22 @@ class DashboardViewModel @Inject constructor(
     val liveNavigation = liveClient.navigation
     val localPrefs = appPrefs.preferences.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalAppPreferences())
 
-    fun loadDashboard(slug: String, vehicleId: String, timeframe: TimeframeBounds) {
+    fun loadDashboard(slug: String, vehicleId: String, timeframe: TimeframeBounds, isRefresh: Boolean = false) {
         viewModelScope.launch {
-            _ui.update { it.copy(loading = true, error = null) }
+            val vehicleChanged = _ui.value.loadedVehicleId != null && _ui.value.loadedVehicleId != vehicleId
+            _ui.update { cur ->
+                cur.copy(
+                    loading = !isRefresh,
+                    isRefreshing = isRefresh,
+                    error = null,
+                    overview = if (vehicleChanged) null else cur.overview,
+                    batteryHealth = if (vehicleChanged) null else cur.batteryHealth,
+                    chargingSummary = if (vehicleChanged) null else cur.chargingSummary,
+                    efficiencySummary = if (vehicleChanged) null else cur.efficiencySummary,
+                    liveChargeSession = if (vehicleChanged) null else cur.liveChargeSession,
+                    chartSeries = if (vehicleChanged) emptyList() else cur.chartSeries,
+                )
+            }
             val record = telemetryRepo.getDashboardBySlug(slug)
             val favorites = runCatching { telemetryRepo.api.getChartFavorites().chartFavorites }.getOrDefault(emptyMap())
             val defaultChart = record.config.widgets
@@ -81,6 +102,9 @@ class DashboardViewModel @Inject constructor(
             _ui.update {
                 it.copy(
                     loading = false,
+                    isRefreshing = false,
+                    loadedVehicleId = vehicleId,
+                    loadedSlug = slug,
                     dashboard = record,
                     overview = overview,
                     batteryHealth = battery,
@@ -229,21 +253,57 @@ class DashboardViewModel @Inject constructor(
     }
 }
 
+private sealed interface WidgetRowItem {
+    val key: String
+    data class Single(val widget: DashboardWidgetConfig) : WidgetRowItem {
+        override val key: String get() = widget.id
+    }
+    data class SensorPair(val left: DashboardWidgetConfig, val right: DashboardWidgetConfig?) : WidgetRowItem {
+        override val key: String get() = "${left.id}_${right?.id ?: "end"}"
+    }
+}
+
+private fun groupWidgetsForPhone(widgets: List<DashboardWidgetConfig>, editMode: Boolean): List<WidgetRowItem> {
+    if (editMode) return widgets.map { WidgetRowItem.Single(it) }
+    val out = mutableListOf<WidgetRowItem>()
+    var i = 0
+    while (i < widgets.size) {
+        val cur = widgets[i]
+        val isSensor = cur.componentType in setOf("sensor", "battery", "charging")
+        if (isSensor) {
+            val next = widgets.getOrNull(i + 1)
+            if (next != null && next.componentType in setOf("sensor", "battery", "charging")) {
+                out += WidgetRowItem.SensorPair(cur, next)
+                i += 2
+            } else {
+                out += WidgetRowItem.SensorPair(cur, null)
+                i += 1
+            }
+        } else {
+            out += WidgetRowItem.Single(cur)
+            i += 1
+        }
+    }
+    return out
+}
+
 /**
- * Shared dashboard page shell (`DashboardPageShell`):
- * - Vehicle switcher, Efficiency display toggle, Date range picker, Edit dashboard action
- * - Renders Dashboard Schema v2 widgets responsively, honoring conditional visibility rules
- * - Includes interactive Grid Editor mode with Scenario Preview, Widget Palette, and YAML Export/Import
+ * Shared native Material 3 Expressive dashboard page shell:
+ * - Compact native filter/control chips (Vehicle, Efficiency unit toggle, Date range, Edit)
+ * - Groups adjacent sensor chips into 2-column rows on phones
+ * - Supports interactive Grid Editor mode with Scenario Preview and Widget Palette
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DashboardPageShell(
     slug: String,
     title: String,
     viewModel: DashboardViewModel,
+    showTitle: Boolean = true,
     showEfficiencyToggle: Boolean = false,
     extraHeaderContent: (@Composable () -> Unit)? = null,
     extraBottomContent: (@Composable () -> Unit)? = null,
+    onRefreshExtra: (() -> Unit)? = null,
     onOpenPhantomDrain: (() -> Unit)? = null,
     onOpenChartEditor: ((String?) -> Unit)? = null,
 ) {
@@ -285,87 +345,166 @@ fun DashboardPageShell(
         else -> liveStatus?.isPluggedIn == true
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val visibleWidgets = remember(ui.dashboard.config.widgets, effectivePlugged) {
+        ui.dashboard.config.widgets.filter { w ->
+            w.visibility.all { rule ->
+                when (rule.type) {
+                    "vehicle-connection" -> when (rule.value) {
+                        "plugged" -> effectivePlugged
+                        "unplugged" -> !effectivePlugged
+                        else -> true
+                    }
+                    else -> true
+                }
+            }
+        }
+    }
+    val groupedRows = remember(visibleWidgets, ui.editMode) {
+        groupWidgetsForPhone(visibleWidgets, ui.editMode)
+    }
+
+    val themedChartSeries = remember(ui.chartSeries, tokens.accent) {
+        ui.chartSeries.map { it.copy(color = tokens.accent) }
+    }
+    val hasLoadedCurrentSlug = ui.loadedSlug == slug && ui.loadedVehicleId == vehicle?.id
+
+    ExpressivePullToRefreshBox(
+        isRefreshing = ui.isRefreshing,
+        onRefresh = {
+            vehicle?.id?.let { viewModel.loadDashboard(slug, it, timeframe, isRefresh = true) }
+            onRefreshExtra?.invoke()
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (ui.loading && !hasLoadedCurrentSlug && ui.loadedVehicleId != vehicle?.id) {
+            ExpressiveLoadingSkeleton(
+                showHeroCard = slug == "dashboard",
+                cardCount = 2,
+                loadingLabel = "Loading $title…",
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Toolbar header row
             item(key = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(title, style = MaterialTheme.typography.headlineMedium, color = tokens.textPrimary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (onOpenPhantomDrain != null) {
-                                FilledTonalButton(onClick = onOpenPhantomDrain) {
-                                    Text("Phantom Drain")
-                                }
-                            }
-                            if (localPrefs.showDashboardEditButton) {
-                                IconButton(onClick = { viewModel.toggleEditMode(!ui.editMode) }) {
-                                    Icon(
-                                        imageVector = if (ui.editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                                        contentDescription = if (ui.editMode) "Done editing" else "Edit dashboard",
-                                        tint = if (ui.editMode) tokens.accent else tokens.textSecondary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Controls bar: Vehicle switcher, Efficiency toggle, Date range picker
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (session.vehicles.size > 1) {
-                            AssistChip(
-                                onClick = { showVehiclePicker = true },
-                                label = { Text(vehicle?.effectiveName ?: "Vehicle") },
-                                leadingIcon = { Icon(Icons.Rounded.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            )
-                        }
-                        if (showEfficiencyToggle && units.mode != "custom") {
-                            AssistChip(
-                                onClick = { viewModel.toggleEfficiencyDisplay() },
-                                label = {
-                                    Text(
-                                        if (localPrefs.efficiencyDisplayOverride == "energy_per_distance") "Wh/mi" else "mi/kWh",
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            )
-                        }
-                        if (ui.dashboard.config.controls.dateRange) {
-                            AssistChip(
-                                onClick = { showDatePicker = true },
-                                label = { Text(timeframe.preset.uppercase()) },
-                                leadingIcon = { Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            )
-                        }
-                    }
-
-                    if (ui.editMode) {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = tokens.bgElevated,
-                            border = BorderStroke(1.dp, tokens.borderAccent),
+                    if (showTitle || onOpenPhantomDrain != null || localPrefs.showDashboardEditButton) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Dashboard Edit Mode", style = MaterialTheme.typography.labelLarge, color = tokens.accent)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedButton(onClick = { showWidgetPalette = true }) { Text("+ Widget") }
-                                        Button(onClick = { viewModel.saveDashboardEdits() }) { Text("Save") }
+                            if (showTitle) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            } else {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    if (session.vehicles.size > 1) {
+                                        AssistChip(
+                                            onClick = { showVehiclePicker = true },
+                                            label = { Text(vehicle?.effectiveName ?: "Vehicle") },
+                                            leadingIcon = { Icon(Icons.Rounded.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        )
+                                    }
+                                    if (showEfficiencyToggle && units.mode != "custom") {
+                                        AssistChip(
+                                            onClick = { viewModel.toggleEfficiencyDisplay() },
+                                            label = {
+                                                Text(
+                                                    if (localPrefs.efficiencyDisplayOverride == "energy_per_distance") "Wh/mi" else "mi/kWh",
+                                                )
+                                            },
+                                            leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        )
+                                    }
+                                    if (ui.dashboard.config.controls.dateRange) {
+                                        AssistChip(
+                                            onClick = { showDatePicker = true },
+                                            label = { Text(timeframe.preset.uppercase()) },
+                                            leadingIcon = { Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        )
                                     }
                                 }
-                                // Conditional scenario preview segmented toggle
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (onOpenPhantomDrain != null) {
+                                    FilledTonalButton(
+                                        onClick = onOpenPhantomDrain,
+                                        shape = RoundedCornerShape(999.dp),
+                                    ) {
+                                        Text("Phantom Drain")
+                                    }
+                                }
+                                if (localPrefs.showDashboardEditButton) {
+                                    IconButton(onClick = { viewModel.toggleEditMode(!ui.editMode) }) {
+                                        Icon(
+                                            imageVector = if (ui.editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                                            contentDescription = if (ui.editMode) "Done editing" else "Edit dashboard",
+                                            tint = if (ui.editMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (showTitle) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (session.vehicles.size > 1) {
+                                AssistChip(
+                                    onClick = { showVehiclePicker = true },
+                                    label = { Text(vehicle?.effectiveName ?: "Vehicle") },
+                                    leadingIcon = { Icon(Icons.Rounded.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                )
+                            }
+                            if (showEfficiencyToggle && units.mode != "custom") {
+                                AssistChip(
+                                    onClick = { viewModel.toggleEfficiencyDisplay() },
+                                    label = {
+                                        Text(
+                                            if (localPrefs.efficiencyDisplayOverride == "energy_per_distance") "Wh/mi" else "mi/kWh",
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                )
+                            }
+                            if (ui.dashboard.config.controls.dateRange) {
+                                AssistChip(
+                                    onClick = { showDatePicker = true },
+                                    label = { Text(timeframe.preset.uppercase()) },
+                                    leadingIcon = { Icon(Icons.Rounded.DateRange, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = ui.editMode,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        ExpressiveCard(emphasized = true) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Dashboard Edit Mode", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { showWidgetPalette = true }, shape = RoundedCornerShape(999.dp)) { Text("+ Widget") }
+                                        Button(onClick = { viewModel.saveDashboardEdits() }, shape = RoundedCornerShape(999.dp)) { Text("Save") }
+                                    }
+                                }
                                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                                     listOf("live" to "Live", "plugged" to "Plugged", "unplugged" to "Unplugged").forEachIndexed { idx, (key, lbl) ->
                                         SegmentedButton(
@@ -383,128 +522,135 @@ fun DashboardPageShell(
                 }
             }
 
-            if (ui.loading) {
-                item(key = "loading") {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = tokens.accent)
-                }
-            }
-
-            // Render visible widgets (grouping adjacent sensor chips into 2-column rows on phones)
-            val visibleWidgets = ui.dashboard.config.widgets.filter { w ->
-                w.visibility.all { rule ->
-                    when (rule.type) {
-                        "vehicle-connection" -> when (rule.value) {
-                            "plugged" -> effectivePlugged
-                            "unplugged" -> !effectivePlugged
-                            else -> true
-                        }
-                        else -> true
-                    }
-                }
-            }
-
-            items(visibleWidgets, key = { it.id }) { widget ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (ui.editMode) {
+            items(groupedRows, key = { it.key }) { row ->
+                when (row) {
+                    is WidgetRowItem.SensorPair -> {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (widget.fixedSize) {
-                                Icon(Icons.Rounded.Lock, contentDescription = "Fixed size", tint = tokens.textTertiary, modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = { viewModel.moveWidgetUp(widget.id) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = { viewModel.removeWidget(widget.id) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete widget", tint = tokens.statusDanger, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-
-                    when (widget.componentType) {
-                        "custom" -> when (widget.definitionId) {
-                            "overview.vehicle" -> OverviewVehicleWidget(
-                                vehicle = vehicle,
-                                status = liveStatus ?: ui.overview?.live?.toVehicleStatus(vehicle?.id.orEmpty()),
-                                navigation = liveNav,
-                                serverBaseUrl = session.activeServer?.baseUrl,
-                                units = units,
-                                overviewView = session.preferences.overviewView,
-                                mapExpanded = session.preferences.overviewMapExpanded,
-                                onToggleView = { v -> viewModel.viewModelScope.launch { viewModel.sessionRepo.updateOverviewView(v) } },
-                                onToggleMapExpanded = { exp -> viewModel.viewModelScope.launch { viewModel.sessionRepo.updateOverviewMapExpanded(exp) } },
-                            )
-                            "charging.connection" -> ChargingConnectionWidget(
-                                vehicle = vehicle,
-                                status = liveStatus,
-                                liveSession = ui.liveChargeSession,
-                                serverBaseUrl = session.activeServer?.baseUrl,
-                                units = units,
-                            )
-                            "vehicle.warnings" -> ActiveWarningsWidget(status = liveStatus)
-                            "charging.networks" -> NetworkBreakdownWidget(networks = ui.chargingSummary?.networks.orEmpty())
-                            else -> Unit
-                        }
-                        "sensor", "battery", "charging" -> {
-                            val def = BundledCatalogs.sensorDefinitions.firstOrNull { it.id == widget.definitionId }
-                            val formatted = formatSensorValue(
-                                defId = widget.definitionId,
-                                battery = ui.batteryHealth,
-                                charging = ui.chargingSummary,
-                                efficiency = ui.efficiencySummary,
+                            RenderSensorWidget(
+                                widget = row.left,
+                                ui = ui,
                                 units = units,
                                 effOverride = localPrefs.efficiencyDisplayOverride,
+                                modifier = Modifier.weight(1f),
                             )
-                            SensorChipCard(
-                                label = widget.title ?: def?.label ?: widget.definitionId,
-                                value = formatted,
-                                iconName = widget.icon ?: def?.icon,
-                                seriesSlot = def?.seriesSlot ?: "series-01",
-                            )
+                            if (row.right != null) {
+                                RenderSensorWidget(
+                                    widget = row.right,
+                                    ui = ui,
+                                    units = units,
+                                    effOverride = localPrefs.efficiencyDisplayOverride,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
-                        "chart" -> {
-                            val activeSlug = ui.selectedChartSlug
-                            val chartTitle = BundledCatalogs.bundledChartSlugs.firstOrNull { it.first == activeSlug }?.second ?: activeSlug
-                            val isFav = ui.chartFavorites[widget.managedKey ?: widget.id] == activeSlug
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = tokens.bgSurface,
-                                border = BorderStroke(1.dp, tokens.borderDefault),
-                            ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(
+                    }
+                    is WidgetRowItem.Single -> {
+                        val widget = row.widget
+                        Column(
+                            modifier = Modifier.animateItem(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (ui.editMode) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (widget.fixedSize) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = "Fixed size", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(onClick = { viewModel.moveWidgetUp(widget.id) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(onClick = { viewModel.removeWidget(widget.id) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete widget", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+
+                            when (widget.componentType) {
+                                "custom" -> when (widget.definitionId) {
+                                    "overview.vehicle" -> OverviewVehicleWidget(
+                                        vehicle = vehicle,
+                                        status = liveStatus ?: ui.overview?.live?.toVehicleStatus(vehicle?.id.orEmpty()),
+                                        navigation = liveNav,
+                                        serverBaseUrl = session.activeServer?.baseUrl,
+                                        units = units,
+                                        overviewView = session.preferences.overviewView,
+                                        mapExpanded = session.preferences.overviewMapExpanded,
+                                        mapStyle = session.preferences.mapStyle,
+                                        onToggleView = { v -> viewModel.viewModelScope.launch { viewModel.sessionRepo.updateOverviewView(v) } },
+                                        onToggleMapExpanded = { exp -> viewModel.viewModelScope.launch { viewModel.sessionRepo.updateOverviewMapExpanded(exp) } },
+                                    )
+                                    "charging.connection" -> ChargingConnectionWidget(
+                                        vehicle = vehicle,
+                                        status = liveStatus,
+                                        liveSession = ui.liveChargeSession,
+                                        serverBaseUrl = session.activeServer?.baseUrl,
+                                        units = units,
+                                    )
+                                    "vehicle.warnings" -> ActiveWarningsWidget(status = liveStatus)
+                                    "charging.networks" -> NetworkBreakdownWidget(networks = ui.chargingSummary?.networks.orEmpty())
+                                    else -> Unit
+                                }
+                                "sensor", "battery", "charging" -> {
+                                    RenderSensorWidget(
+                                        widget = widget,
+                                        ui = ui,
+                                        units = units,
+                                        effOverride = localPrefs.efficiencyDisplayOverride,
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        TextButton(onClick = { showChartPicker = true }) {
-                                            Text(chartTitle, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                                        }
-                                        Row {
-                                            IconButton(onClick = { viewModel.toggleFavoriteChart(widget.managedKey ?: widget.id, activeSlug) }) {
-                                                Icon(
-                                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                                    contentDescription = "Favorite chart",
-                                                    tint = if (isFav) tokens.accent else tokens.textTertiary,
-                                                )
+                                    )
+                                }
+                                "chart" -> {
+                                    val activeSlug = ui.selectedChartSlug
+                                    val chartTitle = BundledCatalogs.bundledChartSlugs.firstOrNull { it.first == activeSlug }?.second ?: activeSlug
+                                    val isFav = ui.chartFavorites[widget.managedKey ?: widget.id] == activeSlug
+                                    ExpressiveCard {
+                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                TextButton(
+                                                    onClick = { showChartPicker = true },
+                                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                                ) {
+                                                    Text(chartTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                                                }
+                                                Row {
+                                                    IconButton(onClick = { viewModel.toggleFavoriteChart(widget.managedKey ?: widget.id, activeSlug) }) {
+                                                        Icon(
+                                                            imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                                            contentDescription = "Favorite chart",
+                                                            tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    IconButton(onClick = { showChartSettings = true }) {
+                                                        Icon(Icons.Rounded.Tune, contentDescription = "Chart settings")
+                                                    }
+                                                    IconButton(onClick = { showFullscreenChart = true }) {
+                                                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Fullscreen chart")
+                                                    }
+                                                }
                                             }
-                                            IconButton(onClick = { showChartSettings = true }) {
-                                                Icon(Icons.Rounded.Tune, contentDescription = "Chart settings", tint = tokens.textSecondary)
-                                            }
-                                            IconButton(onClick = { showFullscreenChart = true }) {
-                                                Icon(Icons.Rounded.OpenInFull, contentDescription = "Fullscreen chart", tint = tokens.textSecondary)
-                                            }
+                                            RichTimeSeriesChart(
+                                                series = themedChartSeries,
+                                                smoothing = smoothing,
+                                                showReadings = showReadings,
+                                                yBounds = yBounds,
+                                            )
                                         }
                                     }
-                                    RichTimeSeriesChart(
-                                        series = ui.chartSeries.map { it.copy(color = tokens.accent) },
-                                        smoothing = smoothing,
-                                        showReadings = showReadings,
-                                        yBounds = yBounds,
-                                    )
                                 }
                             }
                         }
@@ -516,6 +662,11 @@ fun DashboardPageShell(
                 item(key = "extra-bottom") { extraBottomContent() }
             }
         }
+        }
+        NonShiftingTopProgressBar(
+            visible = ui.loading && !ui.isRefreshing,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 
     if (showVehiclePicker) {
@@ -570,7 +721,7 @@ fun DashboardPageShell(
             onDismiss = { showFullscreenChart = false },
         ) { mod ->
             RichTimeSeriesChart(
-                series = ui.chartSeries.map { it.copy(color = tokens.accent) },
+                series = themedChartSeries,
                 height = 380.dp,
                 smoothing = smoothing,
                 showReadings = showReadings,
@@ -601,6 +752,54 @@ fun DashboardPageShell(
             onDismiss = { showWidgetPalette = false },
         )
     }
+}
+
+@Composable
+private fun RenderSensorWidget(
+    widget: DashboardWidgetConfig,
+    ui: DashboardUiState,
+    units: UnitPreferences,
+    effOverride: String?,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = RiviamigoTheme.tokens
+    val def = BundledCatalogs.sensorDefinitions.firstOrNull { it.id == widget.definitionId }
+    val formatted = formatSensorValue(
+        defId = widget.definitionId,
+        battery = ui.batteryHealth,
+        charging = ui.chargingSummary,
+        efficiency = ui.efficiencySummary,
+        units = units,
+        effOverride = effOverride,
+    )
+    val semanticColor = when (widget.definitionId) {
+        "battery_health_pct" -> batteryHealthStatusColor(ui.batteryHealth?.healthPct)
+        "estimated_degradation_pct" -> ui.batteryHealth?.estimatedDegradationPct?.let { deg ->
+            when {
+                deg <= 5.0 -> tokens.statusPositive
+                deg <= 12.0 -> tokens.statusWarning
+                else -> tokens.statusDanger
+            }
+        }
+        "avg_efficiency" -> efficiencyStatusColor(ui.efficiencySummary?.avgEfficiencyWhMi)
+        "battery_charge_efficiency", "charging_efficiency_summary" ->
+            (ui.batteryHealth?.chargeEfficiencyPct ?: ui.chargingSummary?.chargingEfficiencyPct)?.let { eff ->
+                when {
+                    eff >= 88.0 -> tokens.statusPositive
+                    eff >= 78.0 -> tokens.statusWarning
+                    else -> tokens.statusDanger
+                }
+            }
+        else -> null
+    }
+    SensorChipCard(
+        label = widget.title ?: def?.label ?: widget.definitionId,
+        value = formatted,
+        iconName = widget.icon ?: def?.icon,
+        seriesSlot = def?.seriesSlot ?: "series-01",
+        valueColorOverride = semanticColor,
+        modifier = modifier,
+    )
 }
 
 private fun formatSensorValue(

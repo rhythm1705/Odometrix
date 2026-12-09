@@ -1,22 +1,30 @@
 package app.riviamigo.feature.connect
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.riviamigo.core.data.RiviamigoSessionRepository
-import app.riviamigo.core.designsystem.AssistantWave
-import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.*
 import app.riviamigo.core.model.*
 import app.riviamigo.core.network.RiviamigoApiClient
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -136,7 +144,6 @@ class ConnectViewModel @Inject constructor(
         sessionRepo.refreshVehicles()
         sessionRepo.selectVehicle(vehicleId)
         _ui.update { it.copy(loading = false, step = ConnectStep.SUCCESS, connectedVehicleId = vehicleId) }
-        // Poll first telemetry status in background so UI never blocks
         viewModelScope.launch {
             repeat(10) {
                 val status = runCatching { api.getVehicleStatus(vehicleId) }.getOrNull()
@@ -158,42 +165,50 @@ fun NoVehicleEmptyState(
     onRetryClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = RiviamigoTheme.tokens
-    Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = tokens.bgSurface,
-            border = BorderStroke(1.dp, tokens.borderDefault),
-        ) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        ExpressiveCard {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Rounded.ElectricCar, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(48.dp))
-                Text(
-                    if (errorMessage != null) "Could Not Load Vehicles" else "No Rivian Connected Yet",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = tokens.textPrimary,
+                ExpressiveIconBadge(
+                    icon = Icons.Rounded.ElectricCar,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(56.dp),
                 )
                 Text(
-                    errorMessage
+                    text = if (errorMessage != null) "Could Not Load Vehicles" else "No Rivian Connected Yet",
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = errorMessage
                         ?: "Link your Rivian account to start collecting live telemetry, trips, charging curves, and battery health.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (errorMessage != null) tokens.statusDanger else tokens.textSecondary,
+                    color = if (errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (onRetryClick != null) {
                         OutlinedButton(onClick = onRetryClick) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Retry")
                         }
                     }
                     Button(onClick = onConnectClick) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Connect Rivian Account")
+                        Text("Connect Rivian")
                     }
                 }
             }
@@ -211,8 +226,10 @@ fun ConnectWizardScreen(
 ) {
     val ui by viewModel.ui.collectAsState()
     val tokens = RiviamigoTheme.tokens
+    val focusManager = LocalFocusManager.current
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var otp by remember { mutableStateOf("") }
 
     LaunchedEffect(refreshVehicleId) {
@@ -220,12 +237,15 @@ fun ConnectWizardScreen(
     }
 
     Scaffold(
-        containerColor = tokens.bgPage,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(if (refreshVehicleId != null) "Refresh Rivian Login" else "Connect Rivian Account") },
+                title = { Text(if (refreshVehicleId != null) "Refresh Rivian Login" else "Connect Rivian") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
                 },
             )
         },
@@ -234,61 +254,174 @@ fun ConnectWizardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 3-step stepper indicator
+            // Native stepper progress
+            val stepProgress = when (ui.step) {
+                ConnectStep.CREDENTIALS -> 0.33f
+                ConnectStep.OTP -> 0.66f
+                ConnectStep.VEHICLE_PICKER -> 0.85f
+                ConnectStep.SUCCESS -> 1f
+            }
+            LinearProgressIndicator(
+                progress = { stepProgress },
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("1. Credentials", "2. Verification", "3. Saved").forEachIndexed { idx, label ->
+                listOf("1. Credentials", "2. Verify", "3. Connected").forEachIndexed { idx, label ->
                     val active = ui.step.ordinal >= idx
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(label) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = if (active) tokens.accentMuted else tokens.bgSurface,
-                            labelColor = if (active) tokens.accent else tokens.textTertiary,
-                        ),
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
             when (ui.step) {
                 ConnectStep.CREDENTIALS -> {
-                    Surface(shape = MaterialTheme.shapes.large, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
+                    val submitCreds = {
+                        focusManager.clearFocus()
+                        if (email.isNotBlank() && password.isNotBlank() && !ui.loading) {
+                            viewModel.submitCredentials(email, password, refreshVehicleId)
+                        }
+                    }
+                    ExpressiveCard {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Text("Rivian Account Credentials", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "Credentials are encrypted at rest on your Riviamigo server and used only to stream vehicle telemetry.",
+                                text = "Credentials are encrypted at rest on your Riviamigo server and used only to stream vehicle telemetry.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Rivian Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Rivian Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                            ui.error?.let { Text(it, color = tokens.statusDanger, style = MaterialTheme.typography.bodySmall) }
+                            OutlinedTextField(
+                                value = email,
+                                onValueChange = { email = it },
+                                label = { Text("Rivian Email") },
+                                leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Email,
+                                    imeAction = ImeAction.Next,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text("Rivian Password") },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password",
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitCreds() }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            ui.error?.let {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ) {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                                }
+                            }
                             Button(
-                                onClick = { viewModel.submitCredentials(email, password, refreshVehicleId) },
+                                onClick = submitCreds,
                                 enabled = email.isNotBlank() && password.isNotBlank() && !ui.loading,
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
                             ) {
-                                if (ui.loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Continue")
+                                if (ui.loading) {
+                                    CircularProgressIndicator(
+                                        Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                } else {
+                                    Text("Continue")
+                                }
                             }
                         }
                     }
                 }
                 ConnectStep.OTP -> {
-                    Surface(shape = MaterialTheme.shapes.large, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderDefault)) {
+                    val submitCode = {
+                        focusManager.clearFocus()
+                        if (otp.length == 6 && !ui.loading) {
+                            viewModel.submitOtp(otp, refreshVehicleId)
+                        }
+                    }
+                    ExpressiveCard {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Text("Two-Factor Verification", style = MaterialTheme.typography.titleLarge)
-                            Text("Enter the 6-digit verification code sent by Rivian for ${ui.email}.", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
-                            OutlinedTextField(value = otp, onValueChange = { otp = it.filter(Char::isDigit).take(6) }, label = { Text("6-Digit OTP Code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            ui.error?.let { Text(it, color = tokens.statusDanger, style = MaterialTheme.typography.bodySmall) }
+                            Text(
+                                text = "Enter the 6-digit verification code sent by Rivian for ${ui.email}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = otp,
+                                onValueChange = { otp = it.filter(Char::isDigit).take(6) },
+                                label = { Text("6-Digit OTP Code") },
+                                leadingIcon = { Icon(Icons.Rounded.Pin, contentDescription = null) },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.NumberPassword,
+                                    imeAction = ImeAction.Done,
+                                    autoCorrectEnabled = false,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitCode() }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            ui.error?.let {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ) {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                                }
+                            }
                             Button(
-                                onClick = { viewModel.submitOtp(otp, refreshVehicleId) },
+                                onClick = submitCode,
                                 enabled = otp.length == 6 && !ui.loading,
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
                             ) {
-                                if (ui.loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Verify & Connect")
+                                if (ui.loading) {
+                                    CircularProgressIndicator(
+                                        Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                } else {
+                                    Text("Verify & Connect")
+                                }
                             }
                         }
                     }
@@ -296,13 +429,16 @@ fun ConnectWizardScreen(
                 ConnectStep.VEHICLE_PICKER -> {
                     Text("Select a Vehicle", style = MaterialTheme.typography.titleLarge)
                     ui.discoveredVehicles.forEach { v ->
-                        Surface(
-                            onClick = { viewModel.selectVehicle(v) },
-                            shape = MaterialTheme.shapes.medium,
-                            color = tokens.bgSurface,
-                            border = BorderStroke(1.dp, tokens.borderDefault),
-                        ) {
+                        ExpressiveCard(onClick = { viewModel.selectVehicle(v) }) {
                             ListItem(
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                leadingContent = {
+                                    ExpressiveIconBadge(
+                                        icon = Icons.Rounded.DirectionsCar,
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                },
                                 headlineContent = { Text(v.name ?: "${v.resolvedYear ?: ""} ${v.model ?: "Rivian"}".trim()) },
                                 supportingContent = { Text(listOfNotNull(v.model, v.trim, v.vin).joinToString(" · ")) },
                                 trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
@@ -311,23 +447,33 @@ fun ConnectWizardScreen(
                     }
                 }
                 ConnectStep.SUCCESS -> {
-                    Surface(shape = MaterialTheme.shapes.large, color = tokens.bgSurface, border = BorderStroke(1.dp, tokens.borderAccent)) {
+                    ExpressiveCard(emphasized = true) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = tokens.statusPositive, modifier = Modifier.size(56.dp))
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = tokens.statusPositive,
+                                modifier = Modifier.size(56.dp),
+                            )
                             Text("Vehicle Connected", style = MaterialTheme.typography.headlineMedium)
                             AssistantWave(compact = false, delayed = false)
                             Text(
                                 text = "Collector status: ${ui.connectedWorkerHealth ?: "connecting…"}",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.textSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Button(
                                 onClick = { viewModel.finishAndOpenDashboard(onDone) },
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp),
                             ) {
                                 Text("Open Dashboard")
                             }
@@ -335,6 +481,7 @@ fun ConnectWizardScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

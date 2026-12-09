@@ -1,10 +1,24 @@
 package app.riviamigo.feature.dashboards
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -14,11 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.riviamigo.core.designsystem.AuthenticatedVehicleArtwork
-import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.*
 import app.riviamigo.core.maps.GeoPoint
 import app.riviamigo.core.maps.OverviewDriveWave
 import app.riviamigo.core.maps.RiviamigoMapSurface
@@ -26,12 +38,10 @@ import app.riviamigo.core.model.*
 import kotlin.math.roundToInt
 
 /**
- * Full-parity native Compose port of `OverviewVehicleWidget`:
- * - Left SoC vertical battery rail + % + Range + Charge Limit + To Limit
- * - Center model-aware overhead Rivian artwork, 4 tire PSI/kPa pills, lock/closure badges,
- *   R1T tailgate vs R1S/R2 liftgate, frunk, and aggregate corner lock badge with detail dialog
- * - Right toggleable Cluster (5 customizable live stat rows) OR Live Location Map (`OverviewLocationMap`)
- *   with heading-rotated vehicle marker, live navigation route, Expand/Whole-Route tabs, and `OverviewDriveWave`
+ * Native Material 3 Expressive `OverviewVehicleWidget`:
+ * - Left SoC vertical battery rail + % + Range + Charge Limit
+ * - Center model-aware overhead Rivian artwork, 4 tire PSI/kPa pills, lock/closure badges
+ * - Right toggleable Cluster stat list OR Live Location Map with `OverviewDriveWave`
  */
 @Composable
 fun OverviewVehicleWidget(
@@ -42,6 +52,7 @@ fun OverviewVehicleWidget(
     units: UnitPreferences,
     overviewView: String, // cluster | map
     mapExpanded: Boolean,
+    mapStyle: String = "follow-theme",
     onToggleView: (String) -> Unit,
     onToggleMapExpanded: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -54,7 +65,7 @@ fun OverviewVehicleWidget(
     val limit = status?.batteryLimit?.coerceIn(0.0, 100.0)
     val isFresh = status?.isOnline == true && status.telemetryStale != true
     val telemetryColor = when {
-        status == null -> tokens.textTertiary
+        status == null -> MaterialTheme.colorScheme.onSurfaceVariant
         isFresh -> tokens.statusPositive
         else -> tokens.statusWarning
     }
@@ -68,34 +79,28 @@ fun OverviewVehicleWidget(
     val allLocked = lockKnown && allLocks.all { it }
     val gateCapability = VehicleCapabilities.resolveGateCapability(vehicle?.model)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = tokens.bgSurface,
-        border = BorderStroke(1.dp, tokens.borderDefault),
-    ) {
+    ExpressiveCard(modifier = modifier, emphasized = status?.isCharging == true) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Header row: Vehicle title + telemetry freshness indicator + Cluster/Map segmented toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = vehicle?.effectiveName ?: "Vehicle Overview",
                         style = MaterialTheme.typography.titleLarge,
-                        color = tokens.textPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = listOfNotNull(vehicle?.year?.toString(), vehicle?.model, vehicle?.trim)
                             .joinToString(" · ")
                             .ifBlank { status?.powerState ?: "Live telemetry" },
                         style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Row(
@@ -135,32 +140,44 @@ fun OverviewVehicleWidget(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Vertical Battery Rail Panel
                 Surface(
                     shape = MaterialTheme.shapes.medium,
-                    color = tokens.bgElevated,
-                    border = BorderStroke(1.dp, tokens.borderDefault),
-                    modifier = Modifier.width(if (overviewView == "map" && mapExpanded) 48.dp else 104.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        )
+                        .width(if (overviewView == "map" && mapExpanded) 52.dp else 104.dp),
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // Battery fill bar
                         Box(
                             modifier = Modifier
                                 .width(22.dp)
                                 .height(108.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(tokens.bgPage),
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                             contentAlignment = Alignment.BottomCenter,
                         ) {
-                            val frac = ((soc ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+                            val targetFrac = ((soc ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+                            val animatedFrac by animateFloatAsState(
+                                targetValue = targetFrac,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessLow,
+                                ),
+                                label = "soc-rail-fill",
+                            )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .fillMaxHeight(frac)
+                                    .fillMaxHeight(animatedFrac)
                                     .background(
                                         Brush.verticalGradient(
                                             listOf(
@@ -171,42 +188,42 @@ fun OverviewVehicleWidget(
                                     ),
                             )
                         }
+                        val socTone = socStatusColor(soc)
                         Text(
                             text = soc?.let { "${it.roundToInt()}%" } ?: "—",
                             style = MaterialTheme.typography.titleLarge,
-                            color = tokens.textPrimary,
+                            color = socTone,
                         )
                         if (!(overviewView == "map" && mapExpanded)) {
                             Text(
                                 text = UnitConverter.formatDistance(status?.effectiveRangeMiles, units, decimals = 0),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (limit != null) {
                                 Text(
                                     text = "Limit ${limit.roundToInt()}%",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.textTertiary,
+                                    color = tokens.statusInfo,
                                 )
                             }
                             if (status?.isCharging == true) {
                                 Text(
                                     text = UnitConverter.formatPower(status.chargePowerKw),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.accent,
+                                    color = tokens.statusPositive,
                                 )
                             }
                         }
                     }
                 }
 
-                // Overhead vehicle artwork + 4 tire pills + corner lock badge + frunk/gate pills
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(210.dp)
                         .clip(MaterialTheme.shapes.medium)
-                        .background(tokens.bgElevated.copy(alpha = 0.55f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(8.dp),
                 ) {
                     AuthenticatedVehicleArtwork(
@@ -219,29 +236,28 @@ fun OverviewVehicleWidget(
                             .align(Alignment.Center),
                     )
 
-                    // Top-right aggregate lock badge
                     Surface(
                         onClick = { showLockDetails = true },
-                        shape = RoundedCornerShape(8.dp),
-                        color = tokens.bgSurface,
-                        border = BorderStroke(1.dp, tokens.borderDefault),
-                        modifier = Modifier.align(Alignment.TopEnd).size(34.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (allLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                 contentDescription = if (allLocked) "Vehicle locked" else "Vehicle unlocked",
                                 tint = when {
-                                    !lockKnown -> tokens.textTertiary
+                                    !lockKnown -> MaterialTheme.colorScheme.onSurfaceVariant
                                     allLocked -> tokens.statusPositive
-                                    else -> tokens.accent
+                                    else -> tokens.statusWarning
                                 },
                                 modifier = Modifier.size(18.dp),
                             )
                         }
                     }
 
-                    // Frunk & Rear Gate status badges
                     ClosureBadge(
                         label = "Frunk",
                         closed = status?.closureFrunkClosed,
@@ -253,63 +269,79 @@ fun OverviewVehicleWidget(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
 
-                    // 4 Tire Pressure Pills (FL, FR, RL, RR)
                     TirePill(status?.tireFlPsi, status?.tireFlStatus, units, Modifier.align(Alignment.TopStart).padding(top = 28.dp))
-                    TirePill(status?.tireFrPsi, status?.tireFrStatus, units, Modifier.align(Alignment.TopEnd).padding(top = 42.dp))
+                    TirePill(status?.tireFrPsi, status?.tireFrStatus, units, Modifier.align(Alignment.TopEnd).padding(top = 44.dp))
                     TirePill(status?.tireRlPsi, status?.tireRlStatus, units, Modifier.align(Alignment.BottomStart).padding(bottom = 24.dp))
                     TirePill(status?.tireRrPsi, status?.tireRrStatus, units, Modifier.align(Alignment.BottomEnd).padding(bottom = 24.dp))
                 }
             }
 
-            // Cluster Stat Rows OR Live Location Map + OverviewDriveWave
-            if (overviewView == "map") {
-                val loc = status?.resolvedLocation?.let {
-                    val lat = it.resolvedLat
-                    val lng = it.resolvedLng
-                    if (lat != null && lng != null) GeoPoint(lat, lng) else null
-                }
-                RiviamigoMapSurface(
-                    routes = emptyList(),
-                    height = if (mapExpanded) 320.dp else 210.dp,
-                    vehicleLocation = loc,
-                    vehicleFacingDeg = (status?.facingDeg ?: status?.headingDeg)?.toFloat(),
-                    navigation = navigation,
-                    showExpandControl = true,
-                    expanded = mapExpanded,
-                    onToggleExpand = { onToggleMapExpanded(!mapExpanded) },
-                    wholeRouteMode = wholeRouteMode,
-                    onToggleWholeRoute = { wholeRouteMode = !wholeRouteMode },
-                    bottomOverlay = {
-                        OverviewDriveWave(
-                            status = status,
-                            navigation = navigation,
-                            units = units,
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
-                    },
-                )
-            } else {
-                // 5 customizable Cluster stat rows
-                val rows = listOf(
-                    "Odometer" to UnitConverter.formatDistance(status?.effectiveOdometerMiles, units, decimals = 0),
-                    "Drive Mode" to (status?.driveMode ?: "—"),
-                    "Outside Temp" to UnitConverter.formatTemperature(status?.outsideTempC, units),
-                    "Cabin Temp" to UnitConverter.formatTemperature(status?.cabinTempC, units),
-                    "Software" to (status?.otaCurrentVersion ?: "—"),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rows.forEach { (label, value) ->
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = tokens.bgElevated,
-                            border = BorderStroke(1.dp, tokens.borderDefault),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(label, style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
-                                Text(value, style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+            AnimatedContent(
+                targetState = overviewView,
+                transitionSpec = {
+                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.97f, animationSpec = tween(240))) togetherWith
+                        fadeOut(tween(160))
+                },
+                modifier = Modifier.animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ),
+                label = "overview-cluster-map",
+            ) { currentView ->
+                if (currentView == "map") {
+                    val loc = status?.resolvedLocation?.let {
+                        val lat = it.resolvedLat
+                        val lng = it.resolvedLng
+                        if (lat != null && lng != null) GeoPoint(lat, lng) else null
+                    }
+                    RiviamigoMapSurface(
+                        routes = emptyList(),
+                        height = if (mapExpanded) 320.dp else 210.dp,
+                        vehicleLocation = loc,
+                        vehicleFacingDeg = (status?.facingDeg ?: status?.headingDeg)?.toFloat(),
+                        navigation = navigation,
+                        mapStyle = mapStyle,
+                        showExpandControl = true,
+                        expanded = mapExpanded,
+                        onToggleExpand = { onToggleMapExpanded(!mapExpanded) },
+                        wholeRouteMode = wholeRouteMode,
+                        onToggleWholeRoute = { wholeRouteMode = !wholeRouteMode },
+                        bottomOverlay = {
+                            OverviewDriveWave(
+                                status = status,
+                                navigation = navigation,
+                                units = units,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        },
+                    )
+                } else {
+                    val rows = listOf(
+                        "Odometer" to UnitConverter.formatDistance(status?.effectiveOdometerMiles, units, decimals = 0),
+                        "Drive Mode" to (status?.driveMode ?: "—"),
+                        "Outside Temp" to UnitConverter.formatTemperature(status?.outsideTempC, units),
+                        "Cabin Temp" to UnitConverter.formatTemperature(status?.cabinTempC, units),
+                        "Software" to (status?.otaCurrentVersion ?: "—"),
+                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            rows.forEachIndexed { idx, (label, value) ->
+                                if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                                }
                             }
                         }
                     }
@@ -323,7 +355,7 @@ fun OverviewVehicleWidget(
             onDismissRequest = { showLockDetails = false },
             title = { Text(if (allLocked) "All Doors Locked" else "Lock & Closure Status") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         "Front Left Door" to status?.doorFrontLeftLocked,
                         "Front Right Door" to status?.doorFrontRightLocked,
@@ -341,8 +373,8 @@ fun OverviewVehicleWidget(
                                 },
                                 color = when (locked) {
                                     true -> tokens.statusPositive
-                                    false -> tokens.accent
-                                    null -> tokens.textTertiary
+                                    false -> MaterialTheme.colorScheme.primary
+                                    null -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -363,18 +395,19 @@ private fun TirePill(
     modifier: Modifier = Modifier,
 ) {
     val tokens = RiviamigoTheme.tokens
-    val warn = status?.lowercase()?.let { it.contains("low") || it.contains("alert") || it.contains("warn") } == true
+    val tone = tirePressureStatusColor(psi, status)
+    val isAlert = tone == tokens.statusDanger || tone == tokens.statusWarning
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(8.dp),
-        color = tokens.bgSurface.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, if (warn) tokens.statusWarning else tokens.borderDefault),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+        border = if (isAlert) BorderStroke(1.dp, tone) else null,
     ) {
         Text(
             text = UnitConverter.formatPressure(psi, units, decimals = 0),
             style = MaterialTheme.typography.labelSmall,
-            color = if (warn) tokens.statusWarning else tokens.textPrimary,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            color = tone,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
         )
     }
 }
@@ -390,20 +423,20 @@ private fun ClosureBadge(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(999.dp),
-        color = tokens.accentMuted,
-        border = BorderStroke(1.dp, tokens.borderAccent),
+        color = tokens.statusWarning.copy(alpha = if (tokens.isDark) 0.24f else 0.16f),
+        contentColor = tokens.statusWarning,
+        border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.45f)),
     ) {
         Text(
             text = "$label open",
             style = MaterialTheme.typography.labelSmall,
-            color = tokens.accent,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }
 
 /**
- * Conditional `charging.connection` hero widget with animated 20-segment LED battery bar + side charging art.
+ * Conditional `charging.connection` hero widget with 20-segment LED battery bar + side charging art.
  */
 @Composable
 fun ChargingConnectionWidget(
@@ -418,26 +451,25 @@ fun ChargingConnectionWidget(
     val soc = (status?.batteryLevel ?: 0.0).coerceIn(0.0, 100.0)
     val filledSegments = (soc / 5.0).roundToInt().coerceIn(0, 20)
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = tokens.bgSurface,
-        border = BorderStroke(1.dp, tokens.borderAccent),
-    ) {
+    ExpressiveCard(modifier = modifier, emphasized = true) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tokens.accent)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ExpressiveIconBadge(
+                        icon = Icons.Rounded.Bolt,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = ExpressiveShapes.Clover,
+                    )
                     Text(
                         text = if (status?.isCharging == true) "Charging Active" else "Plugged In",
                         style = MaterialTheme.typography.titleLarge,
-                        color = tokens.textPrimary,
                     )
                 }
                 Text(
                     text = UnitConverter.formatPower(liveSession?.powerKw ?: status?.chargePowerKw),
                     style = MaterialTheme.typography.titleLarge,
-                    color = tokens.accent,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
 
@@ -445,30 +477,59 @@ fun ChargingConnectionWidget(
                 vehicle = vehicle,
                 serverBaseUrl = serverBaseUrl,
                 usage = "charging",
-                modifier = Modifier.fillMaxWidth().height(120.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp),
             )
 
-            // 20-segment LED battery bar
+            val chargingPulse = if (status?.isCharging == true) {
+                val inf = rememberInfiniteTransition(label = "charge-led")
+                inf.animateFloat(
+                    initialValue = 0.35f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 900, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "charge-led-alpha",
+                ).value
+            } else {
+                1f
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth().height(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 repeat(20) { idx ->
                     val lit = idx < filledSegments
+                    val isTip = status?.isCharging == true && idx == filledSegments.coerceAtMost(19)
+                    val targetColor = when {
+                        lit -> tokens.accent
+                        isTip -> tokens.accent.copy(alpha = chargingPulse)
+                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    }
+                    val segmentColor by animateColorAsState(
+                        targetValue = targetColor,
+                        animationSpec = tween(260),
+                        label = "led-seg-$idx",
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(3.dp))
-                            .background(if (lit) tokens.accent else tokens.bgElevated),
+                            .background(segmentColor),
                     )
                 }
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SoC ${soc.roundToInt()}% / Limit ${(status?.batteryLimit ?: 80.0).roundToInt()}%", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
-                Text("Added ${UnitConverter.formatEnergy(liveSession?.energyKwh)}", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
-                Text("Left ${liveSession?.timeRemainingMin?.roundToInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                Text("SoC ${soc.roundToInt()}% / Limit ${(status?.batteryLimit ?: 80.0).roundToInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Added ${UnitConverter.formatEnergy(liveSession?.energyKwh)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Left ${liveSession?.timeRemainingMin?.roundToInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -500,27 +561,26 @@ fun ActiveWarningsWidget(
         }
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = tokens.bgSurface,
-        border = BorderStroke(1.dp, if (warnings.isEmpty()) tokens.borderDefault else tokens.statusWarning),
-    ) {
+    ExpressiveCard(modifier = modifier, emphasized = warnings.isNotEmpty()) {
         Row(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = if (warnings.isEmpty()) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = if (warnings.isEmpty()) tokens.statusPositive else tokens.statusWarning,
+            ExpressiveIconBadge(
+                icon = if (warnings.isEmpty()) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+                containerColor = if (warnings.isEmpty()) {
+                    tokens.statusPositive.copy(alpha = 0.16f)
+                } else {
+                    tokens.statusWarning.copy(alpha = 0.18f)
+                },
+                contentColor = if (warnings.isEmpty()) tokens.statusPositive else tokens.statusWarning,
             )
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = if (warnings.isEmpty()) "All clear" else "${warnings.size} Active Warning(s)",
                     style = MaterialTheme.typography.titleMedium,
-                    color = tokens.textPrimary,
+                    color = if (warnings.isEmpty()) tokens.statusPositive else tokens.statusWarning,
                 )
                 if (warnings.isNotEmpty()) {
                     Text(warnings.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = tokens.statusWarning)
@@ -539,33 +599,39 @@ fun NetworkBreakdownWidget(
     modifier: Modifier = Modifier,
 ) {
     val tokens = RiviamigoTheme.tokens
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = tokens.bgSurface,
-        border = BorderStroke(1.dp, tokens.borderDefault),
-    ) {
+    ExpressiveCard(modifier = modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Charging Networks", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            ExpressiveSectionHeader(title = "Charging Networks")
             if (networks.isEmpty()) {
-                Text("No network data in timeframe", style = MaterialTheme.typography.bodySmall, color = tokens.textTertiary)
+                Text("No network data in timeframe", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 networks.forEachIndexed { idx, net ->
                     val barColor = tokens.chartSeries[idx % tokens.chartSeries.size]
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(net.label ?: net.vendor, style = MaterialTheme.typography.bodyMedium, color = tokens.textPrimary)
+                            Text(net.label ?: net.vendor, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "${UnitConverter.formatEnergy(net.totalKwh)} · ${net.sessionCount}x · ${UnitConverter.formatCurrency(net.totalCostUsd)}",
+                                text = "${UnitConverter.formatEnergy(net.totalKwh)} · ${net.sessionCount}x · ${UnitConverter.formatCurrency(net.totalCostUsd)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = tokens.textSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        val animatedShare by animateFloatAsState(
+                            targetValue = (net.sharePct / 100.0).toFloat().coerceIn(0f, 1f),
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessLow,
+                            ),
+                            label = "network-share-$idx",
+                        )
                         LinearProgressIndicator(
-                            progress = { (net.sharePct / 100.0).toFloat().coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            progress = { animatedShare },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
                             color = barColor,
-                            trackColor = tokens.bgElevated,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         )
                     }
                 }

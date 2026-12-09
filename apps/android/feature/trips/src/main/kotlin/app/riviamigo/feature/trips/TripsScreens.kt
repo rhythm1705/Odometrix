@@ -1,15 +1,21 @@
 package app.riviamigo.feature.trips
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,9 +30,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 data class TripsUiState(
     val loading: Boolean = false,
+    val error: String? = null,
     val trips: List<TripSummary> = emptyList(),
     val mapRoutes: List<TripMapRoute> = emptyList(),
     val tags: List<TripTag> = emptyList(),
@@ -49,22 +57,30 @@ class TripsViewModel @Inject constructor(
 
     fun load(vehicleId: String, preset: String) {
         viewModelScope.launch {
-            _ui.update { it.copy(loading = true) }
+            _ui.update { it.copy(loading = true, error = null) }
             val s = _ui.value
             val tf = TimeframeBounds(preset = preset, lifetime = preset == "lifetime")
-            val trips = telemetryRepo.listTrips(
+            val tripsRes = telemetryRepo.listTrips(
                 vehicleId = vehicleId,
                 tf = tf,
                 search = s.search.takeIf { it.isNotBlank() },
                 tagIds = s.selectedTagIds.toList(),
                 tagMatch = s.tagMatch,
                 untagged = s.untaggedOnly,
-            ).getOrNull()?.data.orEmpty()
+            )
             val routes = runCatching {
                 telemetryRepo.api.getTripsMap(vehicleId, tf.fromIso, tf.toIso, tf.lifetime.takeIf { it }).routes
             }.getOrDefault(emptyList())
             val tags = runCatching { telemetryRepo.api.listTripTags(vehicleId).tags }.getOrDefault(emptyList())
-            _ui.update { it.copy(loading = false, trips = trips, mapRoutes = routes, tags = tags) }
+            _ui.update {
+                it.copy(
+                    loading = false,
+                    error = tripsRes.exceptionOrNull()?.message,
+                    trips = tripsRes.getOrNull()?.data.orEmpty(),
+                    mapRoutes = routes,
+                    tags = tags,
+                )
+            }
         }
     }
 
@@ -124,6 +140,8 @@ class TripsViewModel @Inject constructor(
 
 data class TripDetailUiState(
     val loading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val loadedTripId: String? = null,
     val detail: TripDetailResponse? = null,
     val availableTags: List<TripTag> = emptyList(),
     val error: String? = null,
@@ -139,17 +157,46 @@ class TripDetailViewModel @Inject constructor(
     val ui: StateFlow<TripDetailUiState> = _ui.asStateFlow()
     val sessionState = sessionRepo.state
 
-    fun load(tripId: String) {
+    fun load(tripId: String, vehicleId: String?, isRefresh: Boolean = false) {
+        val resolvedVehicleId = vehicleId ?: sessionState.value.selectedVehicle?.id
+        if (resolvedVehicleId.isNullOrBlank()) {
+            _ui.update { it.copy(loading = false, isRefreshing = false, error = "No vehicle selected.") }
+            return
+        }
         viewModelScope.launch {
-            _ui.update { it.copy(loading = true, error = null) }
-            runCatching { telemetryRepo.api.getTripDetail(tripId) }.fold(
+            val switchingTrip = _ui.value.loadedTripId != tripId
+            _ui.update { cur ->
+                cur.copy(
+                    loading = !isRefresh,
+                    isRefreshing = isRefresh,
+                    detail = if (switchingTrip) null else cur.detail,
+                    error = null,
+                )
+            }
+            runCatching { telemetryRepo.api.getTripDetail(tripId, resolvedVehicleId) }.fold(
                 onSuccess = { detail ->
-                    val tags = detail.trip.vehicleId?.let { vid ->
-                        runCatching { telemetryRepo.api.listTripTags(vid).tags }.getOrDefault(emptyList())
-                    }.orEmpty()
-                    _ui.update { it.copy(loading = false, detail = detail, availableTags = tags) }
+                    val tags = runCatching { telemetryRepo.api.listTripTags(resolvedVehicleId).tags }
+                        .getOrDefault(emptyList())
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            isRefreshing = false,
+                            loadedTripId = tripId,
+                            detail = detail,
+                            availableTags = tags,
+                            error = null,
+                        )
+                    }
                 },
-                onFailure = { e -> _ui.update { it.copy(loading = false, error = e.message) } },
+                onFailure = { e ->
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            isRefreshing = false,
+                            error = e.message ?: "Unable to load trip details.",
+                        )
+                    }
+                },
             )
         }
     }
@@ -159,7 +206,7 @@ class TripDetailViewModel @Inject constructor(
             runCatching {
                 telemetryRepo.api.assignTripTags(vehicleId, TripTagBatchAssignRequest(listOf(tripId), tagIds, "replace"))
             }
-            load(tripId)
+            load(tripId, vehicleId)
         }
     }
 }
@@ -177,6 +224,7 @@ fun TripsDashboardScreen(
     val tokens = RiviamigoTheme.tokens
     val vehicle = session.selectedVehicle
     val units = session.preferences.units
+    val keyboard = LocalSoftwareKeyboardController.current
     var showBatchTagDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(vehicle?.id, localPrefs.selectedTimeframePreset) {
@@ -202,10 +250,14 @@ fun TripsDashboardScreen(
         slug = "trips",
         title = "Trips",
         viewModel = dashboardViewModel,
+        showTitle = false,
         showEfficiencyToggle = true,
+        onRefreshExtra = {
+            vehicle?.id?.let { tripsViewModel.load(it, localPrefs.selectedTimeframePreset) }
+        },
         extraHeaderContent = {
             if (ui.tags.isNotEmpty() && vehicle != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = ui.untaggedOnly,
                         onClick = { tripsViewModel.toggleUntagged(vehicle.id, localPrefs.selectedTimeframePreset) },
@@ -223,26 +275,30 @@ fun TripsDashboardScreen(
         },
         extraBottomContent = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                RiviamigoMapSurface(
-                    routes = routeOverlays,
-                    height = 240.dp,
-                    loading = ui.loading,
+                ExpressiveSectionHeader(
+                    title = "Route Map",
+                    subtitle = "${routeOverlays.size} route${if (routeOverlays.size == 1) "" else "s"} in timeframe",
                 )
 
-                // Batch tagging floating toolbar when trips are checked
+                ExpressiveCard {
+                    RiviamigoMapSurface(
+                        routes = routeOverlays,
+                        height = 220.dp,
+                        mapStyle = session.preferences.mapStyle,
+                        loading = ui.loading,
+                    )
+                }
+
+                // Batch tagging toolbar when trips are selected
                 if (ui.selectedTripIds.isNotEmpty() && vehicle?.canManage == true) {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = tokens.bgElevated,
-                        border = BorderStroke(1.dp, tokens.borderAccent),
-                    ) {
+                    ExpressiveCard(emphasized = true) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("${ui.selectedTripIds.size} selected", style = MaterialTheme.typography.labelLarge)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${ui.selectedTripIds.size} selected", style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (ui.selectedTripIds.size == 1) {
                                     TextButton(onClick = { onOpenTrip(ui.selectedTripIds.first()) }) { Text("Open") }
                                 }
@@ -253,48 +309,116 @@ fun TripsDashboardScreen(
                     }
                 }
 
+                ExpressiveSectionHeader(
+                    title = "Recorded Trips",
+                    subtitle = "${ui.trips.size} trip${if (ui.trips.size == 1) "" else "s"}",
+                )
+
                 if (vehicle != null) {
                     OutlinedTextField(
                         value = ui.search,
                         onValueChange = { tripsViewModel.updateSearch(it, vehicle.id, localPrefs.selectedTimeframePreset) },
                         placeholder = { Text("Search trips by start, destination, or tag…") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = if (ui.search.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { tripsViewModel.updateSearch("", vehicle.id, localPrefs.selectedTimeframePreset) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        } else null,
                         singleLine = true,
+                        shape = CircleShape,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (ui.error != null) {
+                    ExpressiveErrorCard(
+                        title = "Couldn't load trips",
+                        message = ui.error!!,
+                        onRetry = vehicle?.let { v -> { tripsViewModel.load(v.id, localPrefs.selectedTimeframePreset) } },
+                    )
+                } else if (!ui.loading && ui.trips.isEmpty()) {
+                    ExpressiveEmptyState(
+                        icon = Icons.Rounded.Route,
+                        title = "No trips in this timeframe",
+                        message = "Try expanding the date range or clearing your search filter.",
                     )
                 }
 
                 ui.trips.forEach { trip ->
                     val checked = trip.id in ui.selectedTripIds
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = tokens.bgSurface,
-                        border = BorderStroke(1.dp, if (checked) tokens.borderAccent else tokens.borderDefault),
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenTrip(trip.id) },
+                    ExpressiveCard(
+                        emphasized = checked,
+                        onClick = { onOpenTrip(trip.id) },
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = { tripsViewModel.toggleTripSelection(trip.id) })
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${trip.startLabel} → ${trip.endLabel}", style = MaterialTheme.typography.titleSmall)
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                if (vehicle?.canManage == true) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { tripsViewModel.toggleTripSelection(trip.id) },
+                                    )
+                                } else {
+                                    ExpressiveIconBadge(
+                                        icon = Icons.Rounded.Route,
+                                        containerColor = tokens.seriesColor("series-05").copy(alpha = if (tokens.isDark) 0.22f else 0.14f),
+                                        contentColor = tokens.seriesColor("series-05"),
+                                    )
+                                }
+                            },
+                            overlineContent = trip.startedAt?.take(16)?.replace("T", " ")?.let { ts ->
+                                { Text(ts) }
+                            },
+                            headlineContent = {
                                 Text(
-                                    "${UnitConverter.formatDistance(trip.distanceMiles, units)} · ${UnitConverter.formatDurationSeconds(trip.durationSeconds)} · ${UnitConverter.formatEfficiencyFromWhPerMi(trip.efficiencyWhMi, units, localPrefs.efficiencyDisplayOverride)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.textSecondary,
+                                    text = "${trip.startLabel} → ${trip.endLabel}",
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                if (trip.tags.isNotEmpty()) {
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        trip.tags.forEach { tag ->
-                                            AssistChip(onClick = {}, label = { Text(tag.name) })
+                            },
+                            supportingContent = {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = listOfNotNull(
+                                                UnitConverter.formatDistance(trip.distanceMiles, units),
+                                                UnitConverter.formatDurationSeconds(trip.durationSeconds),
+                                            ).joinToString(" · "),
+                                        )
+                                        trip.resolvedEfficiencyWhMi?.let { eff ->
+                                            Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = UnitConverter.formatEfficiencyFromWhPerMi(eff, units, localPrefs.efficiencyDisplayOverride),
+                                                color = efficiencyStatusColor(eff),
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                    }
+                                    if (trip.tags.isNotEmpty()) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            trip.tags.forEach { tag ->
+                                                SuggestionChip(
+                                                    onClick = { onOpenTrip(trip.id) },
+                                                    label = { Text(tag.name, style = MaterialTheme.typography.labelSmall) },
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tokens.textTertiary)
-                        }
+                            },
+                            trailingContent = {
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = "Open trip details",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
                     }
                 }
             }
@@ -309,7 +433,7 @@ fun TripsDashboardScreen(
             title = { Text("Tag ${ui.selectedTripIds.size} Trip(s)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ui.tags.forEach { tag ->
                             FilterChip(
                                 selected = tag.id in pickedIds,
@@ -323,6 +447,8 @@ fun TripsDashboardScreen(
                         onValueChange = { newTagName = it },
                         label = { Text("Or create new tag") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
@@ -342,13 +468,7 @@ fun TripsDashboardScreen(
 }
 
 /**
- * Single Trip Detail screen with 6 synchronized interactive charts sharing one `ChartCursorSyncState`:
- * 1. Route Map (+ live hover pin)
- * 2. Drive Power & Speed (dual Y)
- * 3. Speed Histogram (highlighted bin synced to active cursor speed)
- * 4. Temperatures (Outside, Cabin, Driver Setpoint)
- * 5. Elevation Profile
- * 6. 4-Wheel Tire Pressure
+ * Single Trip Detail screen with route summary, tags, and 6 synchronized interactive charts.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -361,165 +481,397 @@ fun TripDetailScreen(
     val session by viewModel.sessionState.collectAsState()
     val tokens = RiviamigoTheme.tokens
     val units = session.preferences.units
+    val vehicle = session.selectedVehicle
     val syncState = rememberChartCursorSyncState()
+    var showEditTagsSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(tripId) { viewModel.load(tripId) }
+    LaunchedEffect(tripId, vehicle?.id) {
+        viewModel.load(tripId, vehicle?.id)
+    }
 
-    val detail = ui.detail
+    val detail = if (ui.loadedTripId == tripId) ui.detail else null
     val trip = detail?.trip
     val samples = remember(detail) { detail?.toTrackPoints().orEmpty() }
+    val validRoutePoints = remember(samples) {
+        samples.filter { it.lat != 0.0 || it.lng != 0.0 }.map { GeoPoint(it.lat, it.lng) }
+    }
     val activePoint = syncState.activeIndex?.let { samples.getOrNull(it) }
 
+    // Pre-remember chart series so scrubbing never reallocates series lists or triggers flicker
+    val powerSpeedSeries = remember(samples, units, tokens) {
+        listOf(
+            ChartSeriesData(
+                id = "power",
+                label = "Power",
+                unit = "kW",
+                color = tokens.accent,
+                samples = samples.mapIndexed { idx, p -> ChartSample(idx.toDouble(), p.powerKw) },
+            ),
+            ChartSeriesData(
+                id = "speed",
+                label = "Speed",
+                unit = if (units.speedUnit == "kmh") "km/h" else "mph",
+                color = tokens.statusInfo,
+                samples = samples.mapIndexed { idx, p ->
+                    ChartSample(idx.toDouble(), UnitConverter.convertForDisplay(p.speedMph, "mph", units))
+                },
+                rightAxis = true,
+            ),
+        )
+    }
+    val displaySpeeds = remember(samples, units) {
+        samples.mapNotNull { UnitConverter.convertForDisplay(it.speedMph, "mph", units) }
+    }
+    val tempSeries = remember(samples, units, tokens) {
+        val tempUnit = if (units.temperatureUnit == "celsius") "°C" else "°F"
+        listOf(
+            ChartSeriesData("out", "Outside", tempUnit, tokens.chartSeries[2], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.outsideTempC, "°C", units)) }),
+            ChartSeriesData("cab", "Cabin", tempUnit, tokens.chartSeries[0], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.cabinTempC, "°C", units)) }),
+            ChartSeriesData("set", "Setpoint", tempUnit, tokens.chartSeries[3], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.driverTempC, "°C", units)) }),
+        )
+    }
+    val elevationSeries = remember(samples, units, tokens) {
+        val altUnit = if (units.altitudeUnit == "meters") "m" else "ft"
+        listOf(
+            ChartSeriesData(
+                "elev", "Elevation", altUnit, tokens.statusPositive,
+                samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.elevationM, "m", units)) },
+                fill = true,
+            ),
+        )
+    }
+    val tireSeries = remember(samples, units, tokens) {
+        val pUnit = if (units.pressureUnit == "kpa") "kPa" else "psi"
+        listOf(
+            ChartSeriesData("fl", "FL", pUnit, tokens.chartSeries[0], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureFl, "psi", units)) }),
+            ChartSeriesData("fr", "FR", pUnit, tokens.chartSeries[1], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureFr, "psi", units)) }),
+            ChartSeriesData("rl", "RL", pUnit, tokens.chartSeries[2], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureRl, "psi", units)) }),
+            ChartSeriesData("rr", "RR", pUnit, tokens.chartSeries[3], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureRr, "psi", units)) }),
+        )
+    }
+
     Scaffold(
-        containerColor = tokens.bgPage,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
                 title = {
                     Column {
-                        Text(trip?.startedAt?.take(10) ?: "Trip Detail", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = trip?.startedAt?.take(16)?.replace("T", " ") ?: "Trip Details",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         if (trip != null) {
-                            Text("${trip.startLabel} → ${trip.endLabel}", style = MaterialTheme.typography.bodySmall, color = tokens.textSecondary)
+                            Text(
+                                text = "${trip.startLabel} → ${trip.endLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (trip != null && vehicle?.canManage == true && ui.availableTags.isNotEmpty()) {
+                        IconButton(onClick = { showEditTagsSheet = true }) {
+                            Icon(Icons.Rounded.Label, contentDescription = "Edit trip tags", tint = tokens.accent)
+                        }
+                    }
                 },
             )
         },
     ) { padding ->
+        ExpressivePullToRefreshBox(
+            isRefreshing = ui.isRefreshing,
+            onRefresh = { viewModel.load(tripId, vehicle?.id, isRefresh = true) },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+                .consumeWindowInsets(padding),
+        ) {
+        if (ui.loading && trip == null) {
+            ExpressiveLoadingSkeleton(
+                showHeroCard = true,
+                cardCount = 2,
+                loadingLabel = "Loading trip telemetry…",
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = padding.calculateBottomPadding() + 24.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (ui.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (ui.error != null) {
+                item(key = "error") {
+                    ExpressiveErrorCard(
+                        title = "Unable to load trip",
+                        message = ui.error!!,
+                        onRetry = { viewModel.load(tripId, vehicle?.id) },
+                    )
+                }
+            }
 
             if (trip != null) {
-                // 4 KPI chips
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SensorChipCard("Distance", UnitConverter.formatDistance(trip.distanceMiles, units), iconName = "route", accentBorder = true, modifier = Modifier.weight(1f))
-                            SensorChipCard("Efficiency", UnitConverter.formatEfficiencyFromWhPerMi(trip.resolvedEfficiencyWhMi, units), iconName = "gauge", seriesSlot = "series-04", modifier = Modifier.weight(1f))
+                // Route summary header card
+                item(key = "summary") {
+                    ExpressiveCard {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                ExpressiveIconBadge(
+                                    icon = Icons.Rounded.Route,
+                                    containerColor = tokens.seriesColor("series-05").copy(alpha = if (tokens.isDark) 0.22f else 0.14f),
+                                    contentColor = tokens.seriesColor("series-05"),
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(trip.startLabel, style = MaterialTheme.typography.titleSmall)
+                                    Text("to ${trip.endLabel}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (trip.socStart != null || trip.socEnd != null) {
+                                    val socTone = socStatusColor(trip.socEnd ?: trip.socStart)
+                                    AssistChip(
+                                        onClick = {},
+                                        leadingIcon = { Icon(Icons.Rounded.BatteryStd, contentDescription = null, tint = socTone, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("${trip.socStart?.roundToInt() ?: "—"}% → ${trip.socEnd?.roundToInt() ?: "—"}%", color = socTone) },
+                                    )
+                                }
+                                trip.driveMode?.takeIf { it.isNotBlank() }?.let { mode ->
+                                    AssistChip(
+                                        onClick = {},
+                                        leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = tokens.statusInfo, modifier = Modifier.size(16.dp)) },
+                                        label = { Text(mode) },
+                                    )
+                                }
+                                trip.outsideTempC?.let { tempC ->
+                                    val tempTone = temperatureStatusColor(tempC)
+                                    AssistChip(
+                                        onClick = {},
+                                        leadingIcon = { Icon(Icons.Rounded.Thermostat, contentDescription = null, tint = tempTone, modifier = Modifier.size(16.dp)) },
+                                        label = { Text(UnitConverter.formatTemperature(tempC, units), color = tempTone) },
+                                    )
+                                }
+                                trip.tags.forEach { tag ->
+                                    AssistChip(
+                                        onClick = { if (vehicle?.canManage == true) showEditTagsSheet = true },
+                                        leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(16.dp)) },
+                                        label = { Text(tag.name) },
+                                    )
+                                }
+                            }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    }
+                }
+
+                // 4 KPI cards
+                item(key = "kpis") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SensorChipCard(
+                                label = "Distance",
+                                value = UnitConverter.formatDistance(trip.distanceMiles, units),
+                                iconName = "route",
+                                accentBorder = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SensorChipCard(
+                                label = "Efficiency",
+                                value = UnitConverter.formatEfficiencyFromWhPerMi(trip.resolvedEfficiencyWhMi, units),
+                                iconName = "gauge",
+                                seriesSlot = "series-04",
+                                valueColorOverride = efficiencyStatusColor(trip.resolvedEfficiencyWhMi),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val sp = UnitConverter.formatSpeedParts(trip.resolvedAvgSpeedMph, units)
-                            SensorChipCard("Avg Speed", "${sp.value} ${sp.unit}", iconName = "speed", seriesSlot = "series-03", modifier = Modifier.weight(1f))
-                            SensorChipCard("Duration", UnitConverter.formatDurationSeconds(trip.durationSeconds), iconName = "clock", seriesSlot = "series-02", modifier = Modifier.weight(1f))
+                            SensorChipCard(
+                                label = "Avg Speed",
+                                value = "${sp.value} ${sp.unit}",
+                                subtitle = trip.maxSpeedMph?.let { maxMph ->
+                                    val mx = UnitConverter.formatSpeedParts(maxMph, units)
+                                    "Max ${mx.value} ${mx.unit}"
+                                },
+                                iconName = "speed",
+                                seriesSlot = "series-03",
+                                modifier = Modifier.weight(1f),
+                            )
+                            SensorChipCard(
+                                label = "Duration",
+                                value = UnitConverter.formatDurationSeconds(trip.durationSeconds),
+                                subtitle = trip.energyUsedKwh?.let { UnitConverter.formatEnergy(it) },
+                                iconName = "clock",
+                                seriesSlot = "series-02",
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
 
                 // 1. Synchronized Route Map
-                item {
-                    RiviamigoMapSurface(
-                        routes = listOf(
-                            MapRouteOverlay(
-                                id = trip.id,
-                                points = samples.map { GeoPoint(it.lat, it.lng) },
-                                color = tokens.accent,
-                                selected = true,
-                            ),
-                        ),
-                        height = 220.dp,
-                        activeHoverPoint = activePoint?.let { GeoPoint(it.lat, it.lng) },
-                    )
-                }
-
-                // 2. Drive Chart (Power kW + Speed)
-                item {
-                    ChartCard("Power & Speed") {
-                        RichTimeSeriesChart(
-                            series = listOf(
-                                ChartSeriesData(
-                                    id = "power",
-                                    label = "Power",
-                                    unit = "kW",
-                                    color = tokens.accent,
-                                    samples = samples.mapIndexed { idx, p -> ChartSample(idx.toDouble(), p.powerKw) },
-                                ),
-                                ChartSeriesData(
-                                    id = "speed",
-                                    label = "Speed",
-                                    unit = if (units.speedUnit == "kmh") "km/h" else "mph",
-                                    color = tokens.statusInfo,
-                                    samples = samples.mapIndexed { idx, p ->
-                                        ChartSample(idx.toDouble(), UnitConverter.convertForDisplay(p.speedMph, "mph", units))
-                                    },
-                                    rightAxis = true,
-                                ),
-                            ),
-                            syncState = syncState,
-                            height = 200.dp,
-                        )
+                if (validRoutePoints.size >= 2) {
+                    item(key = "map") {
+                        ExpressiveCard {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Route Trace", style = MaterialTheme.typography.titleMedium)
+                                RiviamigoMapSurface(
+                                    routes = listOf(
+                                        MapRouteOverlay(
+                                            id = trip.id,
+                                            points = validRoutePoints,
+                                            color = tokens.accent,
+                                            selected = true,
+                                        ),
+                                    ),
+                                    height = 220.dp,
+                                    mapStyle = session.preferences.mapStyle,
+                                    activeHoverPoint = activePoint?.takeIf { it.lat != 0.0 || it.lng != 0.0 }
+                                        ?.let { GeoPoint(it.lat, it.lng) },
+                                )
+                            }
+                        }
                     }
                 }
 
-                // 3. Speed Histogram
-                item {
+                if (samples.isEmpty()) {
+                    item(key = "no-samples") {
+                        ExpressiveEmptyState(
+                            icon = Icons.Rounded.ShowChart,
+                            title = "No high-resolution samples",
+                            message = "Summary statistics are available above, but per-second telemetry trace points were not recorded for this trip.",
+                        )
+                    }
+                } else {
+                    // 2. Drive Chart (Power kW + Speed)
+                    item(key = "power-speed") {
+                        ChartCard("Power & Speed") {
+                            RichTimeSeriesChart(
+                                series = powerSpeedSeries,
+                                syncState = syncState,
+                                height = 200.dp,
+                            )
+                        }
+                    }
+
+                    // 3. Speed Histogram
                     val isKmh = units.speedUnit == "kmh"
-                    val displaySpeeds = samples.mapNotNull { UnitConverter.convertForDisplay(it.speedMph, "mph", units) }
-                    val activeSpeed = UnitConverter.convertForDisplay(activePoint?.speedMph, "mph", units)
-                    ChartCard("Speed Distribution") {
-                        SpeedHistogramChart(
-                            speeds = displaySpeeds,
-                            binSize = if (isKmh) 10.0 else 5.0,
-                            unitLabel = if (isKmh) "km/h" else "mph",
-                            highlightedSpeed = activeSpeed,
+                    if (displaySpeeds.isNotEmpty()) {
+                        item(key = "histogram") {
+                            val activeSpeed = UnitConverter.convertForDisplay(activePoint?.speedMph, "mph", units)
+                            ChartCard("Speed Distribution") {
+                                SpeedHistogramChart(
+                                    speeds = displaySpeeds,
+                                    binSize = if (isKmh) 10.0 else 5.0,
+                                    unitLabel = if (isKmh) "km/h" else "mph",
+                                    highlightedSpeed = activeSpeed,
+                                )
+                            }
+                        }
+                    }
+
+                    // 4. Temperatures (Outside, Cabin, Setpoint)
+                    val hasTemps = samples.any { it.outsideTempC != null || it.cabinTempC != null || it.driverTempC != null }
+                    if (hasTemps) {
+                        item(key = "temps") {
+                            ChartCard("Temperature (Outside · Cabin · Setpoint)") {
+                                RichTimeSeriesChart(
+                                    series = tempSeries,
+                                    syncState = syncState,
+                                    height = 190.dp,
+                                )
+                            }
+                        }
+                    }
+
+                    // 5. Elevation Profile
+                    val hasElevation = samples.any { it.elevationM != null }
+                    if (hasElevation) {
+                        item(key = "elevation") {
+                            ChartCard("Elevation Profile") {
+                                RichTimeSeriesChart(
+                                    series = elevationSeries,
+                                    syncState = syncState,
+                                    height = 170.dp,
+                                )
+                            }
+                        }
+                    }
+
+                    // 6. 4-Wheel Tire Pressure
+                    val hasTires = samples.any { it.tirePressureFl != null || it.tirePressureFr != null || it.tirePressureRl != null || it.tirePressureRr != null }
+                    if (hasTires) {
+                        item(key = "tires") {
+                            ChartCard("Tire Pressure (4 Wheels)") {
+                                RichTimeSeriesChart(
+                                    series = tireSeries,
+                                    syncState = syncState,
+                                    height = 190.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+        NonShiftingTopProgressBar(
+            visible = ui.loading && trip != null && !ui.isRefreshing,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        }
+    }
+
+    if (showEditTagsSheet && trip != null && vehicle != null) {
+        var picked by remember(trip.tags) { mutableStateOf(trip.tags.map { it.id }.toSet()) }
+        ModalBottomSheet(onDismissRequest = { showEditTagsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text("Edit Trip Tags", style = MaterialTheme.typography.titleLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ui.availableTags.forEach { tag ->
+                        FilterChip(
+                            selected = tag.id in picked,
+                            onClick = { picked = if (tag.id in picked) picked - tag.id else picked + tag.id },
+                            label = { Text(tag.name) },
                         )
                     }
                 }
-
-                // 4. Temperatures (Outside, Cabin, Setpoint)
-                item {
-                    val tempUnit = if (units.temperatureUnit == "celsius") "°C" else "°F"
-                    ChartCard("Temperature (Outside · Cabin · Setpoint)") {
-                        RichTimeSeriesChart(
-                            series = listOf(
-                                ChartSeriesData("out", "Outside", tempUnit, tokens.chartSeries[2], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.outsideTempC, "°C", units)) }),
-                                ChartSeriesData("cab", "Cabin", tempUnit, tokens.chartSeries[0], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.cabinTempC, "°C", units)) }),
-                                ChartSeriesData("set", "Setpoint", tempUnit, tokens.chartSeries[3], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.driverTempC, "°C", units)) }),
-                            ),
-                            syncState = syncState,
-                            height = 190.dp,
-                        )
-                    }
-                }
-
-                // 5. Elevation Profile
-                item {
-                    val altUnit = if (units.altitudeUnit == "meters") "m" else "ft"
-                    ChartCard("Elevation Profile") {
-                        RichTimeSeriesChart(
-                            series = listOf(
-                                ChartSeriesData(
-                                    "elev", "Elevation", altUnit, tokens.statusPositive,
-                                    samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.elevationM, "m", units)) },
-                                    fill = true,
-                                ),
-                            ),
-                            syncState = syncState,
-                            height = 170.dp,
-                        )
-                    }
-                }
-
-                // 6. 4-Wheel Tire Pressure
-                item {
-                    val pUnit = if (units.pressureUnit == "kpa") "kPa" else "psi"
-                    ChartCard("Tire Pressure (4 Wheels)") {
-                        RichTimeSeriesChart(
-                            series = listOf(
-                                ChartSeriesData("fl", "FL", pUnit, tokens.chartSeries[0], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureFl, "psi", units)) }),
-                                ChartSeriesData("fr", "FR", pUnit, tokens.chartSeries[1], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureFr, "psi", units)) }),
-                                ChartSeriesData("rl", "RL", pUnit, tokens.chartSeries[2], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureRl, "psi", units)) }),
-                                ChartSeriesData("rr", "RR", pUnit, tokens.chartSeries[3], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureRr, "psi", units)) }),
-                            ),
-                            syncState = syncState,
-                            height = 190.dp,
-                        )
-                    }
+                Button(
+                    onClick = {
+                        viewModel.replaceTripTags(trip.id, vehicle.id, picked.toList())
+                        showEditTagsSheet = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Save Tags")
                 }
             }
         }
@@ -528,14 +880,9 @@ fun TripDetailScreen(
 
 @Composable
 private fun ChartCard(title: String, content: @Composable () -> Unit) {
-    val tokens = RiviamigoTheme.tokens
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = tokens.bgSurface,
-        border = BorderStroke(1.dp, tokens.borderDefault),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+    ExpressiveCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             content()
         }
     }
