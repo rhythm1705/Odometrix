@@ -872,7 +872,7 @@ private fun RiviamigoRootApp(
                             )
                             AppBannerKind.UPDATE_AVAILABLE -> AppStatusBanner(
                                 title = "Update available",
-                                message = "A newer Riviamigo release is available.",
+                                message = "A newer Odometrix release is available.",
                                 actionLabel = "Settings",
                                 isWarning = false,
                                 onAction = { pushRoute(RiviamigoKey.Settings("appearance")) },

@@ -367,7 +367,7 @@ fun ServerSetupScreen(
         mutableStateOf(session.activeServer?.baseUrl ?: "https://pi5.local")
     }
     var serverLabel by remember(session.activeServer) {
-        mutableStateOf(session.activeServer?.label ?: "My Riviamigo")
+        mutableStateOf(session.activeServer?.label ?: "My Odometrix")
     }
     var showAdvancedTls by remember { mutableStateOf(false) }
     var customCaPem by remember(session.activeServer) {
@@ -442,12 +442,12 @@ fun ServerSetupScreen(
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Connect to Riviamigo",
+                    text = "Connect to Odometrix",
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = "Enter your self-hosted Riviamigo server URL. Your Rivian, deeply understood.",
+                    text = "Enter your self-hosted Odometrix server URL. Multi-vehicle telemetry, deeply understood.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -557,7 +557,7 @@ fun ServerSetupScreen(
                                     )
                                 }
                                 Text(
-                                    text = "This URL targets a local LAN or VPN host. Grant Local Network permission so Riviamigo can reach your self-hosted server.",
+                                    text = "This URL targets a local LAN or VPN host. Grant Local Network permission so Odometrix can reach your self-hosted server.",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

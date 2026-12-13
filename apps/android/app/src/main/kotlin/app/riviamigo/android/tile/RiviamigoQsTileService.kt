@@ -66,7 +66,7 @@ class RiviamigoQsTileService : TileService() {
                 "${snap.vehicleName} · ${snap.statusLabel}"
             }
         } else {
-            "Open Riviamigo"
+            "Open Odometrix"
         }
 
         tile.icon = Icon.createWithResource(

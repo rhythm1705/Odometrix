@@ -33,7 +33,7 @@ class RiviamigoApiClient(
 ) {
     private fun baseUrl(overrideBaseUrl: String? = null): String {
         val raw = overrideBaseUrl ?: sessionStore.state.value.activeServer?.baseUrl
-            ?: throw RiviamigoApiException(0, "NO_SERVER", "No Riviamigo server configured")
+            ?: throw RiviamigoApiException(0, "NO_SERVER", "No Odometrix server configured")
         return raw.trimEnd('/')
     }
 

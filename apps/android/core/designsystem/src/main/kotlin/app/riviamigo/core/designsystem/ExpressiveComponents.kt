@@ -147,13 +147,13 @@ fun RiviamigoBrandMark(
         if (tokens.isRad) {
             SubcomposeAsyncImage(
                 model = "file:///android_asset/brand/rad-icon.svg",
-                contentDescription = "Riviamigo RAD",
+                contentDescription = "Odometrix RAD",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
                 error = {
                     Image(
                         painter = painterResource(id = R.drawable.ic_riviamigo_brand),
-                        contentDescription = "Riviamigo",
+                        contentDescription = "Odometrix",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -162,7 +162,7 @@ fun RiviamigoBrandMark(
         } else {
             Image(
                 painter = painterResource(id = R.drawable.ic_riviamigo_brand),
-                contentDescription = "Riviamigo",
+                contentDescription = "Odometrix",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -188,12 +188,12 @@ fun RiviamigoWordmark(
     }
     SubcomposeAsyncImage(
         model = "file:///android_asset/brand/$assetFile",
-        contentDescription = "Riviamigo",
+        contentDescription = "Odometrix",
         contentScale = ContentScale.Fit,
         modifier = modifier.height(height),
         error = {
             Text(
-                text = "Riviamigo",
+                text = "Odometrix",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )

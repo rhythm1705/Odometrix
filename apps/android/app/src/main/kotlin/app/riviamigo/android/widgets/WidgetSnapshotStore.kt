@@ -12,7 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
  * on Android 17 (API 37).
  */
 data class VehicleWidgetSnapshot(
-    val vehicleName: String = "Riviamigo",
+    val vehicleName: String = "Odometrix",
     val socPct: Int = -1,
     val chargeLimitPct: Int = 80,
     val rangeLabel: String = "Range unavailable",
@@ -39,7 +39,7 @@ object WidgetPrefKeys {
     val UPDATED_AT_LABEL = stringPreferencesKey("w_updated_at_label")
 
     fun fromPreferences(prefs: Preferences): VehicleWidgetSnapshot = VehicleWidgetSnapshot(
-        vehicleName = prefs[VEHICLE_NAME] ?: "Riviamigo",
+        vehicleName = prefs[VEHICLE_NAME] ?: "Odometrix",
         socPct = prefs[SOC_PCT] ?: -1,
         chargeLimitPct = prefs[CHARGE_LIMIT_PCT] ?: 80,
         rangeLabel = prefs[RANGE_LABEL] ?: "Range unavailable",
@@ -81,7 +81,7 @@ object WidgetSnapshotStore {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val lockRaw = sp.getInt("lockState", -1)
         return VehicleWidgetSnapshot(
-            vehicleName = sp.getString("vehicleName", "Riviamigo") ?: "Riviamigo",
+            vehicleName = sp.getString("vehicleName", "Odometrix") ?: "Odometrix",
             socPct = sp.getInt("socPct", -1),
             chargeLimitPct = sp.getInt("chargeLimitPct", 80),
             rangeLabel = sp.getString("rangeLabel", "Range unavailable") ?: "Range unavailable",
