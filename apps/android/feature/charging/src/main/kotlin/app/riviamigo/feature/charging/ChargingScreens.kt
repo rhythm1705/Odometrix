@@ -1,25 +1,78 @@
 package app.riviamigo.feature.charging
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EvStation
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Power
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -31,21 +84,49 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.riviamigo.core.charts.ChargeSessionTraceChart
-import app.riviamigo.core.data.*
-import app.riviamigo.core.designsystem.*
+import app.riviamigo.core.data.RiviamigoSessionRepository
+import app.riviamigo.core.data.TelemetryRepository
+import app.riviamigo.core.data.TimeframeBounds
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveEmptyState
+import app.riviamigo.core.designsystem.ExpressiveErrorCard
+import app.riviamigo.core.designsystem.ExpressiveLoadingSkeleton
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.ExpressiveSectionHeader
+import app.riviamigo.core.designsystem.FastScrollEntry
+import app.riviamigo.core.designsystem.NonShiftingTopProgressBar
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.SensorChipCard
+import app.riviamigo.core.designsystem.formatFastScrollDateLabel
+import app.riviamigo.core.designsystem.rememberAppHaptics
+import app.riviamigo.core.designsystem.riviamigoSharedBounds
+import app.riviamigo.core.designsystem.socStatusColor
 import app.riviamigo.core.maps.GeoPoint
 import app.riviamigo.core.maps.NavigationIntents
 import app.riviamigo.core.maps.RiviamigoMapSurface
-import app.riviamigo.core.model.*
+import app.riviamigo.core.model.ChargeCurvePoint
+import app.riviamigo.core.model.ChargeSessionCorrectionRequest
+import app.riviamigo.core.model.ChargeSessionSummary
+import app.riviamigo.core.model.LiveChargeSessionResponse
+import app.riviamigo.core.model.OwnershipResponse
+import app.riviamigo.core.model.PaginatedChargingResponse
+import app.riviamigo.core.model.SavedPlace
+import app.riviamigo.core.model.UnitConverter
+import app.riviamigo.core.model.UnitPreferences
+import app.riviamigo.core.model.humanizeTelemetry
 import app.riviamigo.feature.dashboards.DashboardPageShell
 import app.riviamigo.feature.dashboards.DashboardViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@Immutable
 data class ChargingListUiState(
     val loading: Boolean = false,
     val loadedAtMs: Long = 0L,
@@ -115,6 +196,7 @@ class ChargingViewModel @Inject constructor(
     }
 }
 
+@Immutable
 data class ChargeSessionDetailUiState(
     val loading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -162,7 +244,11 @@ class ChargeSessionDetailViewModel @Inject constructor(
                     val curve = envelope.curve.ifEmpty {
                         runCatching { telemetryRepo.api.getChargeSessionReadings(sessionId, resolvedVehicleId).toCurvePoints() }
                             .getOrElse {
-                                runCatching { telemetryRepo.api.getChargeSessionCurve(sessionId, resolvedVehicleId) }
+                                telemetryRepo.getChargeCurveCached(
+                                    sessionId,
+                                    resolvedVehicleId,
+                                    forceRefresh = isRefresh
+                                )
                                     .getOrDefault(emptyList())
                             }
                     }
@@ -571,7 +657,11 @@ fun ChargingDashboardScreen(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(24.dp)
-                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                        .background(
+                                            MaterialTheme.colorScheme.outlineVariant.copy(
+                                                alpha = 0.5f
+                                            )
+                                        ),
                                 )
                                 ChargeCardMetric(
                                     label = "Avg",
@@ -582,7 +672,11 @@ fun ChargingDashboardScreen(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(24.dp)
-                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                        .background(
+                                            MaterialTheme.colorScheme.outlineVariant.copy(
+                                                alpha = 0.5f
+                                            )
+                                        ),
                                 )
                                 ChargeCardMetric(
                                     label = "Duration",
@@ -1100,7 +1194,9 @@ fun ChargeSessionDetailScreen(
                         showCorrections = false
                     },
                     enabled = !ui.saving,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
                 ) { Text("Save Corrections") }
             }
         }

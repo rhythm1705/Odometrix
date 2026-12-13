@@ -342,6 +342,16 @@ object UnitConverter {
         return java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()).format(zoned)
     }
 
+    /**
+     * Converts raw ISO-8601 timestamps into local clock times like `2:14 PM`.
+     */
+    fun formatHumanTime(iso: String?, fallback: String = NO_DATA): String {
+        if (iso.isNullOrBlank()) return fallback
+        val zoned = parseIsoToLocalZoned(iso) ?: return fallback
+        return java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault())
+            .format(zoned)
+    }
+
     private fun parseIsoToLocalZoned(iso: String): java.time.ZonedDateTime? {
         val trimmed = iso.trim()
         val zone = java.time.ZoneId.systemDefault()

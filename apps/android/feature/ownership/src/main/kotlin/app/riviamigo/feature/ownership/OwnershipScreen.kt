@@ -1,14 +1,39 @@
 package app.riviamigo.feature.ownership
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,13 +43,29 @@ import androidx.lifecycle.viewModelScope
 import app.riviamigo.core.charts.CostTimelineChart
 import app.riviamigo.core.data.RiviamigoSessionRepository
 import app.riviamigo.core.data.TelemetryRepository
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveEmptyState
+import app.riviamigo.core.designsystem.ExpressiveErrorCard
+import app.riviamigo.core.designsystem.ExpressiveLoadingIndicator
+import app.riviamigo.core.designsystem.ExpressiveLoadingSkeleton
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.ExpressiveSectionHeader
+import app.riviamigo.core.designsystem.NonShiftingTopProgressBar
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.SensorChipCard
+import app.riviamigo.core.designsystem.rememberAppHaptics
+import app.riviamigo.core.model.OwnershipResponse
+import app.riviamigo.core.model.UnitConverter
+import app.riviamigo.core.model.UnitPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@Immutable
 data class OwnershipUiState(
     val loading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -329,7 +370,9 @@ fun LazyListScope.ownershipSectionItems(
                                 val total = (row.depreciationUsd + row.fuelEnergyUsd + row.maintenanceUsd + row.tiresUsd + row.insuranceUsd).coerceAtLeast(1.0)
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxWidth((row.netCostUsd / maxNet).toFloat().coerceIn(0.15f, 1f))
+                                        .fillMaxWidth(
+                                            (row.netCostUsd / maxNet).toFloat().coerceIn(0.15f, 1f)
+                                        )
                                         .height(10.dp)
                                         .clip(RoundedCornerShape(5.dp)),
                                 ) {
@@ -341,7 +384,10 @@ fun LazyListScope.ownershipSectionItems(
                                         row.insuranceUsd to tokens.chartSeries[4],
                                     ).forEach { (amt, col) ->
                                         val w = (amt / total).toFloat()
-                                        if (w > 0.01f) Box(Modifier.weight(w).fillMaxHeight().background(col))
+                                        if (w > 0.01f) Box(Modifier
+                                            .weight(w)
+                                            .fillMaxHeight()
+                                            .background(col))
                                     }
                                 }
                                 Text(

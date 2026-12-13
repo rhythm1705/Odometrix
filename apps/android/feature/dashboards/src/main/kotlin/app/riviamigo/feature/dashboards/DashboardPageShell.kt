@@ -9,16 +9,56 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,21 +66,73 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.riviamigo.core.charts.*
-import app.riviamigo.core.data.*
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.charts.AxisManualBounds
+import app.riviamigo.core.charts.ChartSample
+import app.riviamigo.core.charts.ChartSeriesData
+import app.riviamigo.core.charts.ChartSettingsSheet
+import app.riviamigo.core.charts.FullscreenChartViewer
+import app.riviamigo.core.charts.RichTimeSeriesChart
+import app.riviamigo.core.charts.SeriesMark
+import app.riviamigo.core.charts.SmoothingLevel
+import app.riviamigo.core.data.AppPreferencesRepository
+import app.riviamigo.core.data.CachedChartSample
+import app.riviamigo.core.data.CachedChartSeriesPayload
+import app.riviamigo.core.data.LocalAppPreferences
+import app.riviamigo.core.data.RiviamigoSessionRepository
+import app.riviamigo.core.data.TelemetryRepository
+import app.riviamigo.core.data.TimeframeBounds
+import app.riviamigo.core.designsystem.BentoHeroCard
+import app.riviamigo.core.designsystem.BentoHeroStat
+import app.riviamigo.core.designsystem.BuiltInTokens
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveDateFastScroller
+import app.riviamigo.core.designsystem.ExpressiveLoadingSkeleton
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.FastScrollEntry
+import app.riviamigo.core.designsystem.NonShiftingTopProgressBar
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.SearchablePickerSheet
+import app.riviamigo.core.designsystem.SensorChipCard
+import app.riviamigo.core.designsystem.batteryHealthStatusColor
+import app.riviamigo.core.designsystem.efficiencyStatusColor
+import app.riviamigo.core.designsystem.rememberAppHaptics
+import app.riviamigo.core.designsystem.temperatureStatusColor
+import app.riviamigo.core.model.BatteryHealthResponse
+import app.riviamigo.core.model.BundledCatalogs
+import app.riviamigo.core.model.ChargingSummaryResponse
+import app.riviamigo.core.model.DashboardOverviewResponse
+import app.riviamigo.core.model.DashboardRecord
+import app.riviamigo.core.model.DashboardWidgetConfig
+import app.riviamigo.core.model.EfficiencyByModePoint
+import app.riviamigo.core.model.EfficiencySummaryResponse
+import app.riviamigo.core.model.LiveChargeSessionResponse
+import app.riviamigo.core.model.MetricBatchItem
+import app.riviamigo.core.model.MetricsBatchRequest
+import app.riviamigo.core.model.SensorDefinition
+import app.riviamigo.core.model.TimeSeriesPoint
+import app.riviamigo.core.model.UnitConverter
+import app.riviamigo.core.model.UnitPreferences
+import app.riviamigo.core.model.humanizeTelemetry
 import app.riviamigo.core.network.LiveTelemetryClient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
+@Immutable
 data class DashboardUiState(
     val loading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -79,13 +171,41 @@ class DashboardViewModel @Inject constructor(
     val localPrefs = appPrefs.preferences.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalAppPreferences())
 
     private val chartMemoryCache = mutableMapOf<String, Pair<Long, List<ChartSeriesData>>>()
+    private val scrollStates = mutableMapOf<String, LazyListState>()
+
+    fun listStateFor(slug: String): LazyListState =
+        scrollStates.getOrPut(slug) { LazyListState() }
+
+    private fun CachedChartSeriesPayload.toChartSeriesList(): List<ChartSeriesData> {
+        val mark = if (isBar) SeriesMark.BAR else SeriesMark.LINE
+        val label = BundledCatalogs.bundledChartSlugs.firstOrNull { it.first == chartSlug }?.second
+            ?: chartSlug
+        return listOf(
+            ChartSeriesData(
+                id = chartSlug,
+                label = label,
+                unit = unit,
+                color = BuiltInTokens.ClassicDark.accent,
+                samples = samples.map { s ->
+                    ChartSample(
+                        x = s.x,
+                        y = s.y,
+                        label = s.label,
+                        estimated = s.estimated
+                    )
+                },
+                mark = mark,
+                fill = mark == SeriesMark.LINE,
+            ),
+        )
+    }
 
     fun snapshotKey(slug: String, vehicleId: String?, preset: String): String =
         "$slug:${vehicleId.orEmpty()}:$preset"
 
     /**
      * Synchronously builds a snapshot from the disk-hydrated in-memory cache so Frame 1 renders
-     * real cached KPIs immediately while SWR silently refreshes in the background.
+     * real cached KPIs and charts immediately while SWR silently refreshes in the background.
      */
     fun peekSeededSnapshot(slug: String, vehicleId: String?, preset: String): DashboardUiState? {
         if (vehicleId.isNullOrBlank()) return null
@@ -101,10 +221,6 @@ class DashboardViewModel @Inject constructor(
         } else {
             emptyList()
         }
-        val hasTelemetry = overview != null || battery != null || charging != null ||
-            efficiency != null || metrics.isNotEmpty() || byMode.isNotEmpty()
-        if (!hasTelemetry) return null
-
         val resolvedDashboard = dashboard ?: BundledCatalogs.defaultDashboardForSlug(slug)
         val defaultChart = resolvedDashboard.config.widgets
             .firstOrNull { it.componentType == "chart" }
@@ -113,6 +229,12 @@ class DashboardViewModel @Inject constructor(
                 optionChartId ?: w.definitionId.takeIf { it != "catalog" }
             }
             ?: if (slug == "trips") "efficiency-trend" else BundledCatalogs.bundledChartSlugs.first().first
+        val cachedChart =
+            telemetryRepo.peekCachedChart(defaultChart, vehicleId, p)?.toChartSeriesList().orEmpty()
+
+        val hasTelemetry = overview != null || battery != null || charging != null ||
+                efficiency != null || metrics.isNotEmpty() || byMode.isNotEmpty() || cachedChart.isNotEmpty()
+        if (!hasTelemetry) return null
 
         return DashboardUiState(
             loading = false,
@@ -127,6 +249,7 @@ class DashboardViewModel @Inject constructor(
             efficiencyByMode = byMode,
             metricValues = metrics,
             selectedChartSlug = defaultChart,
+            chartSeries = cachedChart,
         )
     }
 
@@ -268,9 +391,20 @@ class DashboardViewModel @Inject constructor(
         val key = snapshotKey(slug, vehicleId, timeframe.preset)
         val chartKey = "$chartSlug:$vehicleId:${timeframe.preset}"
         val cached = chartMemoryCache[chartKey]
+        val diskSeed = cached?.second
+            ?: telemetryRepo.peekCachedChart(chartSlug, vehicleId, timeframe.preset)
+                ?.toChartSeriesList()
         val now = System.currentTimeMillis()
-        if (!forceRefresh && cached != null && (now - cached.first) <= TelemetryRepository.FRESHNESS_MS) {
-            updateSnapshot(key, slug) { it.copy(selectedChartSlug = chartSlug, chartSeries = cached.second) }
+        val isFreshInMem =
+            cached != null && (now - cached.first) <= TelemetryRepository.FRESHNESS_MS
+        val isFreshInRepo = telemetryRepo.isChartFresh(chartSlug, vehicleId, timeframe.preset)
+        if (!forceRefresh && diskSeed != null && (isFreshInMem || isFreshInRepo)) {
+            updateSnapshot(key, slug) {
+                it.copy(
+                    selectedChartSlug = chartSlug,
+                    chartSeries = diskSeed
+                )
+            }
             return
         }
 
@@ -278,7 +412,7 @@ class DashboardViewModel @Inject constructor(
             updateSnapshot(key, slug) { cur ->
                 cur.copy(
                     selectedChartSlug = chartSlug,
-                    chartSeries = cached?.second ?: cur.chartSeries,
+                    chartSeries = diskSeed ?: cur.chartSeries,
                 )
             }
             val units = sessionRepo.state.value.preferences.units
@@ -420,6 +554,26 @@ class DashboardViewModel @Inject constructor(
                 ),
             )
             chartMemoryCache[chartKey] = System.currentTimeMillis() to built
+            if (samples.isNotEmpty()) {
+                telemetryRepo.putCachedChart(
+                    chartSlug = chartSlug,
+                    vehicleId = vehicleId,
+                    preset = timeframe.preset,
+                    payload = CachedChartSeriesPayload(
+                        chartSlug = chartSlug,
+                        unit = unitLabel,
+                        isBar = mark == SeriesMark.BAR,
+                        samples = samples.map { s ->
+                            CachedChartSample(
+                                x = s.x,
+                                y = s.y,
+                                label = s.label,
+                                estimated = s.estimated
+                            )
+                        },
+                    ),
+                )
+            }
             updateSnapshot(key, slug) { cur ->
                 if (cur.selectedChartSlug == chartSlug) cur.copy(chartSeries = built) else cur
             }
@@ -534,12 +688,9 @@ fun DashboardPageShell(
     fastScrollEntries: List<FastScrollEntry> = emptyList(),
     onRefreshExtra: (() -> Unit)? = null,
     onOpenPhantomDrain: (() -> Unit)? = null,
-    onOpenChartEditor: ((String?) -> Unit)? = null,
 ) {
     val snapshots by viewModel.snapshots.collectAsState()
     val session by viewModel.sessionState.collectAsState()
-    val liveStatus by viewModel.liveStatus.collectAsState()
-    val liveNav by viewModel.liveNavigation.collectAsState()
     val localPrefs by viewModel.localPrefs.collectAsState()
     val tokens = RiviamigoTheme.tokens
     val haptics = rememberAppHaptics()
@@ -590,12 +741,16 @@ fun DashboardPageShell(
     var smoothing by remember { mutableStateOf(SmoothingLevel.MIN_15) }
     var showReadings by remember { mutableStateOf(true) }
     var yBounds by remember { mutableStateOf(AxisManualBounds()) }
-    val listState = rememberLazyListState()
-    val fabExpanded by remember {
+    val listState = remember(slug, viewModel) { viewModel.listStateFor(slug) }
+    val fabExpanded by remember(listState) {
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 }
     }
 
-    val effectivePlugged = liveStatus?.isPluggedIn == true
+    // Scope live telemetry subscriptions with distinctUntilChanged so WebSocket ticks do NOT
+    // recompose the entire DashboardPageShell or LazyColumn on every update.
+    val effectivePlugged by remember(viewModel) {
+        viewModel.liveStatus.map { it?.isPluggedIn == true }.distinctUntilChanged()
+    }.collectAsState(initial = false)
     val promotedIds = remember(slug) { promotedHeroSensorIds(slug) }
 
     val visibleWidgets = remember(slug, ui.dashboard.config.widgets, effectivePlugged, promotedIds) {
@@ -651,11 +806,18 @@ fun DashboardPageShell(
         }
     }
     val showBentoHero = slug in setOf("battery", "charging", "trips", "efficiency")
-    val liveProjectedMaxRange = remember(liveStatus?.effectiveRangeMiles, liveStatus?.batteryLevel) {
-        val range = liveStatus?.effectiveRangeMiles?.takeIf { it.isFinite() && it > 0.0 }
-        val soc = liveStatus?.batteryLevel?.takeIf { it.isFinite() && it >= 10.0 }
-        if (range != null && soc != null) range / (soc / 100.0) else null
-    }
+    val liveProjectedMaxRange by remember(viewModel, slug) {
+        if (slug == "battery" || slug == "dashboard") {
+            viewModel.liveStatus.map { st ->
+                val range = st?.effectiveRangeMiles?.takeIf { it.isFinite() && it > 0.0 }
+                val soc = st?.batteryLevel?.takeIf { it.isFinite() && it >= 10.0 }
+                if (range != null && soc != null) (range / (soc / 100.0)).roundToInt()
+                    .toDouble() else null
+            }.distinctUntilChanged()
+        } else {
+            flowOf<Double?>(null)
+        }
+    }.collectAsState(initial = null)
     val fastScrollKeySet = remember(fastScrollEntries) {
         fastScrollEntries.map { it.itemKey }.toSet()
     }
@@ -847,7 +1009,9 @@ fun DashboardPageShell(
                                     units = units,
                                     effOverride = localPrefs.efficiencyDisplayOverride,
                                     liveProjectedMaxRangeMiles = liveProjectedMaxRange,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
                                 )
                                 if (row.right != null) {
                                     RenderSensorWidget(
@@ -856,7 +1020,9 @@ fun DashboardPageShell(
                                         units = units,
                                         effOverride = localPrefs.efficiencyDisplayOverride,
                                         liveProjectedMaxRangeMiles = liveProjectedMaxRange,
-                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
                                     )
                                 } else {
                                     Spacer(Modifier.weight(1f))
@@ -871,26 +1037,51 @@ fun DashboardPageShell(
                             ) {
                                 when (widget.componentType) {
                                     "custom" -> when (widget.definitionId) {
-                                        "overview.vehicle" -> OverviewVehicleWidget(
-                                            vehicle = vehicle,
-                                            status = liveStatus ?: ui.overview?.live?.toVehicleStatus(vehicle?.id.orEmpty()),
-                                            navigation = liveNav,
-                                            serverBaseUrl = session.activeServer?.baseUrl,
-                                            units = units,
-                                            overviewView = session.preferences.overviewView,
-                                            mapExpanded = session.preferences.overviewMapExpanded,
-                                            mapStyle = session.preferences.mapStyle,
-                                            onToggleView = { v -> viewModel.viewModelScope.launch { viewModel.sessionRepo.updateOverviewView(v) } },
-                                            onToggleMapExpanded = { exp -> viewModel.viewModelScope.launch { viewModel.sessionRepo.updateOverviewMapExpanded(exp) } },
-                                        )
-                                        "charging.connection" -> ChargingConnectionWidget(
-                                            vehicle = vehicle,
-                                            status = liveStatus,
-                                            liveSession = ui.liveChargeSession,
-                                            serverBaseUrl = session.activeServer?.baseUrl,
-                                            units = units,
-                                        )
-                                        "vehicle.warnings" -> ActiveWarningsWidget(status = liveStatus)
+                                        "overview.vehicle" -> {
+                                            val liveStatus by viewModel.liveStatus.collectAsState()
+                                            val liveNav by viewModel.liveNavigation.collectAsState()
+                                            OverviewVehicleWidget(
+                                                vehicle = vehicle,
+                                                status = liveStatus
+                                                    ?: ui.overview?.live?.toVehicleStatus(vehicle?.id.orEmpty()),
+                                                navigation = liveNav,
+                                                serverBaseUrl = session.activeServer?.baseUrl,
+                                                units = units,
+                                                overviewView = session.preferences.overviewView,
+                                                mapExpanded = session.preferences.overviewMapExpanded,
+                                                mapStyle = session.preferences.mapStyle,
+                                                onToggleView = { v ->
+                                                    viewModel.viewModelScope.launch {
+                                                        viewModel.sessionRepo.updateOverviewView(
+                                                            v
+                                                        )
+                                                    }
+                                                },
+                                                onToggleMapExpanded = { exp ->
+                                                    viewModel.viewModelScope.launch {
+                                                        viewModel.sessionRepo.updateOverviewMapExpanded(
+                                                            exp
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
+
+                                        "charging.connection" -> {
+                                            val liveStatus by viewModel.liveStatus.collectAsState()
+                                            ChargingConnectionWidget(
+                                                vehicle = vehicle,
+                                                status = liveStatus,
+                                                liveSession = ui.liveChargeSession,
+                                                serverBaseUrl = session.activeServer?.baseUrl,
+                                                units = units,
+                                            )
+                                        }
+
+                                        "vehicle.warnings" -> {
+                                            val liveStatus by viewModel.liveStatus.collectAsState()
+                                            ActiveWarningsWidget(status = liveStatus)
+                                        }
                                         "charging.networks" -> NetworkBreakdownWidget(networks = ui.chargingSummary?.networks.orEmpty())
                                         else -> Unit
                                     }
@@ -922,7 +1113,10 @@ fun DashboardPageShell(
                                                                 haptics.click()
                                                                 showChartPicker = true
                                                             }
-                                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                            .padding(
+                                                                horizontal = 4.dp,
+                                                                vertical = 4.dp
+                                                            ),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                     ) {
@@ -941,36 +1135,18 @@ fun DashboardPageShell(
                                                             modifier = Modifier.size(20.dp),
                                                         )
                                                     }
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    IconButton(
+                                                        onClick = {
+                                                            haptics.click()
+                                                            showFullscreenChart = true
+                                                        },
+                                                        modifier = Modifier.size(36.dp),
                                                     ) {
-                                                        IconButton(
-                                                            onClick = {
-                                                                haptics.click()
-                                                                showChartSettings = true
-                                                            },
-                                                            modifier = Modifier.size(36.dp),
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Rounded.Tune,
-                                                                contentDescription = "Chart display options",
-                                                                modifier = Modifier.size(20.dp),
-                                                            )
-                                                        }
-                                                        IconButton(
-                                                            onClick = {
-                                                                haptics.click()
-                                                                showFullscreenChart = true
-                                                            },
-                                                            modifier = Modifier.size(36.dp),
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Rounded.OpenInFull,
-                                                                contentDescription = "Fullscreen chart",
-                                                                modifier = Modifier.size(20.dp),
-                                                            )
-                                                        }
+                                                        Icon(
+                                                            Icons.Rounded.OpenInFull,
+                                                            contentDescription = "Fullscreen chart",
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
                                                     }
                                                 }
                                                 RichTimeSeriesChart(
@@ -1201,6 +1377,19 @@ fun DashboardPageShell(
         FullscreenChartViewer(
             title = chartTitle,
             onDismiss = { showFullscreenChart = false },
+            actions = {
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.click()
+                        showChartSettings = true
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Chart display options",
+                    )
+                }
+            },
         ) { mod ->
             RichTimeSeriesChart(
                 series = themedChartSeries,

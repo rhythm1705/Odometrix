@@ -41,13 +41,18 @@ fun CachedSparkline(
     showEndDot: Boolean = false,
 ) {
     if (values.size < 2) return
-    var targetReveal by remember(values) { mutableFloatStateOf(if (animateReveal) 0f else 1f) }
-    LaunchedEffect(values, animateReveal) {
+    val revealHash = remember(values, mode) { 31 * values.hashCode() + mode.hashCode() }
+    val alreadyRevealed = remember(revealHash) { RevealedChartCache.hasRevealed(revealHash) }
+    var targetReveal by remember(revealHash) {
+        mutableFloatStateOf(if (!animateReveal || alreadyRevealed) 1f else 0f)
+    }
+    LaunchedEffect(revealHash, animateReveal) {
         targetReveal = 1f
+        RevealedChartCache.markRevealed(revealHash)
     }
     val reveal by animateFloatAsState(
         targetValue = targetReveal,
-        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "sparkline-reveal",
     )
 
@@ -118,7 +123,11 @@ fun CachedSparkline(
                             drawPath(path = linePath, color = strokeColor, style = strokeStyle)
                         }
                         if (showEndDot && reveal > 0.92f) {
-                            drawCircle(color = color.copy(alpha = 0.22f), radius = dotRadiusPx * 1.9f, center = lastPt)
+                            drawCircle(
+                                color = color.copy(alpha = 0.22f),
+                                radius = dotRadiusPx * 1.9f,
+                                center = lastPt
+                            )
                             drawCircle(color = color, radius = dotRadiusPx, center = lastPt)
                         }
                     }

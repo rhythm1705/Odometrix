@@ -2,20 +2,57 @@ package app.riviamigo.core.maps
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Power
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -23,13 +60,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.riviamigo.core.designsystem.ExpressiveLoadingIndicator
@@ -64,8 +102,10 @@ import org.maplibre.compose.util.ClickResult
 import org.maplibre.spatialk.geojson.BoundingBox
 import org.maplibre.spatialk.geojson.Position
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
+@Immutable
 data class MapRouteOverlay(
     val id: String,
     val points: List<GeoPoint>,
@@ -243,13 +283,56 @@ fun RiviamigoMapSurface(
     val styleUrl = remember(mapStyle, tokens.isDark) { resolveOpenFreeMapStyleUrl(mapStyle, tokens.isDark) }
     val tiltDeg = if (mapStyle == "3d") 45.0 else 0.0
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
             .clip(MaterialTheme.shapes.medium)
             .background(groundColor),
     ) {
+        val density = LocalDensity.current
+        val boxWidthDp = maxWidth.value.roundToInt().coerceIn(220, 720)
+        val boxHeightDp = maxHeight.value.roundToInt().coerceIn(140, 480)
+        val snapshotRequest = remember(
+            styleUrl,
+            minLat,
+            maxLat,
+            minLng,
+            maxLng,
+            allGeoPoints.size <= 1,
+            bottomOverlay != null,
+            boxWidthDp,
+            boxHeightDp,
+            density.density,
+        ) {
+            MapSnapshotRequest(
+                styleUrl = styleUrl,
+                minLat = minLat,
+                maxLat = maxLat,
+                minLng = minLng,
+                maxLng = maxLng,
+                singlePoint = allGeoPoints.size <= 1,
+                bottomOverlayExtraPad = bottomOverlay != null,
+                widthDp = boxWidthDp,
+                heightDp = boxHeightDp,
+                pixelRatio = density.density.coerceIn(1f, 2f),
+            )
+        }
+        val cachedSnapshotKey = snapshotRequest.cacheKey
+        var cachedSnapshot by remember(cachedSnapshotKey) {
+            mutableStateOf(MapSnapshotCache.peekMemory(cachedSnapshotKey))
+        }
+        if (!isPreview && (!interactive || cachedSnapshot == null)) {
+            LaunchedEffect(cachedSnapshotKey, allGeoPoints.isNotEmpty()) {
+                if (allGeoPoints.isNotEmpty() && cachedSnapshot == null) {
+                    val loaded = MapSnapshotCache.getOrRender(context, snapshotRequest)
+                    if (loaded != null) {
+                        cachedSnapshot = loaded
+                    }
+                }
+            }
+        }
+
         if (isPreview) {
             // Lightweight Compose Preview fallback when OpenGL/MapLibre isn't available
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -285,6 +368,211 @@ fun RiviamigoMapSurface(
                     }
                 }
             }
+        } else if (!interactive) {
+            // Inline card map: zero-stutter cached MapLibre OpenFreeMap bitmap + exact Mercator vector overlay.
+            // Scrolling out of a LazyColumn and back in hits LruCache synchronously (0ms, zero SurfaceView churn).
+            val snap = cachedSnapshot
+            if (snap != null) {
+                Image(
+                    bitmap = snap.imageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            val hoverState = rememberUpdatedState(activeHoverPoint)
+            val vehicleState = rememberUpdatedState(vehicleLocation)
+            val stops = navigation?.route?.stops.orEmpty()
+            val accentColor = tokens.accent
+            val bgSurfaceColor = tokens.bgSurface
+            val driveWaveLineColor = tokens.driveWaveLine
+            val driveWaveCrestColor = tokens.driveWaveCrest
+
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width.coerceAtLeast(1f)
+                        val h = size.height.coerceAtLeast(1f)
+                        val proj = snap?.projection
+
+                        // Fallback projection while the very first off-screen MapSnapshotter render is in flight
+                        val pad = 28.dp.toPx()
+                        val fbW = (w - pad * 2).coerceAtLeast(1f)
+                        val fbH = (h - pad * 2).coerceAtLeast(1f)
+                        fun projectPoint(lat: Double, lng: Double): Offset =
+                            proj?.project(lat, lng, w, h) ?: Offset(
+                                pad + (((lng - minLng) / lngSpan).toFloat() * fbW),
+                                pad + ((1f - ((lat - minLat) / latSpan).toFloat()) * fbH),
+                            )
+
+                        data class PreparedRoute(
+                            val path: Path,
+                            val casingColor: Color,
+                            val casingStroke: Stroke,
+                            val lineColor: Color,
+                            val lineStroke: Stroke,
+                        )
+
+                        val preparedRoutes = validRoutes.map { route ->
+                            val path = Path()
+                            var started = false
+                            for (pt in route.points) {
+                                if (pt.latitude == 0.0 && pt.longitude == 0.0) continue
+                                val o = projectPoint(pt.latitude, pt.longitude)
+                                if (!started) {
+                                    path.moveTo(o.x, o.y)
+                                    started = true
+                                } else {
+                                    path.lineTo(o.x, o.y)
+                                }
+                            }
+                            val strokeDp =
+                                if (route.selected) route.strokeWidthDp + 1.5f else route.strokeWidthDp
+                            val layerAlpha = if (route.selected) 1f else route.alpha
+                            PreparedRoute(
+                                path = path,
+                                casingColor = bgSurfaceColor.copy(alpha = layerAlpha * 0.72f),
+                                casingStroke = Stroke(
+                                    width = (strokeDp + 2.5f).dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                                lineColor = route.color.copy(alpha = layerAlpha),
+                                lineStroke = Stroke(
+                                    width = strokeDp.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+
+                        val navPath = if (navPoints.size >= 2) {
+                            Path().apply {
+                                navPoints.forEachIndexed { idx, pt ->
+                                    val o = projectPoint(pt.latitude, pt.longitude)
+                                    if (idx == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y)
+                                }
+                            }
+                        } else null
+                        val navCasingStroke = Stroke(
+                            width = 7.5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                        val navLineStroke = Stroke(
+                            width = 5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                        val stopOffsets = stops.mapNotNull { st ->
+                            if (st.latitude == 0.0 && st.longitude == 0.0) null
+                            else projectPoint(st.latitude, st.longitude)
+                        }
+                        val gridStrokePx = 1.dp.toPx()
+                        val stopRadius = 7.dp.toPx()
+                        val stopBorder = 2.5.dp.toPx()
+                        val vehHaloRadius = 14.dp.toPx()
+                        val vehDotRadius = 7.5.dp.toPx()
+                        val vehBorder = 2.5.dp.toPx()
+                        val hoverHaloRadius = 12.dp.toPx()
+                        val hoverDotRadius = 6.5.dp.toPx()
+
+                        onDrawBehind {
+                            if (snap == null) {
+                                // Clean subtle vector grid placeholder while first-ever tiles snapshot renders
+                                for (i in 1..7) {
+                                    val gx = (w / 8f) * i
+                                    val gy = (h / 8f) * i
+                                    drawLine(
+                                        roadGridColor.copy(alpha = 0.22f),
+                                        Offset(gx, 0f),
+                                        Offset(gx, h),
+                                        gridStrokePx
+                                    )
+                                    drawLine(
+                                        roadGridColor.copy(alpha = 0.22f),
+                                        Offset(0f, gy),
+                                        Offset(w, gy),
+                                        gridStrokePx
+                                    )
+                                }
+                            }
+
+                            for (r in preparedRoutes) {
+                                drawPath(
+                                    path = r.path,
+                                    color = r.casingColor,
+                                    style = r.casingStroke
+                                )
+                                drawPath(path = r.path, color = r.lineColor, style = r.lineStroke)
+                            }
+
+                            if (navPath != null) {
+                                drawPath(
+                                    path = navPath,
+                                    color = bgSurfaceColor.copy(alpha = 0.75f),
+                                    style = navCasingStroke
+                                )
+                                drawPath(
+                                    path = navPath,
+                                    color = driveWaveLineColor,
+                                    style = navLineStroke
+                                )
+                            }
+
+                            for (stPos in stopOffsets) {
+                                drawCircle(
+                                    color = bgSurfaceColor,
+                                    radius = stopRadius + stopBorder,
+                                    center = stPos
+                                )
+                                drawCircle(
+                                    color = driveWaveCrestColor,
+                                    radius = stopRadius,
+                                    center = stPos
+                                )
+                            }
+
+                            val vLoc = vehicleState.value
+                            if (vLoc != null && (vLoc.latitude != 0.0 || vLoc.longitude != 0.0)) {
+                                val vp = projectPoint(vLoc.latitude, vLoc.longitude)
+                                drawCircle(
+                                    color = accentColor.copy(alpha = 0.24f),
+                                    radius = vehHaloRadius,
+                                    center = vp
+                                )
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = vehDotRadius + vehBorder,
+                                    center = vp
+                                )
+                                drawCircle(color = accentColor, radius = vehDotRadius, center = vp)
+                            }
+
+                            val hp = hoverState.value
+                            if (hp != null && (hp.latitude != 0.0 || hp.longitude != 0.0)) {
+                                val hPos = projectPoint(hp.latitude, hp.longitude)
+                                drawCircle(
+                                    color = accentColor.copy(alpha = 0.28f),
+                                    radius = hoverHaloRadius,
+                                    center = hPos
+                                )
+                                drawCircle(
+                                    color = bgSurfaceColor,
+                                    radius = hoverDotRadius + vehBorder,
+                                    center = hPos
+                                )
+                                drawCircle(
+                                    color = accentColor,
+                                    radius = hoverDotRadius,
+                                    center = hPos
+                                )
+                            }
+                        }
+                    },
+            )
         } else {
             val cameraState = rememberCameraState(
                 firstPosition = CameraPosition(
@@ -331,10 +619,9 @@ fun RiviamigoMapSurface(
             }
 
             // Dismiss the loading veil promptly once routes are rendered or after a short settle timeout
-            // so cached/visible polylines are never hidden behind a lingering "Loading map" overlay.
             LaunchedEffect(styleUrl, validRoutes.isNotEmpty()) {
                 if (!mapReady) {
-                    kotlinx.coroutines.delay(if (validRoutes.isNotEmpty()) 450L else 1200L)
+                    kotlinx.coroutines.delay(if (validRoutes.isNotEmpty()) 450.milliseconds else 1200.milliseconds)
                     mapReady = true
                 }
             }
@@ -344,7 +631,7 @@ fun RiviamigoMapSurface(
                 baseStyle = BaseStyle.Uri(styleUrl),
                 cameraState = cameraState,
                 options = MapOptions(
-                    gestureOptions = if (interactive) GestureOptions.Standard else GestureOptions.AllDisabled,
+                    gestureOptions = GestureOptions.Standard,
                     ornamentOptions = OrnamentOptions(
                         isLogoEnabled = false,
                         isAttributionEnabled = false,
@@ -611,9 +898,11 @@ fun RiviamigoMapSurface(
         // Optional bottom overlay (OverviewDriveWave)
         bottomOverlay?.invoke(this)
 
-        // Material 3 Expressive Loading overlay — dismisses as soon as routes/tiles are ready
-        val showLoadingVeil = (loading && validRoutes.isEmpty() && vehicleLocation == null) ||
-            (!isPreview && !mapReady && allGeoPoints.isNotEmpty())
+        // Material 3 Expressive Loading overlay — only shown while initial telemetry loads or
+        // while an interactive full-screen MaplibreMap initializes (cached card maps render immediately).
+        val showLoadingVeil =
+            (loading && validRoutes.isEmpty() && vehicleLocation == null && cachedSnapshot == null) ||
+                    (!isPreview && interactive && !mapReady && allGeoPoints.isNotEmpty())
         if (showLoadingVeil) {
             Box(
                 modifier = Modifier

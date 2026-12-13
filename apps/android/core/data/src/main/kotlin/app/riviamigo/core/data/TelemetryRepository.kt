@@ -3,7 +3,26 @@ package app.riviamigo.core.data
 import app.riviamigo.core.data.cache.OfflineSnapshotDao
 import app.riviamigo.core.data.cache.OfflineSnapshotEntity
 import app.riviamigo.core.data.cache.RiviamigoOfflineDatabase
-import app.riviamigo.core.model.*
+import app.riviamigo.core.model.BatteryHealthResponse
+import app.riviamigo.core.model.BundledCatalogs
+import app.riviamigo.core.model.ChargeCurvePoint
+import app.riviamigo.core.model.ChargingSummaryResponse
+import app.riviamigo.core.model.DashboardOverviewResponse
+import app.riviamigo.core.model.DashboardRecord
+import app.riviamigo.core.model.EfficiencyByModePoint
+import app.riviamigo.core.model.EfficiencySummaryResponse
+import app.riviamigo.core.model.IdleDrainResponse
+import app.riviamigo.core.model.MetricBatchItem
+import app.riviamigo.core.model.MetricsBatchRequest
+import app.riviamigo.core.model.OverviewLiveTile
+import app.riviamigo.core.model.OwnershipResponse
+import app.riviamigo.core.model.PaginatedChargingResponse
+import app.riviamigo.core.model.PaginatedTripsResponse
+import app.riviamigo.core.model.ParkedEnergyResponse
+import app.riviamigo.core.model.TripDetailResponse
+import app.riviamigo.core.model.TripsMapResponse
+import app.riviamigo.core.model.VehicleHealthResponse
+import app.riviamigo.core.model.VehicleStatus
 import app.riviamigo.core.network.AuthSessionStore
 import app.riviamigo.core.network.RiviamigoApiClient
 import kotlinx.coroutines.Dispatchers
@@ -14,12 +33,31 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.InternalSerializationApi
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+
+@OptIn(InternalSerializationApi::class)
+@Serializable
+data class CachedChartSample(
+    val x: Double,
+    val y: Double? = null,
+    val label: String? = null,
+    val estimated: Boolean = false,
+)
+
+@OptIn(InternalSerializationApi::class)
+@Serializable
+data class CachedChartSeriesPayload(
+    val chartSlug: String,
+    val unit: String,
+    val isBar: Boolean = false,
+    val samples: List<CachedChartSample> = emptyList(),
+)
 
 data class TimeframeBounds(
     val preset: String = "30d",
@@ -329,6 +367,61 @@ class TelemetryRepository(
             )
         }
 
+    private fun chartCacheKey(chartSlug: String, vehicleId: String, preset: String): String =
+        "chart:$chartSlug:$vehicleId:${preset.trim().lowercase().ifBlank { "30d" }}"
+
+    fun peekCachedChart(
+        chartSlug: String,
+        vehicleId: String,
+        preset: String
+    ): CachedChartSeriesPayload? =
+        peekCached(chartCacheKey(chartSlug, vehicleId, preset))
+
+    fun isChartFresh(chartSlug: String, vehicleId: String, preset: String): Boolean =
+        isFresh(chartCacheKey(chartSlug, vehicleId, preset))
+
+    suspend fun putCachedChart(
+        chartSlug: String,
+        vehicleId: String,
+        preset: String,
+        payload: CachedChartSeriesPayload,
+    ) {
+        val uid = currentUserId()
+        val key = chartCacheKey(chartSlug, vehicleId, preset)
+        val now = System.currentTimeMillis()
+        memoryCache["$uid::$key"] = MemoryEntry(payload, now)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                snapshotDao.put(
+                    OfflineSnapshotEntity(
+                        userId = uid,
+                        cacheKey = key,
+                        payloadJson = json.encodeToString(payload),
+                        cachedAtEpochMs = now,
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun getTripDetailCached(
+        tripId: String,
+        vehicleId: String,
+        forceRefresh: Boolean = false,
+    ): Result<TripDetailResponse> =
+        fetchWithOfflineCache("trip_detail:$vehicleId:$tripId", forceRefresh = forceRefresh) {
+            api.getTripDetail(tripId, vehicleId)
+        }
+
+    suspend fun getChargeCurveCached(
+        sessionId: String,
+        vehicleId: String,
+        forceRefresh: Boolean = false,
+    ): Result<List<ChargeCurvePoint>> =
+        fetchWithOfflineCache("charge_curve:$vehicleId:$sessionId", forceRefresh = forceRefresh) {
+            api.getChargeSessionCurve(sessionId, vehicleId)
+        }
+
     private suspend inline fun <reified T : Any> hydrateOneFromDisk(uid: String, cacheKey: String) {
         val memKey = "$uid::$cacheKey"
         if (memoryCache.containsKey(memKey)) return
@@ -341,8 +434,8 @@ class TelemetryRepository(
 
     /**
      * Pre-hydrates the in-memory cache from Room [OfflineSnapshotDao] on [Dispatchers.IO] during
-     * SplashScreen so Vehicle, Battery, Charging, and Trips render real cached data on Frame 1
-     * with zero skeleton flash, followed by a silent background refresh.
+     * SplashScreen so Vehicle, Battery, Charging, Trips, and default charts render real cached
+     * data on Frame 1 with zero skeleton flash, followed by a silent background refresh.
      */
     suspend fun prehydrateDiskCache(vehicleId: String, preset: String) = withContext(Dispatchers.IO) {
         val uid = currentUserId()
@@ -364,7 +457,74 @@ class TelemetryRepository(
                 async { hydrateOneFromDisk<TripsMapResponse>(uid, "trips_map:$vehicleId:$p") },
                 async { hydrateOneFromDisk<IdleDrainResponse>(uid, "idle_drain:$vehicleId:$p:false") },
                 async { hydrateOneFromDisk<ParkedEnergyResponse>(uid, "parked_energy:$vehicleId:$p") },
+                async {
+                    hydrateOneFromDisk<CachedChartSeriesPayload>(
+                        uid,
+                        "chart:projected-range-mileage:$vehicleId:$p"
+                    )
+                },
+                async {
+                    hydrateOneFromDisk<CachedChartSeriesPayload>(
+                        uid,
+                        "chart:charging-sessions-energy:$vehicleId:$p"
+                    )
+                },
+                async {
+                    hydrateOneFromDisk<CachedChartSeriesPayload>(
+                        uid,
+                        "chart:efficiency-trend:$vehicleId:$p"
+                    )
+                },
+                async {
+                    hydrateOneFromDisk<CachedChartSeriesPayload>(
+                        uid,
+                        "chart:soc-history:$vehicleId:$p"
+                    )
+                },
             ).awaitAll()
+        }
+    }
+
+    /**
+     * Merges the latest live WebSocket [VehicleStatus] into the persisted `overview:<vehicleId>`
+     * snapshot and flushes it to Room on [Dispatchers.IO] when the app enters the background so
+     * the next cold start renders the most recent battery %, range, and vehicle state on Frame 1.
+     */
+    suspend fun persistLiveStatusSnapshot(vehicleId: String, liveStatus: VehicleStatus) =
+        withContext(Dispatchers.IO) {
+            val uid = currentUserId()
+            val cacheKey = "overview:$vehicleId"
+            val memKey = "$uid::$cacheKey"
+            val now = System.currentTimeMillis()
+            val existingOverview = (memoryCache[memKey]?.value as? DashboardOverviewResponse)
+                ?: runCatching {
+                    snapshotDao.get(uid, cacheKey)?.payloadJson?.let {
+                        json.decodeFromString<DashboardOverviewResponse>(it)
+                    }
+                }.getOrNull()
+            val updatedLive = OverviewLiveTile(
+                batteryLevel = liveStatus.batteryLevel ?: existingOverview?.live?.batteryLevel,
+                distanceToEmptyMi = liveStatus.effectiveRangeMiles
+                    ?: existingOverview?.live?.distanceToEmptyMi,
+                powerState = liveStatus.powerState ?: existingOverview?.live?.powerState,
+                odometerMiles = liveStatus.odometerMiles ?: existingOverview?.live?.odometerMiles,
+                outsideTempC = liveStatus.outsideTempC ?: existingOverview?.live?.outsideTempC,
+                ts = liveStatus.timestamp ?: existingOverview?.live?.ts,
+            )
+            val merged =
+                (existingOverview ?: DashboardOverviewResponse(vehicleId = vehicleId)).copy(
+                    live = updatedLive,
+                )
+            memoryCache[memKey] = MemoryEntry(merged, now)
+            runCatching {
+                snapshotDao.put(
+                    OfflineSnapshotEntity(
+                        userId = uid,
+                        cacheKey = cacheKey,
+                        payloadJson = json.encodeToString(merged),
+                        cachedAtEpochMs = now,
+                    ),
+                )
         }
     }
 }

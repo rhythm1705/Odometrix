@@ -1,12 +1,49 @@
 package app.riviamigo.feature.health
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.TireRepair
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -14,13 +51,34 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.riviamigo.core.data.RiviamigoSessionRepository
 import app.riviamigo.core.data.TelemetryRepository
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.designsystem.AuthenticatedVehicleArtwork
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveErrorCard
+import app.riviamigo.core.designsystem.ExpressiveIconBadge
+import app.riviamigo.core.designsystem.ExpressiveLoadingIndicator
+import app.riviamigo.core.designsystem.ExpressiveLoadingSkeleton
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.ExpressiveSectionHeader
+import app.riviamigo.core.designsystem.NonShiftingTopProgressBar
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.SensorChipCard
+import app.riviamigo.core.designsystem.efficiencyStatusColor
+import app.riviamigo.core.designsystem.rememberAppHaptics
+import app.riviamigo.core.designsystem.tirePressureStatusColor
+import app.riviamigo.core.model.UnitConverter
+import app.riviamigo.core.model.UnitPreferences
+import app.riviamigo.core.model.VehicleHealthResponse
+import app.riviamigo.core.model.VehicleSummary
+import app.riviamigo.core.model.humanizeTelemetry
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@Immutable
 data class HealthUiState(
     val loading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -262,13 +320,24 @@ fun LazyListScope.vehicleHealthSectionItems(
                             )
                         },
                     )
+                    val knownTires = listOfNotNull(
+                        tires.tireFlPsi,
+                        tires.tireFrPsi,
+                        tires.tireRlPsi,
+                        tires.tireRrPsi,
+                    )
+                    val peerAvgPsi = if (knownTires.size >= 2) knownTires.average() else null
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SensorChipCard(
                             label = "Front Left",
                             value = UnitConverter.formatPressure(tires.tireFlPsi, units),
                             subtitle = tires.tireFlStatus,
                             iconName = "tire",
-                            valueColorOverride = tirePressureStatusColor(tires.tireFlPsi, tires.tireFlStatus),
+                            valueColorOverride = tirePressureStatusColor(
+                                tires.tireFlPsi,
+                                tires.tireFlStatus,
+                                peerAvgPsi
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                         SensorChipCard(
@@ -276,7 +345,11 @@ fun LazyListScope.vehicleHealthSectionItems(
                             value = UnitConverter.formatPressure(tires.tireFrPsi, units),
                             subtitle = tires.tireFrStatus,
                             iconName = "tire",
-                            valueColorOverride = tirePressureStatusColor(tires.tireFrPsi, tires.tireFrStatus),
+                            valueColorOverride = tirePressureStatusColor(
+                                tires.tireFrPsi,
+                                tires.tireFrStatus,
+                                peerAvgPsi
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -286,7 +359,11 @@ fun LazyListScope.vehicleHealthSectionItems(
                             value = UnitConverter.formatPressure(tires.tireRlPsi, units),
                             subtitle = tires.tireRlStatus,
                             iconName = "tire",
-                            valueColorOverride = tirePressureStatusColor(tires.tireRlPsi, tires.tireRlStatus),
+                            valueColorOverride = tirePressureStatusColor(
+                                tires.tireRlPsi,
+                                tires.tireRlStatus,
+                                peerAvgPsi
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                         SensorChipCard(
@@ -294,7 +371,11 @@ fun LazyListScope.vehicleHealthSectionItems(
                             value = UnitConverter.formatPressure(tires.tireRrPsi, units),
                             subtitle = tires.tireRrStatus,
                             iconName = "tire",
-                            valueColorOverride = tirePressureStatusColor(tires.tireRrPsi, tires.tireRrStatus),
+                            valueColorOverride = tirePressureStatusColor(
+                                tires.tireRrPsi,
+                                tires.tireRrStatus,
+                                peerAvgPsi
+                            ),
                             modifier = Modifier.weight(1f),
                         )
                     }

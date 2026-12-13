@@ -1,14 +1,20 @@
 package app.riviamigo.android
 
+import android.Manifest
 import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
-import android.graphics.Color as AndroidColor
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
@@ -23,17 +29,53 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.EvStation
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.AnimatedPane
@@ -44,17 +86,33 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaul
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.compose.ui.platform.LocalContext
-import androidx.window.core.layout.WindowSizeClass
-import androidx.compose.runtime.*
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -64,24 +122,50 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import androidx.window.core.layout.WindowSizeClass
 import app.riviamigo.android.navigation.RiviamigoKey
-import app.riviamigo.core.data.*
-import app.riviamigo.core.designsystem.*
+import app.riviamigo.android.notifications.VehicleLiveUpdateManager
+import app.riviamigo.android.widgets.WidgetSnapshotStore
+import app.riviamigo.android.widgets.WidgetSyncWorker
+import app.riviamigo.core.data.AppBannerKind
+import app.riviamigo.core.data.AppPreferencesRepository
+import app.riviamigo.core.data.LocalAppPreferences
+import app.riviamigo.core.data.RiviamigoSessionRepository
+import app.riviamigo.core.data.TelemetryRepository
+import app.riviamigo.core.designsystem.AppIcon
+import app.riviamigo.core.designsystem.AppStatusBanner
+import app.riviamigo.core.designsystem.ExpressiveEmptyState
+import app.riviamigo.core.designsystem.ExpressiveLoadingIndicator
+import app.riviamigo.core.designsystem.ExpressiveSectionHeader
+import app.riviamigo.core.designsystem.LocalAnimatedVisibilityScope
+import app.riviamigo.core.designsystem.LocalHazeState
+import app.riviamigo.core.designsystem.LocalSharedTransitionScope
+import app.riviamigo.core.designsystem.RiviamigoBrandMark
+import app.riviamigo.core.designsystem.RiviamigoExpressiveTheme
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.StatusBarPill
+import app.riviamigo.core.designsystem.rememberAppHaptics
+import app.riviamigo.core.designsystem.riviamigoHazeBar
 import app.riviamigo.core.model.ChartDefinitionV1
-import app.riviamigo.core.model.UnitConverter
 import app.riviamigo.core.model.VehicleCapabilities
 import app.riviamigo.core.network.LiveConnectionState
 import app.riviamigo.core.network.LiveTelemetryClient
 import app.riviamigo.core.network.LocalNetworkHelper
-import app.riviamigo.feature.auth.*
+import app.riviamigo.feature.auth.ActivateAccountScreen
+import app.riviamigo.feature.auth.AuthViewModel
+import app.riviamigo.feature.auth.LoginScreen
+import app.riviamigo.feature.auth.ServerSetupScreen
 import app.riviamigo.feature.battery.PhantomDrainScreen
 import app.riviamigo.feature.battery.PhantomDrainViewModel
 import app.riviamigo.feature.battery.buildIdleDrainFastScrollEntries
 import app.riviamigo.feature.battery.phantomDrainSectionItems
-import app.riviamigo.feature.charging.*
-import app.riviamigo.feature.connect.*
+import app.riviamigo.feature.charging.ChargeSessionDetailScreen
+import app.riviamigo.feature.charging.ChargeSessionDetailViewModel
+import app.riviamigo.feature.charging.ChargingDashboardScreen
+import app.riviamigo.feature.charging.ChargingViewModel
+import app.riviamigo.feature.connect.ConnectViewModel
+import app.riviamigo.feature.connect.ConnectWizardScreen
+import app.riviamigo.feature.connect.NoVehicleEmptyState
 import app.riviamigo.feature.dashboards.DashboardPageShell
 import app.riviamigo.feature.dashboards.DashboardViewModel
 import app.riviamigo.feature.efficiency.EfficiencyDashboardScreen
@@ -91,30 +175,31 @@ import app.riviamigo.feature.health.vehicleHealthSectionItems
 import app.riviamigo.feature.ownership.OwnershipScreen
 import app.riviamigo.feature.ownership.OwnershipViewModel
 import app.riviamigo.feature.ownership.ownershipSectionItems
-import app.riviamigo.feature.settings.*
-import app.riviamigo.feature.trips.*
+import app.riviamigo.feature.settings.ChartEditorScreen
+import app.riviamigo.feature.settings.SettingsScreen
+import app.riviamigo.feature.settings.SettingsViewModel
+import app.riviamigo.feature.settings.ThemeStudioScreen
+import app.riviamigo.feature.trips.TripDetailScreen
+import app.riviamigo.feature.trips.TripDetailViewModel
+import app.riviamigo.feature.trips.TripsDashboardScreen
+import app.riviamigo.feature.trips.TripsViewModel
 import app.riviamigo.feature.users.UserManagementScreen
 import app.riviamigo.feature.users.UsersViewModel
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.net.Uri
-import androidx.core.content.ContextCompat
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
-import app.riviamigo.android.notifications.VehicleLiveUpdateManager
-import app.riviamigo.android.widgets.WidgetSnapshotStore
-import app.riviamigo.android.widgets.WidgetSyncWorker
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,6 +207,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+import android.graphics.Color as AndroidColor
 
 data class PendingOidcDeepLink(
     val exchangeCode: String?,
@@ -142,6 +228,10 @@ class AppShellViewModel @Inject constructor(
     val sessionState = sessionRepo.state
     val liveStatus = liveClient.status
     val liveConnection = liveClient.connectionState
+    val isActiveLiveSession = liveClient.status
+        .map { it?.isCharging == true || it?.isDriving == true }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val localPrefs = appPrefs.preferences.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -229,11 +319,15 @@ class AppShellViewModel @Inject constructor(
 }
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var sessionRepo: RiviamigoSessionRepository
     @Inject lateinit var telemetryRepo: TelemetryRepository
+    @Inject
+    lateinit var liveClient: LiveTelemetryClient
     @Inject lateinit var appPrefs: AppPreferencesRepository
+
+    private val backgroundFlushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile private var isLocalCacheHydrated: Boolean = false
     private var bootThemeMode by mutableStateOf<String?>(null)
@@ -251,13 +345,22 @@ class MainActivity : ComponentActivity() {
         if (lastAppliedNightMode == normalized) return
         lastAppliedNightMode = normalized
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val uiModeManager = getSystemService(UiModeManager::class.java) ?: return
-            val target = when (normalized) {
-                "light" -> UiModeManager.MODE_NIGHT_NO
-                "dark" -> UiModeManager.MODE_NIGHT_YES
-                else -> UiModeManager.MODE_NIGHT_AUTO
+            val uiModeManager = getSystemService(UiModeManager::class.java)
+            if (uiModeManager != null) {
+                val target = when (normalized) {
+                    "light" -> UiModeManager.MODE_NIGHT_NO
+                    "dark" -> UiModeManager.MODE_NIGHT_YES
+                    else -> UiModeManager.MODE_NIGHT_AUTO
+                }
+                runCatching { uiModeManager.setApplicationNightMode(target) }
             }
-            runCatching { uiModeManager.setApplicationNightMode(target) }
+        } else {
+            val target = when (normalized) {
+                "light" -> AppCompatDelegate.MODE_NIGHT_NO
+                "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+            AppCompatDelegate.setDefaultNightMode(target)
         }
     }
 
@@ -277,11 +380,13 @@ class MainActivity : ComponentActivity() {
                     val prefs = runCatching { appPrefs.readSnapshot() }.getOrDefault(LocalAppPreferences())
                     withContext(Dispatchers.Main) {
                         bootThemeMode = prefs.savedThemeMode
+                        prefs.savedThemeMode?.let { applyAppNightMode(it) }
                     }
                     val hydratedSession = sessionRepo.state.first { it.hydrated }
                     if (hydratedSession.isAuthenticated) {
                         withContext(Dispatchers.Main) {
                             bootThemeMode = hydratedSession.themePreferenceV2.mode
+                            applyAppNightMode(hydratedSession.themePreferenceV2.mode)
                         }
                         val vehicleId = hydratedSession.selectedVehicleId
                         if (!vehicleId.isNullOrBlank()) {
@@ -359,6 +464,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        val session = sessionRepo.state.value
+        val vehicleId = session.selectedVehicleId
+        val latestStatus = liveClient.status.value
+        if (session.isAuthenticated && !vehicleId.isNullOrBlank() && latestStatus != null) {
+            backgroundFlushScope.launch {
+                runCatching {
+                    telemetryRepo.persistLiveStatusSnapshot(vehicleId, latestStatus)
+                }
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         parseIntent(intent)
@@ -400,12 +519,10 @@ private fun RiviamigoRootApp(
     onConsumeNavTab: () -> Unit,
 ) {
     val session by shellVm.sessionState.collectAsState()
-    val liveStatus by shellVm.liveStatus.collectAsState()
-    val liveConn by shellVm.liveConnection.collectAsState()
+    val isActiveLiveSession by shellVm.isActiveLiveSession.collectAsState()
     val pendingOidc by incomingOidc.collectAsState()
     val pendingInvite by incomingInviteToken.collectAsState()
     val pendingNavTab by incomingNavTab.collectAsState()
-    val tokens = RiviamigoTheme.tokens
 
     val authVm: AuthViewModel = hiltViewModel()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -642,7 +759,7 @@ private fun RiviamigoRootApp(
     val shouldPromptLiveUpdates = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         !hasNotificationPermission &&
         !notifPromptHandled &&
-        (liveStatus?.isCharging == true || liveStatus?.isDriving == true)
+            isActiveLiveSession
 
     val dashboardVm: DashboardViewModel = hiltViewModel()
     val healthVm: VehicleHealthViewModel = hiltViewModel()
@@ -650,7 +767,6 @@ private fun RiviamigoRootApp(
     val phantomVm: PhantomDrainViewModel = hiltViewModel()
     val chargingVm: ChargingViewModel = hiltViewModel()
     val tripsVm: TripsViewModel = hiltViewModel()
-    val isBackgroundSyncing by dashboardVm.isBackgroundSyncing.collectAsState()
 
     val hazeState = rememberHazeState()
     val appScope = rememberCoroutineScope()
@@ -1070,7 +1186,9 @@ private fun RiviamigoRootApp(
                                                             )
                                                         } else {
                                                             Box(
-                                                                modifier = Modifier.fillMaxSize().padding(32.dp),
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .padding(32.dp),
                                                                 contentAlignment = Alignment.Center,
                                                             ) {
                                                                 ExpressiveEmptyState(
@@ -1142,7 +1260,9 @@ private fun RiviamigoRootApp(
                                                             )
                                                         } else {
                                                             Box(
-                                                                modifier = Modifier.fillMaxSize().padding(32.dp),
+                                                                modifier = Modifier
+                                                                    .fillMaxSize()
+                                                                    .padding(32.dp),
                                                                 contentAlignment = Alignment.Center,
                                                             ) {
                                                                 ExpressiveEmptyState(
@@ -1236,7 +1356,6 @@ private fun RiviamigoRootApp(
                                         onOpenConnect = { vid -> pushRoute(RiviamigoKey.Connect(vid)) },
                                         onOpenChartEditor = { cid -> pushRoute(RiviamigoKey.ChartEditor(cid)) },
                                         onOpenThemeStudio = { tid -> pushRoute(RiviamigoKey.ThemeStudio(tid)) },
-                                        onOpenDashboard = { slug -> pushRoute(RiviamigoKey.CustomDashboard(slug)) },
                                         onOpenUsers = { pushRoute(RiviamigoKey.Users) },
                                         onBack = ::popBack,
                                     )
@@ -1280,12 +1399,24 @@ private fun RiviamigoRootApp(
                 }
             }
 
-            if (isTopLevel) {
-                Scaffold(
-                    modifier = Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
-                    containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    topBar = {
+            // Single stable Scaffold slot across top-level & detail routes so SaveableStateProvider,
+            // SharedTransitionLayout, and NavDisplay are NEVER torn down on push/pop (preserving exact
+            // LazyColumn scroll offsets and smooth shared-element transitions on back navigation).
+            Scaffold(
+                modifier = if (isTopLevel) {
+                    Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
+                } else {
+                    Modifier
+                },
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (isTopLevel) {
+                    ScaffoldDefaults.contentWindowInsets
+                } else {
+                    WindowInsets(0, 0, 0, 0)
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    if (isTopLevel) {
                         TopAppBar(
                             scrollBehavior = topAppBarScrollBehavior,
                             modifier = Modifier.riviamigoHazeBar(
@@ -1305,20 +1436,6 @@ private fun RiviamigoRootApp(
                                 )
                             },
                             title = {
-                                val stateLabel = when {
-                                    vehicle?.collectionPaused == true -> "Paused"
-                                    liveStatus?.needsReauth == true || liveStatus?.workerHealth in setOf("error", "stale", "degraded") -> "Feed unhealthy"
-                                    liveConn == LiveConnectionState.CONNECTED -> "Online"
-                                    liveConn == LiveConnectionState.CONNECTING || liveConn == LiveConnectionState.RECONNECTING -> "Connecting"
-                                    else -> "Offline"
-                                }
-                                val tone = when (stateLabel) {
-                                    "Online" -> tokens.statusPositive
-                                    "Paused" -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    "Feed unhealthy" -> tokens.statusDanger
-                                    "Connecting" -> tokens.statusWarning
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1367,14 +1484,10 @@ private fun RiviamigoRootApp(
                                             }
                                         }
                                     }
-                                    StatusBarPill(
-                                        stateLabel = stateLabel,
-                                        tone = tone,
-                                        socText = liveStatus?.batteryLevel?.let { "${it.roundToInt()}%" },
-                                        rangeText = null,
-                                        isCharging = liveStatus?.isCharging == true,
-                                        isPaused = vehicle?.collectionPaused == true,
-                                        isSyncing = isBackgroundSyncing,
+                                    TopBarLiveStatusPill(
+                                        shellVm = shellVm,
+                                        dashboardVm = dashboardVm,
+                                        collectionPaused = vehicle?.collectionPaused == true,
                                     )
                                 }
                             },
@@ -1400,19 +1513,10 @@ private fun RiviamigoRootApp(
                                 }
                             },
                         )
-                    },
-                ) { innerPadding ->
-                    navContent(innerPadding)
-                }
-            } else {
-                // Detail screens, Settings, Connect, Editors provide their own full-screen Scaffold & TopAppBar
-                // with WindowInsets.safeDrawing so keyboard & edge-to-edge work natively with no double-bars.
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    navContent(PaddingValues(0.dp))
-                }
+                    }
+                },
+            ) { innerPadding ->
+                navContent(if (isTopLevel) innerPadding else PaddingValues(0.dp))
             }
 
             if (showVehicleSwitcher) {
@@ -1538,5 +1642,51 @@ private fun RiviamigoRootApp(
             }
         }
     }
+}
+
+/**
+ * Isolated top-bar live status pill so frequent WebSocket telemetry ticks and background sync pulses
+ * only recompose this compact badge rather than the root navigation shell and active screens.
+ */
+@Composable
+private fun TopBarLiveStatusPill(
+    shellVm: AppShellViewModel,
+    dashboardVm: DashboardViewModel,
+    collectionPaused: Boolean,
+) {
+    val liveStatus by shellVm.liveStatus.collectAsState()
+    val liveConn by shellVm.liveConnection.collectAsState()
+    val isBackgroundSyncing by dashboardVm.isBackgroundSyncing.collectAsState()
+    val tokens = RiviamigoTheme.tokens
+
+    val stateLabel = when {
+        collectionPaused -> "Paused"
+        liveStatus?.needsReauth == true || liveStatus?.workerHealth in setOf(
+            "error",
+            "stale",
+            "degraded"
+        ) -> "Feed unhealthy"
+
+        liveConn == LiveConnectionState.CONNECTED -> "Online"
+        liveConn == LiveConnectionState.CONNECTING || liveConn == LiveConnectionState.RECONNECTING -> "Connecting"
+        else -> "Offline"
+    }
+    val tone = when (stateLabel) {
+        "Online" -> tokens.statusPositive
+        "Paused" -> MaterialTheme.colorScheme.onSurfaceVariant
+        "Feed unhealthy" -> tokens.statusDanger
+        "Connecting" -> tokens.statusWarning
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    StatusBarPill(
+        stateLabel = stateLabel,
+        tone = tone,
+        socText = liveStatus?.batteryLevel?.let { "${it.roundToInt()}%" },
+        rangeText = null,
+        isCharging = liveStatus?.isCharging == true,
+        isPaused = collectionPaused,
+        isSyncing = isBackgroundSyncing,
+    )
 }
 

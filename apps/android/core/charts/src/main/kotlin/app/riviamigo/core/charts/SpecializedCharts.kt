@@ -1,6 +1,5 @@
 package app.riviamigo.core.charts
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,24 +10,52 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -56,12 +83,23 @@ fun ChargeSessionTraceChart(
     val tokens = RiviamigoTheme.tokens
     val powerSamples = remember(points) {
         points.mapIndexed { idx, p ->
-            ChartSample(x = p.minutesElapsed ?: idx.toDouble(), y = p.resolvedPowerKw, estimated = p.estimated)
+            val min = p.minutesElapsed ?: idx.toDouble()
+            ChartSample(
+                x = min,
+                y = p.resolvedPowerKw,
+                label = "${min.roundToInt()} min",
+                estimated = p.estimated,
+            )
         }
     }
     val socSamples = remember(points) {
         points.mapIndexed { idx, p ->
-            ChartSample(x = p.minutesElapsed ?: idx.toDouble(), y = p.resolvedSoc)
+            val min = p.minutesElapsed ?: idx.toDouble()
+            ChartSample(
+                x = min,
+                y = p.resolvedSoc,
+                label = "${min.roundToInt()} min",
+            )
         }
     }
     val socMin = remember(points) {
@@ -86,6 +124,7 @@ fun ChargeSessionTraceChart(
                 samples = powerSamples,
                 mark = SeriesMark.SCATTER,
                 allowSmoothing = false,
+                showInReadout = false,
             ),
             ChartSeriesData(
                 id = "power-trend",
@@ -149,12 +188,19 @@ fun SpeedHistogramChart(
     val totalSamples = speeds.size.coerceAtLeast(1)
     var localBinIdx by remember(bins.size, speeds.size) { mutableStateOf<Int?>(null) }
 
-    // Stable reveal animation keyed only on data count so scrubbing never replays or flickers
-    var revealTarget by remember(bins.size, speeds.size) { mutableFloatStateOf(0f) }
-    LaunchedEffect(bins.size, speeds.size) { revealTarget = 1f }
+    // Remember revealed status across scroll-out/scroll-in so histogram never replays animation
+    val revealHash = remember(bins.size, speeds.size, unitLabel) {
+        31 * (31 * bins.size + speeds.size) + unitLabel.hashCode()
+    }
+    val alreadyRevealed = remember(revealHash) { RevealedChartCache.hasRevealed(revealHash) }
+    var revealTarget by remember(revealHash) { mutableFloatStateOf(if (alreadyRevealed) 1f else 0f) }
+    LaunchedEffect(revealHash) {
+        revealTarget = 1f
+        RevealedChartCache.markRevealed(revealHash)
+    }
     val reveal by animateFloatAsState(
         targetValue = revealTarget,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "speed-hist-reveal",
     )
 
@@ -196,7 +242,9 @@ fun SpeedHistogramChart(
         } else {
             // Single consistent 175dp Canvas with reused Path — zero per-bar allocations
             val reusableBarPath = remember { Path() }
-            Box(modifier = Modifier.fillMaxWidth().height(175.dp)) {
+            Box(modifier = Modifier
+                .fillMaxWidth()
+                .height(175.dp)) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -205,9 +253,10 @@ fun SpeedHistogramChart(
                                 onDragEnd = { localBinIdx = null },
                                 onDragCancel = { localBinIdx = null },
                                 onHorizontalDrag = { change, _ ->
-                                    val idx = ((change.position.x / size.width.coerceAtLeast(1)) * bins.size)
-                                        .toInt()
-                                        .coerceIn(0, bins.lastIndex)
+                                    val idx =
+                                        ((change.position.x / size.width.coerceAtLeast(1)) * bins.size)
+                                            .toInt()
+                                            .coerceIn(0, bins.lastIndex)
                                     if (idx != localBinIdx) {
                                         haptics.scrubTick()
                                     }
@@ -334,8 +383,8 @@ fun CostTimelineChart(
         mutableIntStateOf(timeline.indexOfLast { !it.projected }.coerceAtLeast(0))
     }
     val todayIdx = remember(timeline) { timeline.indexOfLast { !it.projected }.coerceAtLeast(0) }
-    val keys = remember(timeline) {
-        timeline.firstOrNull()?.let { if (showNetOfResale) it.netTotals.keys else it.totals.keys }?.toList().orEmpty()
+    val keys = remember(timeline, showNetOfResale) {
+        timeline.flatMap { if (showNetOfResale) it.netTotals.keys else it.totals.keys }.distinct()
     }
     val seriesData = remember(timeline, keys, showNetOfResale, tokens) {
         keys.mapIndexed { i, id ->
@@ -346,7 +395,7 @@ fun CostTimelineChart(
                 color = tokens.chartSeries[i % tokens.chartSeries.size],
                 samples = timeline.mapIndexed { idx, pt ->
                     val map = if (showNetOfResale) pt.netTotals else pt.totals
-                    ChartSample(x = idx.toDouble(), y = map[id])
+                    ChartSample(x = idx.toDouble(), y = map[id], label = pt.date)
                 },
                 mark = SeriesMark.LINE,
                 strokeWidthDp = if (i == 0) 3f else 1.8f,
@@ -356,6 +405,12 @@ fun CostTimelineChart(
     }
     val syncState = rememberChartCursorSyncState()
     LaunchedEffect(selectedIdx) { syncState.activeX = selectedIdx.toDouble() }
+    LaunchedEffect(syncState.activeX) {
+        val dragged = syncState.activeX?.roundToInt()?.coerceIn(0, timeline.lastIndex)
+        if (dragged != null && dragged != selectedIdx) {
+            selectedIdx = dragged
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         RichTimeSeriesChart(
@@ -524,6 +579,7 @@ fun ChartSettingsSheet(
 fun FullscreenChartViewer(
     title: String,
     onDismiss: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
     chartContent: @Composable (Modifier) -> Unit,
 ) {
     val tokens = RiviamigoTheme.tokens
@@ -538,17 +594,40 @@ fun FullscreenChartViewer(
                 .clickable { showChrome = !showChrome },
             color = tokens.bgPage,
         ) {
-            Box(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-                chartContent(Modifier.fillMaxSize().padding(top = 48.dp))
+            Box(modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(16.dp)) {
+                chartContent(Modifier
+                    .fillMaxSize()
+                    .padding(top = 48.dp))
                 if (showChrome) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(title, style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
-                        FilledTonalIconButton(onClick = onDismiss) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close fullscreen chart")
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            actions()
+                            FilledTonalIconButton(onClick = onDismiss) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Close fullscreen chart"
+                                )
+                            }
                         }
                     }
                 }

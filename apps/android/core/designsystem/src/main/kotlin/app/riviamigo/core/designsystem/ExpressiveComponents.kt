@@ -26,7 +26,24 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -35,22 +52,64 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.runtime.*
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -65,9 +124,7 @@ import app.riviamigo.core.model.VehicleCapabilities
 import app.riviamigo.core.model.VehicleSummary
 import coil3.compose.SubcomposeAsyncImage
 import kotlinx.coroutines.delay
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.sin
 
 /**
  * Riviamigo brand icon mark using the webapp's official icon (Classic or RAD palette)
@@ -159,6 +216,42 @@ fun socStatusColor(soc: Double?): Color {
     }
 }
 
+enum class TirePressureSeverity {
+    UNKNOWN,
+    NORMAL,
+    WARNING,
+    DANGER,
+}
+
+/**
+ * Classifies tire pressure health with numeric PSI taking precedence over borderline TPMS labels
+ * so a balanced 42 psi tire is never falsely flagged orange unless it drops below 40 psi,
+ * exceeds 54 psi, deviates by > 2.0 psi from its peer tires, or reports a critical/flat fault.
+ */
+fun classifyTirePressureSeverity(
+    psi: Double?,
+    status: String?,
+    peerAveragePsi: Double? = null,
+): TirePressureSeverity {
+    val normalized = status?.lowercase().orEmpty()
+    if (normalized.contains("crit") || normalized.contains("flat")) {
+        return TirePressureSeverity.DANGER
+    }
+    if (psi != null) {
+        val peerDelta = if (peerAveragePsi != null) abs(psi - peerAveragePsi) else 0.0
+        return when {
+            psi < 36.0 -> TirePressureSeverity.DANGER
+            psi < 40.0 || psi > 54.0 || peerDelta > 2.0 -> TirePressureSeverity.WARNING
+            else -> TirePressureSeverity.NORMAL
+        }
+    }
+    return when {
+        normalized.contains("low") -> TirePressureSeverity.DANGER
+        normalized.contains("warn") || normalized.contains("high") -> TirePressureSeverity.WARNING
+        else -> TirePressureSeverity.UNKNOWN
+    }
+}
+
 @Composable
 fun tirePressureStatusColor(
     psi: Double?,
@@ -166,15 +259,11 @@ fun tirePressureStatusColor(
     peerAveragePsi: Double? = null,
 ): Color {
     val tokens = RiviamigoTheme.tokens
-    val normalized = status?.lowercase().orEmpty()
-    val peerDelta = if (psi != null && peerAveragePsi != null) abs(psi - peerAveragePsi) else 0.0
-    return when {
-        normalized.contains("crit") || normalized.contains("low") || normalized.contains("flat") -> tokens.statusDanger
-        normalized.contains("warn") || normalized.contains("high") -> tokens.statusWarning
-        psi == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        psi < 36.0 -> tokens.statusDanger
-        psi < 40.0 || psi > 54.0 || peerDelta > 2.5 -> tokens.statusWarning
-        else -> tokens.statusPositive
+    return when (classifyTirePressureSeverity(psi, status, peerAveragePsi)) {
+        TirePressureSeverity.DANGER -> tokens.statusDanger
+        TirePressureSeverity.WARNING -> tokens.statusWarning
+        TirePressureSeverity.NORMAL -> tokens.statusPositive
+        TirePressureSeverity.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 }
 
@@ -884,7 +973,7 @@ fun ExpressiveErrorCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
+                imageVector = Icons.Rounded.Error,
                 contentDescription = null,
                 modifier = Modifier.size(32.dp),
             )
@@ -1448,7 +1537,11 @@ fun UnsavedChangesBar(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onDiscard, enabled = !saving) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(Modifier.width(4.dp))
                             Text("Discard")
                         }

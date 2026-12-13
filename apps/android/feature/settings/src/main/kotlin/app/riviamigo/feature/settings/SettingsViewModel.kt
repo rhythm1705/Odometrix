@@ -1,13 +1,38 @@
 package app.riviamigo.feature.settings
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.riviamigo.core.data.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.data.AppPreferencesRepository
+import app.riviamigo.core.data.LocalAppPreferences
+import app.riviamigo.core.data.RiviamigoSessionRepository
+import app.riviamigo.core.data.TelemetryRepository
+import app.riviamigo.core.model.ApiKeyRecord
+import app.riviamigo.core.model.AuthIdentitiesResponse
+import app.riviamigo.core.model.AuthenticationAdminSettings
+import app.riviamigo.core.model.BackupStatusResponse
+import app.riviamigo.core.model.ChangePasswordRequest
+import app.riviamigo.core.model.ChargingNetworkStat
+import app.riviamigo.core.model.ChartDefinitionV1
+import app.riviamigo.core.model.ChartRecord
+import app.riviamigo.core.model.CostProfile
+import app.riviamigo.core.model.ExternalConnectionsResponse
+import app.riviamigo.core.model.IngestionCaptureStatus
+import app.riviamigo.core.model.MaintenanceJobRecord
+import app.riviamigo.core.model.PlaceSearchResult
+import app.riviamigo.core.model.RestorePreflightResponse
+import app.riviamigo.core.model.SavedPlace
+import app.riviamigo.core.model.ThemeSelectionV2
+import app.riviamigo.core.model.UnitPreferences
+import app.riviamigo.core.model.UpdateCheckSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.*
 import javax.inject.Inject
 
 enum class SettingsSection(
@@ -33,6 +58,7 @@ enum class SettingsSection(
     VEHICLES("vehicles", "Vehicles", "car"),
 }
 
+@Immutable
 data class SettingsUiState(
     val selectedSection: SettingsSection = SettingsSection.APPEARANCE,
     val loading: Boolean = false,

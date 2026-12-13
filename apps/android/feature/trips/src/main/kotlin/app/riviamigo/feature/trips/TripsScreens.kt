@@ -2,7 +2,25 @@ package app.riviamigo.feature.trips
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -11,10 +29,47 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,19 +84,56 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.riviamigo.core.charts.*
-import app.riviamigo.core.data.*
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.maps.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.charts.ChartSample
+import app.riviamigo.core.charts.ChartSeriesData
+import app.riviamigo.core.charts.RichTimeSeriesChart
+import app.riviamigo.core.charts.SpeedHistogramChart
+import app.riviamigo.core.charts.rememberChartCursorSyncState
+import app.riviamigo.core.data.RiviamigoSessionRepository
+import app.riviamigo.core.data.TelemetryRepository
+import app.riviamigo.core.data.TimeframeBounds
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveEmptyState
+import app.riviamigo.core.designsystem.ExpressiveErrorCard
+import app.riviamigo.core.designsystem.ExpressiveLoadingSkeleton
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.ExpressiveSectionHeader
+import app.riviamigo.core.designsystem.FastScrollEntry
+import app.riviamigo.core.designsystem.NonShiftingTopProgressBar
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.SensorChipCard
+import app.riviamigo.core.designsystem.efficiencyStatusColor
+import app.riviamigo.core.designsystem.formatFastScrollDateLabel
+import app.riviamigo.core.designsystem.rememberAppHaptics
+import app.riviamigo.core.designsystem.riviamigoSharedBounds
+import app.riviamigo.core.designsystem.socStatusColor
+import app.riviamigo.core.designsystem.temperatureStatusColor
+import app.riviamigo.core.maps.GeoPoint
+import app.riviamigo.core.maps.MapRouteOverlay
+import app.riviamigo.core.maps.NavigationIntents
+import app.riviamigo.core.maps.RiviamigoMapSurface
+import app.riviamigo.core.model.PaginatedTripsResponse
+import app.riviamigo.core.model.TripDetailResponse
+import app.riviamigo.core.model.TripMapRoute
+import app.riviamigo.core.model.TripSummary
+import app.riviamigo.core.model.TripTag
+import app.riviamigo.core.model.TripTagBatchAssignRequest
+import app.riviamigo.core.model.TripTagCreateRequest
+import app.riviamigo.core.model.TripsMapResponse
+import app.riviamigo.core.model.UnitConverter
+import app.riviamigo.core.model.humanizeTelemetry
 import app.riviamigo.feature.dashboards.DashboardPageShell
 import app.riviamigo.feature.dashboards.DashboardViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
+@Immutable
 data class TripsUiState(
     val loading: Boolean = false,
     val loadedAtMs: Long = 0L,
@@ -174,6 +266,7 @@ class TripsViewModel @Inject constructor(
     }
 }
 
+@Immutable
 data class TripDetailUiState(
     val loading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -199,20 +292,25 @@ class TripDetailViewModel @Inject constructor(
             _ui.update { it.copy(loading = false, isRefreshing = false, error = "No vehicle selected.") }
             return
         }
+        val cached =
+            telemetryRepo.peekCached<TripDetailResponse>("trip_detail:$resolvedVehicleId:$tripId")
         viewModelScope.launch {
             val switchingTrip = _ui.value.loadedTripId != tripId
             _ui.update { cur ->
+                val seededDetail = cached ?: if (switchingTrip) null else cur.detail
                 cur.copy(
-                    loading = !isRefresh,
+                    loading = !isRefresh && seededDetail == null,
                     isRefreshing = isRefresh,
-                    detail = if (switchingTrip) null else cur.detail,
+                    loadedTripId = if (cached != null) tripId else cur.loadedTripId,
+                    detail = seededDetail,
                     error = null,
                 )
             }
-            runCatching { telemetryRepo.api.getTripDetail(tripId, resolvedVehicleId) }.fold(
+            telemetryRepo.getTripDetailCached(tripId, resolvedVehicleId, forceRefresh = isRefresh)
+                .fold(
                 onSuccess = { detail ->
                     val tags = runCatching { telemetryRepo.api.listTripTags(resolvedVehicleId).tags }
-                        .getOrDefault(emptyList())
+                        .getOrDefault(_ui.value.availableTags)
                     _ui.update {
                         it.copy(
                             loading = false,
@@ -431,7 +529,9 @@ fun TripsDashboardScreen(
                                 subtitle = worstP90?.let { "P90 ${UnitConverter.formatEfficiencyFromWhPerMi(it, effectiveUnits)}" },
                                 iconName = "trending-up",
                                 valueColorOverride = efficiencyStatusColor(bestP10),
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
                             )
                             if (showTemp) {
                                 val tripSampleCount = dashUi?.metricValues?.get("total_trips")?.toInt()
@@ -440,7 +540,9 @@ fun TripsDashboardScreen(
                                     value = UnitConverter.formatTemperature(avgTempC, effectiveUnits, decimals = 0),
                                     subtitle = tripSampleCount?.let { "$it trips sampled" },
                                     iconName = "thermometer",
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
                                 )
                             }
                         }
@@ -544,7 +646,9 @@ fun TripsDashboardScreen(
                 item(key = "trips-batch-toolbar", contentType = "trips-batch-toolbar") {
                     ExpressiveCard(emphasized = true) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -733,7 +837,11 @@ fun TripsDashboardScreen(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(24.dp)
-                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                        .background(
+                                            MaterialTheme.colorScheme.outlineVariant.copy(
+                                                alpha = 0.5f
+                                            )
+                                        ),
                                 )
                                 TripCardMetric(
                                     label = "Efficiency",
@@ -745,7 +853,11 @@ fun TripsDashboardScreen(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(24.dp)
-                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                        .background(
+                                            MaterialTheme.colorScheme.outlineVariant.copy(
+                                                alpha = 0.5f
+                                            )
+                                        ),
                                 )
                                 TripCardMetric(
                                     label = if (socSummary != null) "Battery" else "Drive Mode",
@@ -1053,15 +1165,27 @@ fun TripDetailScreen(
     }
     val activePoint = syncState.activeIndex?.let { samples.getOrNull(it) }
 
-    // Pre-remember chart series so scrubbing never reallocates series lists or triggers flicker
-    val powerSpeedSeries = remember(samples, units, tokens) {
+    // Pre-remember chart series with human time labels so scrubbing shows exact timestamps
+    val sampleTimeLabels = remember(samples) {
+        samples.mapIndexed { idx, p ->
+            UnitConverter.formatHumanTime(p.ts).takeIf { it != UnitConverter.NO_DATA }
+                ?: "#${idx + 1}"
+        }
+    }
+    val powerSpeedSeries = remember(samples, sampleTimeLabels, units, tokens) {
         listOf(
             ChartSeriesData(
                 id = "power",
                 label = "Power",
                 unit = "kW",
                 color = tokens.accent,
-                samples = samples.mapIndexed { idx, p -> ChartSample(idx.toDouble(), p.powerKw) },
+                samples = samples.mapIndexed { idx, p ->
+                    ChartSample(
+                        idx.toDouble(),
+                        p.powerKw,
+                        label = sampleTimeLabels[idx]
+                    )
+                },
             ),
             ChartSeriesData(
                 id = "speed",
@@ -1069,7 +1193,11 @@ fun TripDetailScreen(
                 unit = if (units.speedUnit == "kmh") "km/h" else "mph",
                 color = tokens.statusInfo,
                 samples = samples.mapIndexed { idx, p ->
-                    ChartSample(idx.toDouble(), UnitConverter.convertForDisplay(p.speedMph, "mph", units))
+                    ChartSample(
+                        idx.toDouble(),
+                        UnitConverter.convertForDisplay(p.speedMph, "mph", units),
+                        label = sampleTimeLabels[idx]
+                    )
                 },
                 rightAxis = true,
             ),
@@ -1078,31 +1206,114 @@ fun TripDetailScreen(
     val displaySpeeds = remember(samples, units) {
         samples.mapNotNull { UnitConverter.convertForDisplay(it.speedMph, "mph", units) }
     }
-    val tempSeries = remember(samples, units, tokens) {
+    val tempSeries = remember(samples, sampleTimeLabels, units, tokens) {
         val tempUnit = if (units.temperatureUnit == "celsius") "°C" else "°F"
         listOf(
-            ChartSeriesData("out", "Outside", tempUnit, tokens.chartSeries[2], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.outsideTempC, "°C", units)) }),
-            ChartSeriesData("cab", "Cabin", tempUnit, tokens.chartSeries[0], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.cabinTempC, "°C", units)) }),
-            ChartSeriesData("set", "Setpoint", tempUnit, tokens.chartSeries[3], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.driverTempC, "°C", units)) }),
+            ChartSeriesData(
+                "out",
+                "Outside",
+                tempUnit,
+                tokens.chartSeries[2],
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.outsideTempC, "°C", units),
+                        label = sampleTimeLabels[i]
+                    )
+                }),
+            ChartSeriesData(
+                "cab",
+                "Cabin",
+                tempUnit,
+                tokens.chartSeries[0],
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.cabinTempC, "°C", units),
+                        label = sampleTimeLabels[i]
+                    )
+                }),
+            ChartSeriesData(
+                "set",
+                "Setpoint",
+                tempUnit,
+                tokens.chartSeries[3],
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.driverTempC, "°C", units),
+                        label = sampleTimeLabels[i]
+                    )
+                }),
         )
     }
-    val elevationSeries = remember(samples, units, tokens) {
+    val elevationSeries = remember(samples, sampleTimeLabels, units, tokens) {
         val altUnit = if (units.altitudeUnit == "meters") "m" else "ft"
         listOf(
             ChartSeriesData(
                 "elev", "Elevation", altUnit, tokens.statusPositive,
-                samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.elevationM, "m", units)) },
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.elevationM, "m", units),
+                        label = sampleTimeLabels[i]
+                    )
+                },
                 fill = true,
             ),
         )
     }
-    val tireSeries = remember(samples, units, tokens) {
+    val tireSeries = remember(samples, sampleTimeLabels, units, tokens) {
         val pUnit = if (units.pressureUnit == "kpa") "kPa" else "psi"
         listOf(
-            ChartSeriesData("fl", "FL", pUnit, tokens.chartSeries[0], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureFl, "psi", units)) }),
-            ChartSeriesData("fr", "FR", pUnit, tokens.chartSeries[1], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureFr, "psi", units)) }),
-            ChartSeriesData("rl", "RL", pUnit, tokens.chartSeries[2], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureRl, "psi", units)) }),
-            ChartSeriesData("rr", "RR", pUnit, tokens.chartSeries[3], samples.mapIndexed { i, p -> ChartSample(i.toDouble(), UnitConverter.convertForDisplay(p.tirePressureRr, "psi", units)) }),
+            ChartSeriesData(
+                "fl",
+                "FL",
+                pUnit,
+                tokens.chartSeries[0],
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.tirePressureFl, "psi", units),
+                        label = sampleTimeLabels[i]
+                    )
+                }),
+            ChartSeriesData(
+                "fr",
+                "FR",
+                pUnit,
+                tokens.chartSeries[1],
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.tirePressureFr, "psi", units),
+                        label = sampleTimeLabels[i]
+                    )
+                }),
+            ChartSeriesData(
+                "rl",
+                "RL",
+                pUnit,
+                tokens.chartSeries[2],
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.tirePressureRl, "psi", units),
+                        label = sampleTimeLabels[i]
+                    )
+                }),
+            ChartSeriesData(
+                "rr",
+                "RR",
+                pUnit,
+                tokens.chartSeries[3],
+                samples.mapIndexed { i, p ->
+                    ChartSample(
+                        i.toDouble(),
+                        UnitConverter.convertForDisplay(p.tirePressureRr, "psi", units),
+                        label = sampleTimeLabels[i]
+                    )
+                }),
         )
     }
 
@@ -1148,7 +1359,7 @@ fun TripDetailScreen(
                             haptics.click()
                             showEditTagsSheet = true
                         }) {
-                            Icon(Icons.Rounded.Label, contentDescription = "Edit trip tags", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.AutoMirrored.Rounded.Label, contentDescription = "Edit trip tags", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
@@ -1275,7 +1486,7 @@ fun TripDetailScreen(
                                 trip.tags.forEach { tag ->
                                     AssistChip(
                                         onClick = { if (vehicle?.canManage == true) showEditTagsSheet = true },
-                                        leadingIcon = { Icon(Icons.Rounded.Label, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(16.dp)) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Label, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(16.dp)) },
                                         label = { Text(tag.name) },
                                     )
                                 }
@@ -1360,7 +1571,7 @@ fun TripDetailScreen(
                 if (samples.isEmpty()) {
                     item(key = "no-samples") {
                         ExpressiveEmptyState(
-                            icon = Icons.Rounded.ShowChart,
+                            icon = Icons.AutoMirrored.Rounded.ShowChart,
                             title = "No high-resolution samples",
                             message = "Summary statistics are available above, but per-second telemetry trace points were not recorded for this trip.",
                         )

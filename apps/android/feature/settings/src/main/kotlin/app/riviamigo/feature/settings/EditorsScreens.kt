@@ -3,27 +3,81 @@ package app.riviamigo.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import app.riviamigo.core.charts.*
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.charts.ChartSample
+import app.riviamigo.core.charts.ChartSeriesData
+import app.riviamigo.core.charts.RichTimeSeriesChart
+import app.riviamigo.core.charts.SeriesMark
+import app.riviamigo.core.charts.SmoothingLevel
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.OklchColorPickerSheet
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.WcagContrast
+import app.riviamigo.core.designsystem.parseHexColorOrNull
+import app.riviamigo.core.model.ChartCurveDefinition
+import app.riviamigo.core.model.ChartDefinitionV1
+import app.riviamigo.core.model.ThemeDefinition
+import app.riviamigo.core.model.ThemeModeTokens
+import kotlinx.coroutines.launch
 
 /**
  * Full-Screen Curve-First Chart Editor (`/settings/charts/new`, `/settings/charts/$chartId`):
@@ -179,8 +233,11 @@ fun ChartEditorScreen(
                                 Text("Add Curve")
                             }
                         }
-                        items(def.curves.size) { idx ->
-                            val c = def.curves[idx]
+                        items(
+                            items = def.curves,
+                            key = { it.id },
+                            contentType = { "chart-curve-editor" },
+                        ) { c ->
                             ExpressiveCard {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -190,13 +247,20 @@ fun ChartEditorScreen(
                                                     .size(24.dp)
                                                     .clip(CircleShape)
                                                     .background(tokens.seriesColor(c.color))
-                                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.outline,
+                                                        CircleShape
+                                                    )
                                                     .clickable { pickingColorForCurveId = c.id },
                                             )
                                             Text(c.label, style = MaterialTheme.typography.titleSmall)
                                         }
                                         IconButton(onClick = { def = def.copy(curves = def.curves.filterNot { it.id == c.id }) }) {
-                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove curve")
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = "Remove curve"
+                                            )
                                         }
                                     }
                                     OutlinedTextField(
@@ -375,8 +439,14 @@ fun ThemeStudioScreen(
                                                 Modifier
                                                     .size(28.dp)
                                                     .clip(CircleShape)
-                                                    .background(parseHexColorOrNull(hex) ?: tokens.accent)
-                                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                                                    .background(
+                                                        parseHexColorOrNull(hex) ?: tokens.accent
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.outline,
+                                                        CircleShape
+                                                    ),
                                             )
                                         },
                                         modifier = Modifier.clickable { pickingTarget = label },
@@ -390,9 +460,14 @@ fun ThemeStudioScreen(
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("16 Ordered Chart Series Slots", style = MaterialTheme.typography.titleMedium)
                                 tokens.chartSeries.forEachIndexed { i, col ->
-                                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("series-${(i + 1).toString().padStart(2, '0')}", style = MaterialTheme.typography.bodyMedium)
-                                        Box(Modifier.size(24.dp).clip(CircleShape).background(col))
+                                        Box(Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(col))
                                     }
                                 }
                             }
@@ -427,7 +502,9 @@ fun ThemeStudioScreen(
                                 onClick = onBack,
                                 enabled = wcagPasses,
                                 shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp),
                             ) {
                                 Text("Publish & Apply Revision")
                             }

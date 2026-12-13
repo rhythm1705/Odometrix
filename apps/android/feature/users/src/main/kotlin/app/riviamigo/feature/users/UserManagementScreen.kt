@@ -1,6 +1,16 @@
 package app.riviamigo.feature.users
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -9,10 +19,42 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MarkEmailUnread
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,13 +65,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.riviamigo.core.data.RiviamigoSessionRepository
 import app.riviamigo.core.data.TelemetryRepository
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveEmptyState
+import app.riviamigo.core.designsystem.ExpressiveErrorCard
+import app.riviamigo.core.designsystem.ExpressiveIconBadge
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.model.AccountInvitationRecord
+import app.riviamigo.core.model.AdminUserSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@Immutable
 data class UsersUiState(
     val loading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -175,7 +227,9 @@ fun UserManagementScreen(
                                             text = "One-time invite link: $url",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
                                         )
                                     }
                                 }
@@ -200,7 +254,11 @@ fun UserManagementScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                items(filteredUsers, key = { it.id }) { u ->
+                                items(
+                                    items = filteredUsers,
+                                    key = { it.id },
+                                    contentType = { "user-row" },
+                                ) { u ->
                                     val tokens = RiviamigoTheme.tokens
                                     val statusColor = if (u.isDisabled) tokens.statusDanger else tokens.statusPositive
                                     ExpressiveCard(modifier = Modifier.animateItem()) {
@@ -241,7 +299,11 @@ fun UserManagementScreen(
                                 )
                             }
                         }
-                        items(ui.invitations, key = { it.id }) { inv ->
+                                items(
+                                    items = ui.invitations,
+                                    key = { it.id },
+                                    contentType = { "invitation-row" },
+                                ) { inv ->
                             ExpressiveCard(modifier = Modifier.animateItem()) {
                                 ListItem(
                                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),

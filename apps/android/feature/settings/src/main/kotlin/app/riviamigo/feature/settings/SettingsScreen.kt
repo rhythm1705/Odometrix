@@ -1,30 +1,106 @@
 package app.riviamigo.feature.settings
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ElectricCar
+import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.EvStation
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,8 +111,22 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.designsystem.AuthenticatedVehicleArtwork
+import app.riviamigo.core.designsystem.DestructiveTypedConfirmDialog
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveEmptyState
+import app.riviamigo.core.designsystem.ExpressiveIconBadge
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.LocalHazeState
+import app.riviamigo.core.designsystem.PasswordRequirementsIndicator
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.UnsavedChangesBar
+import app.riviamigo.core.designsystem.riviamigoHazeBar
+import app.riviamigo.core.model.SavedPlace
+import app.riviamigo.core.model.ThemeSelectionV2
+import app.riviamigo.core.model.UnitPreferences
+import app.riviamigo.core.model.VehicleSummary
+import app.riviamigo.core.model.humanizeTelemetry
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
@@ -58,7 +148,6 @@ fun SettingsScreen(
     onOpenConnect: (refreshVehicleId: String?) -> Unit,
     onOpenChartEditor: (chartId: String?) -> Unit,
     onOpenThemeStudio: (themeId: String) -> Unit,
-    onOpenDashboard: (slug: String) -> Unit,
     onOpenUsers: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
@@ -90,10 +179,16 @@ fun SettingsScreen(
         navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
     val effectiveDetailSection = currentSection ?: if (isDualPane) SettingsSection.APPEARANCE else null
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(effectiveDetailSection) {
         focusManager.clearFocus(force = true)
+        keyboardController?.hide()
         effectiveDetailSection?.let { viewModel.selectSection(it) }
+        // Re-clear after AnimatedPane finishes laying out form text fields so IME never auto-opens
+        withFrameNanos { }
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
     }
 
     val handleBack: () -> Unit = {
@@ -199,6 +294,8 @@ fun SettingsScreen(
                             selectedSection = if (isDualPane) effectiveDetailSection else null,
                             onSelectSection = { sec ->
                                 val openSection = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
                                     scope.launch {
                                         navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, sec.id)
                                     }
@@ -228,13 +325,44 @@ fun SettingsScreen(
                                 )
                             }
                         } else {
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            val detailListState = rememberLazyListState()
+                            val detailFocusSink = remember(section) { FocusRequester() }
+                            LaunchedEffect(section) {
+                                // Claim focus on the non-editable container so AnimatedPane's
+                                // exit/enter focus restoration never jumps into an OutlinedTextField.
+                                runCatching { detailFocusSink.requestFocus() }
+                                keyboardController?.hide()
+                                withFrameNanos { }
+                                runCatching { detailFocusSink.requestFocus() }
+                                keyboardController?.hide()
+                            }
+                            LaunchedEffect(detailListState.isScrollInProgress) {
+                                if (detailListState.isScrollInProgress) {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .focusRequester(detailFocusSink)
+                                    .focusable()
+                                    .pointerInput(section) {
+                                        detectTapGestures(
+                                            onTap = {
+                                                focusManager.clearFocus(force = true)
+                                                keyboardController?.hide()
+                                            },
+                                        )
+                                    },
+                            ) {
                                 ExpressivePullToRefreshBox(
                                     isRefreshing = ui.isRefreshing,
                                     onRefresh = viewModel::refreshCurrentSection,
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     LazyColumn(
+                                        state = detailListState,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
@@ -247,7 +375,10 @@ fun SettingsScreen(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         if (isDualPane) {
-                                            item(key = "pane-title") {
+                                            item(
+                                                key = "pane-title",
+                                                contentType = "settings-pane-title"
+                                            ) {
                                                 Text(
                                                     text = section.title,
                                                     style = MaterialTheme.typography.headlineSmall,
@@ -257,7 +388,7 @@ fun SettingsScreen(
                                             }
                                         }
                                         ui.message?.let { msg ->
-                                            item(key = "msg") {
+                                            item(key = "msg", contentType = "settings-banner") {
                                                 Surface(
                                                     shape = MaterialTheme.shapes.medium,
                                                     color = tokens.statusPositive.copy(alpha = 0.14f),
@@ -276,7 +407,7 @@ fun SettingsScreen(
                                             }
                                         }
                                         ui.error?.let { err ->
-                                            item(key = "err") {
+                                            item(key = "err", contentType = "settings-banner") {
                                                 Surface(
                                                     shape = MaterialTheme.shapes.medium,
                                                     color = MaterialTheme.colorScheme.errorContainer,
@@ -289,7 +420,11 @@ fun SettingsScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
-                                                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Icon(
+                                                            Icons.Rounded.Error,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
                                                         Text(err, style = MaterialTheme.typography.bodySmall)
                                                     }
                                                 }
@@ -511,7 +646,7 @@ private fun SettingsHubList(
 
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         groups.forEach { (groupTitle, items) ->
@@ -613,7 +748,11 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.riviamigo.co
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard("Identity") {
             Text("Email: ${session.me?.email ?: "Unavailable"}", style = MaterialTheme.typography.bodyMedium)
-            Text("Role: ${session.me?.role ?: "user"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Role: ${(session.me?.role ?: "user").humanizeTelemetry()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text("OIDC SSO linked: ${if (ui.identities.oidcLinked) "Yes" else "No"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(
                 onClick = vm::signOut,
@@ -757,7 +896,11 @@ private fun ApiAccessSectionContent(ui: SettingsUiState, vehicle: VehicleSummary
                     }
                     if (!k.isRevoked) {
                         IconButton(onClick = { vm.deleteApiKey(k.id) }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Revoke", tint = tokens.statusDanger)
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Revoke",
+                                tint = tokens.statusDanger
+                            )
                         }
                     }
                 }
@@ -818,7 +961,9 @@ private fun AppearanceSectionContent(
                             Icon(
                                 Icons.Rounded.Edit,
                                 contentDescription = "Edit in Theme Studio",
-                                modifier = Modifier.size(16.dp).clickable { onOpenThemeStudio(custom.id) },
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { onOpenThemeStudio(custom.id) },
                             )
                         },
                     )
@@ -1045,7 +1190,11 @@ private fun ChartsManagerSectionContent(ui: SettingsUiState, vm: SettingsViewMod
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!c.isBundled) {
                         IconButton(onClick = { vm.deleteChart(c.id) }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete chart", tint = tokens.statusDanger)
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Delete chart",
+                                tint = tokens.statusDanger
+                            )
                         }
                     }
                     TextButton(onClick = { onOpenChartEditor(c.id) }) { Text("Edit") }
@@ -1275,7 +1424,12 @@ private fun PlacesSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
                         Text(p.name, style = MaterialTheme.typography.bodyMedium)
                         Text("${p.effectivePlaceType} · ${p.radiusMeters.toInt()}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = { vm.deletePlace(p.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete place") }
+                    IconButton(onClick = { vm.deletePlace(p.id) }) {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            contentDescription = "Delete place"
+                        )
+                    }
                 }
             }
         }
@@ -1380,7 +1534,9 @@ private fun VehiclesSectionContent(
                     vehicle = v,
                     serverBaseUrl = session.activeServer?.baseUrl,
                     usage = "side",
-                    modifier = Modifier.fillMaxWidth().height(90.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(90.dp),
                     compactWave = true,
                 )
                 Text(

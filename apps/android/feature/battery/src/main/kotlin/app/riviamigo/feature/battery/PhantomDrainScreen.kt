@@ -2,7 +2,24 @@ package app.riviamigo.feature.battery
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -12,9 +29,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,15 +65,41 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.riviamigo.core.charts.*
-import app.riviamigo.core.data.*
-import app.riviamigo.core.designsystem.*
-import app.riviamigo.core.model.*
+import app.riviamigo.core.charts.ChartSample
+import app.riviamigo.core.charts.ChartSeriesData
+import app.riviamigo.core.charts.RichTimeSeriesChart
+import app.riviamigo.core.charts.SeriesMark
+import app.riviamigo.core.data.RiviamigoSessionRepository
+import app.riviamigo.core.data.TelemetryRepository
+import app.riviamigo.core.data.TimeframeBounds
+import app.riviamigo.core.designsystem.ExpressiveCard
+import app.riviamigo.core.designsystem.ExpressiveDateFastScroller
+import app.riviamigo.core.designsystem.ExpressiveEmptyState
+import app.riviamigo.core.designsystem.ExpressiveErrorCard
+import app.riviamigo.core.designsystem.ExpressiveLoadingIndicator
+import app.riviamigo.core.designsystem.ExpressivePullToRefreshBox
+import app.riviamigo.core.designsystem.ExpressiveSectionHeader
+import app.riviamigo.core.designsystem.FastScrollEntry
+import app.riviamigo.core.designsystem.NonShiftingTopProgressBar
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.SensorChipCard
+import app.riviamigo.core.designsystem.formatFastScrollDateLabel
+import app.riviamigo.core.designsystem.rememberAppHaptics
+import app.riviamigo.core.model.IdleDrainPeriod
+import app.riviamigo.core.model.IdleDrainResponse
+import app.riviamigo.core.model.ParkedEnergyResponse
+import app.riviamigo.core.model.ParkedEnergySample
+import app.riviamigo.core.model.UnitConverter
+import app.riviamigo.core.model.UnitPreferences
+import app.riviamigo.core.model.humanizeTelemetry
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.Duration
+import java.time.Instant
 import javax.inject.Inject
 
 private fun chooseDefaultParkedWindow(samples: List<ParkedEnergySample>): String {
@@ -91,6 +156,7 @@ fun buildIdleDrainFastScrollEntries(
     )
 }
 
+@Immutable
 data class PhantomDrainUiState(
     val loading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -361,7 +427,10 @@ fun LazyListScope.phantomDrainSectionItems(
                             breakdown.forEach { (_, kwh, col) ->
                                 val w = (kwh / total).toFloat()
                                 if (w > 0.01f) {
-                                    Box(Modifier.weight(w).fillMaxHeight().background(col))
+                                    Box(Modifier
+                                        .weight(w)
+                                        .fillMaxHeight()
+                                        .background(col))
                                 }
                             }
                         }
@@ -459,7 +528,11 @@ fun LazyListScope.phantomDrainSectionItems(
                         unit = "%/h",
                         color = tokens.statusWarning,
                         samples = ui.periods.mapIndexed { idx, p ->
-                            ChartSample(idx.toDouble(), p.drainPctPerHour)
+                            ChartSample(
+                                x = idx.toDouble(),
+                                y = p.drainPctPerHour,
+                                label = UnitConverter.formatHumanDate(p.startedAt),
+                            )
                         },
                         mark = SeriesMark.BAR,
                     ),
