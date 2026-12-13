@@ -35,6 +35,8 @@ dependencies {
     api(projects.core.model)
     api(projects.core.designsystem)
     api(projects.core.network)
+    implementation(libs.maplibre.compose)
+    implementation(libs.maplibre.android)
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)

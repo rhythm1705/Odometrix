@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="charging_hub"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_charging"
+        android:shortcutShortLabel="@string/shortcut_charging_short"
+        android:shortcutLongLabel="@string/shortcut_charging_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="riviamigo://nav/charging"
+            android:targetPackage="app.riviamigo.android"
+            android:targetClass="app.riviamigo.android.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="trips_hub"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_trips"
+        android:shortcutShortLabel="@string/shortcut_trips_short"
+        android:shortcutLongLabel="@string/shortcut_trips_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="riviamigo://nav/trips"
+            android:targetPackage="app.riviamigo.android"
+            android:targetClass="app.riviamigo.android.MainActivity" />
+    </shortcut>
+</shortcuts>

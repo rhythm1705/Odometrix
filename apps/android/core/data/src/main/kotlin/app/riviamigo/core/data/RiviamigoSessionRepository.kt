@@ -12,6 +12,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,21 +78,48 @@ class RiviamigoSessionRepository(
     suspend fun hydrateAndBootstrap() {
         sessionStore.hydrate()
         val stored = sessionStore.state.value
+        val hasToken = !stored.accessToken.isNullOrBlank() ||
+            !stored.refreshToken.isNullOrBlank() ||
+            !stored.cookieRefreshToken.isNullOrBlank()
+        val shouldResumeSession = stored.activeServer != null && hasToken && !stored.explicitLogout
+
+        if (!shouldResumeSession) {
+            _state.update {
+                it.copy(
+                    hydrated = true,
+                    activeServer = stored.activeServer,
+                    servers = stored.servers,
+                    isAuthenticated = false,
+                )
+            }
+            return
+        }
+
+        // Preserve hydrated = false until either cached session is restored or live bootstrap completes,
+        // so logged-in users never see a Login screen flash on launch.
         _state.update {
             it.copy(
-                hydrated = true,
                 activeServer = stored.activeServer,
                 servers = stored.servers,
             )
         }
-        if (stored.activeServer == null) return
 
-        val hasToken = !stored.accessToken.isNullOrBlank() ||
-            !stored.refreshToken.isNullOrBlank() ||
-            !stored.cookieRefreshToken.isNullOrBlank()
+        val restoredOptimistically = stored.userId?.let { uid ->
+            hydrateCachedSession(uid, offlineReadOnly = false)
+        } ?: false
 
-        if (hasToken) {
-            loadAuthenticatedBootstrap(stored.userId)
+        if (restoredOptimistically) {
+            // Home screen is already displayed immediately from cached snapshots;
+            // revalidate live data and open WebSocket in the background.
+            scope.launch {
+                loadAuthenticatedBootstrap(stored.userId)
+            }
+        } else {
+            try {
+                loadAuthenticatedBootstrap(stored.userId)
+            } finally {
+                _state.update { it.copy(hydrated = true) }
+            }
         }
     }
 
@@ -152,23 +181,36 @@ class RiviamigoSessionRepository(
         val result = runCatching {
             val me = api.getMe()
             sessionStore.update { it.copy(userId = me.userId, defaultVehicleId = me.defaultVehicleId) }
-            val prefs = runCatching { api.getPreferences() }.getOrDefault(UserPreferencesResponse())
-            val (themeV2, etag) = runCatching { api.getThemePreferenceV2() }
-                .getOrDefault(ThemePreferenceV2() to null)
-            val catalog = runCatching { api.getThemeCatalog() }.getOrDefault(ThemeCatalogResponse())
-            val vehiclesResult = runCatching { api.listVehicles().vehicles }
+            val (prefs, themePair, catalog, vehiclesResult, version, tz) = coroutineScope {
+                val prefsD = async { runCatching { api.getPreferences() }.getOrDefault(UserPreferencesResponse()) }
+                val themeD = async {
+                    runCatching { api.getThemePreferenceV2() }.getOrDefault(ThemePreferenceV2() to null)
+                }
+                val catalogD = async { runCatching { api.getThemeCatalog() }.getOrDefault(ThemeCatalogResponse()) }
+                val vehiclesD = async { runCatching { api.listVehicles().vehicles } }
+                val versionD = async { runCatching { api.getAppVersion().version }.getOrDefault("unknown") }
+                val tzD = async { runCatching { api.getTimezone().timezone }.getOrDefault("UTC") }
+                BootstrapPayload(
+                    prefs = prefsD.await(),
+                    themePair = themeD.await(),
+                    catalog = catalogD.await(),
+                    vehiclesResult = vehiclesD.await(),
+                    version = versionD.await(),
+                    tz = tzD.await(),
+                )
+            }
+            val (themeV2, etag) = themePair
             val vehicles = vehiclesResult.getOrDefault(emptyList())
             val vehiclesErr = vehiclesResult.exceptionOrNull()?.let { e ->
                 android.util.Log.e("RiviamigoSession", "Failed to load vehicles", e)
                 e.message ?: "Unable to load vehicles"
             }
-            val version = runCatching { api.getAppVersion().version }.getOrDefault("unknown")
-            val tz = runCatching { api.getTimezone().timezone }.getOrDefault("UTC")
 
             cacheSnapshot(me.userId, "me", me)
             cacheSnapshot(me.userId, "preferences", prefs)
             cacheSnapshot(me.userId, "theme_v2", themeV2)
             cacheSnapshot(me.userId, "theme_catalog", catalog)
+            runCatching { appPrefs.setSavedThemeMode(themeV2.mode) }
             if (vehiclesResult.isSuccess) {
                 cacheSnapshot(me.userId, "vehicles", VehiclesListResponse(vehicles))
             }
@@ -181,6 +223,7 @@ class RiviamigoSessionRepository(
 
             _state.update {
                 it.copy(
+                    hydrated = true,
                     isAuthenticated = true,
                     isOfflineReadOnly = false,
                     bannerKind = AppBannerKind.NONE,
@@ -202,26 +245,65 @@ class RiviamigoSessionRepository(
         }
 
         if (result.isFailure) {
-            val cachedUserId = fallbackUserId ?: sessionStore.state.value.userId
-            if (cachedUserId != null && hydrateOfflineReadOnly(cachedUserId)) {
+            val currentStore = sessionStore.state.value
+            val stillHasTokens = !currentStore.accessToken.isNullOrBlank() ||
+                !currentStore.refreshToken.isNullOrBlank() ||
+                !currentStore.cookieRefreshToken.isNullOrBlank()
+
+            if (!stillHasTokens) {
+                // Server rejected credentials (401/403) and cleared tokens; return to login screen.
+                liveClient.disconnect()
+                reconnectJob?.cancel()
+                feedHealthJob?.cancel()
+                _state.update {
+                    SessionUiState(
+                        hydrated = true,
+                        activeServer = currentStore.activeServer ?: it.activeServer,
+                        servers = currentStore.servers.ifEmpty { it.servers },
+                        isAuthenticated = false,
+                    )
+                }
+                return
+            }
+
+            val cachedUserId = fallbackUserId ?: currentStore.userId
+            if (cachedUserId != null && hydrateCachedSession(cachedUserId, offlineReadOnly = true)) {
                 startReconnectProbe(cachedUserId)
+            } else {
+                _state.update { it.copy(hydrated = true) }
             }
         }
     }
 
-    private suspend fun hydrateOfflineReadOnly(userId: String): Boolean {
+    private data class BootstrapPayload(
+        val prefs: UserPreferencesResponse,
+        val themePair: Pair<ThemePreferenceV2, String?>,
+        val catalog: ThemeCatalogResponse,
+        val vehiclesResult: Result<List<VehicleSummary>>,
+        val version: String,
+        val tz: String,
+    )
+
+    private suspend fun hydrateCachedSession(userId: String, offlineReadOnly: Boolean): Boolean {
         val me = readCached<UserMeResponse>(userId, "me") ?: return false
         val prefs = readCached<UserPreferencesResponse>(userId, "preferences") ?: UserPreferencesResponse()
         val themeV2 = readCached<ThemePreferenceV2>(userId, "theme_v2") ?: ThemePreferenceV2()
         val catalog = readCached<ThemeCatalogResponse>(userId, "theme_catalog") ?: ThemeCatalogResponse()
         val vehicles = readCached<VehiclesListResponse>(userId, "vehicles")?.vehicles ?: emptyList()
-        val selectedId = me.defaultVehicleId ?: vehicles.firstOrNull()?.id
+        val selectedId = _state.value.selectedVehicleId
+            ?.takeIf { id -> vehicles.any { it.id == id } }
+            ?: me.defaultVehicleId?.takeIf { id -> vehicles.any { it.id == id } }
+            ?: vehicles.firstOrNull { it.isDefault }?.id
+            ?: vehicles.firstOrNull()?.id
+
+        runCatching { appPrefs.setSavedThemeMode(themeV2.mode) }
 
         _state.update {
             it.copy(
+                hydrated = true,
                 isAuthenticated = true,
-                isOfflineReadOnly = true,
-                bannerKind = AppBannerKind.OFFLINE_READ_ONLY,
+                isOfflineReadOnly = offlineReadOnly,
+                bannerKind = if (offlineReadOnly) AppBannerKind.OFFLINE_READ_ONLY else AppBannerKind.NONE,
                 me = me,
                 preferences = prefs,
                 themePreferenceV2 = themeV2,
@@ -305,9 +387,11 @@ class RiviamigoSessionRepository(
         val current = _state.value.themePreferenceV2
         val updated = current.copy(mode = mode)
         _state.update { it.copy(themePreferenceV2 = updated) }
+        runCatching { appPrefs.setSavedThemeMode(mode) }
         runCatching {
             val (saved, etag) = api.updateThemePreferenceV2(updated, _state.value.themePreferenceEtag)
             _state.update { it.copy(themePreferenceV2 = saved, themePreferenceEtag = etag) }
+            runCatching { appPrefs.setSavedThemeMode(saved.mode) }
         }
     }
 

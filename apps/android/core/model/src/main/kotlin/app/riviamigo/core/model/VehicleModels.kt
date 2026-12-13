@@ -203,8 +203,17 @@ data class VehicleStatus(
     @SerialName("outside_temp_c") val outsideTempC: Double? = null,
     @SerialName("driver_temp_c") val driverTempC: Double? = null,
     @SerialName("cabin_precon_status") val cabinPreconStatus: String? = null,
+    @SerialName("cabin_precon_type") val cabinPreconType: String? = null,
     @SerialName("defrost_active") val defrostActive: JsonElement? = null,
     @SerialName("pet_mode_active") val petModeActive: JsonElement? = null,
+    @SerialName("pet_mode_temp_ok") val petModeTempOk: Boolean? = null,
+    @SerialName("steering_wheel_heat") val steeringWheelHeat: Int? = null,
+    @SerialName("seat_fl_heat") val seatFlHeat: Int? = null,
+    @SerialName("seat_fr_heat") val seatFrHeat: Int? = null,
+    @SerialName("seat_rl_heat") val seatRlHeat: Int? = null,
+    @SerialName("seat_rr_heat") val seatRrHeat: Int? = null,
+    @SerialName("seat_fl_vent") val seatFlVent: Int? = null,
+    @SerialName("seat_fr_vent") val seatFrVent: Int? = null,
     @SerialName("gear_guard_video_status") val gearGuardVideoStatus: String? = null,
     @SerialName("gear_guard_locked") val gearGuardLocked: Boolean? = null,
     @SerialName("alarm_active") val alarmActive: Boolean? = null,
@@ -221,6 +230,8 @@ data class VehicleStatus(
     @SerialName("tire_fr_status") val tireFrStatus: String? = null,
     @SerialName("tire_rl_status") val tireRlStatus: String? = null,
     @SerialName("tire_rr_status") val tireRrStatus: String? = null,
+    @SerialName("doors_locked") val doorsLocked: Boolean? = null,
+    @SerialName("open_closures") val openClosures: JsonElement? = null,
     @SerialName("door_front_left_locked") val doorFrontLeftLocked: Boolean? = null,
     @SerialName("door_front_right_locked") val doorFrontRightLocked: Boolean? = null,
     @SerialName("door_rear_left_locked") val doorRearLeftLocked: Boolean? = null,
@@ -232,10 +243,20 @@ data class VehicleStatus(
     @SerialName("closure_frunk_closed") val closureFrunkClosed: Boolean? = null,
     @SerialName("closure_frunk_locked") val closureFrunkLocked: Boolean? = null,
     @SerialName("closure_tailgate_closed") val closureTailgateClosed: Boolean? = null,
+    @SerialName("closure_tailgate_locked") val closureTailgateLocked: Boolean? = null,
     @SerialName("closure_liftgate_closed") val closureLiftgateClosed: Boolean? = null,
+    @SerialName("closure_liftgate_locked") val closureLiftgateLocked: Boolean? = null,
     @SerialName("tonneau_closed") val tonneauClosed: Boolean? = null,
+    @SerialName("tonneau_locked") val tonneauLocked: Boolean? = null,
     @SerialName("side_bin_left_closed") val sideBinLeftClosed: Boolean? = null,
+    @SerialName("side_bin_left_locked") val sideBinLeftLocked: Boolean? = null,
     @SerialName("side_bin_right_closed") val sideBinRightClosed: Boolean? = null,
+    @SerialName("side_bin_right_locked") val sideBinRightLocked: Boolean? = null,
+    @SerialName("window_fl_closed") val windowFlClosed: Boolean? = null,
+    @SerialName("window_fr_closed") val windowFrClosed: Boolean? = null,
+    @SerialName("window_rl_closed") val windowRlClosed: Boolean? = null,
+    @SerialName("window_rr_closed") val windowRrClosed: Boolean? = null,
+    @SerialName("window_rear_closed") val windowRearClosed: Boolean? = null,
     @SerialName("ota_current_version") val otaCurrentVersion: String? = null,
     @SerialName("ota_available_version") val otaAvailableVersion: String? = null,
     @SerialName("ota_status") val otaStatus: String? = null,
@@ -263,10 +284,111 @@ data class VehicleStatus(
             chargerStatus == "chrgr_sts_connected_charging" ||
             (chargePowerKw ?: 0.0) > 0.2
 
+    val isDriving: Boolean
+        get() {
+            val gearNorm = effectiveGear?.trim()?.uppercase().orEmpty()
+            val moving = (effectiveSpeedMph ?: 0.0) > 0.5
+            val activeGear = gearNorm in setOf("D", "DRIVE", "R", "REVERSE", "N", "NEUTRAL")
+            return moving || activeGear || powerState?.equals("go", ignoreCase = true) == true
+        }
+
+    val isChargePortOpen: Boolean?
+        get() = jsonElementBoolean(chargePortOpen)
+
+    val isDefrostActive: Boolean?
+        get() = jsonElementBoolean(defrostActive) ?: run {
+            val raw = (defrostActive as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
+                ?: return@run null
+            when {
+                raw.isEmpty() || raw in setOf("unknown", "unavailable", "null") -> null
+                raw in setOf("off", "none", "inactive", "false", "0", "disabled") -> false
+                else -> true
+            }
+        }
+
+    val isPetModeActive: Boolean?
+        get() = jsonElementBoolean(petModeActive)
+
+    val isPreconditioningActive: Boolean
+        get() = cabinPreconStatus?.trim()?.lowercase()?.let {
+            it.isNotEmpty() &&
+                it !in setOf("off", "none", "inactive", "false", "unavailable", "unknown", "idle", "undefined")
+        } == true
+
+    /**
+     * Human-friendly label for active cabin preconditioning / climate mode, avoiding raw
+     * telemetry enum phrasing such as "User Selected".
+     */
+    val resolvedPreconditioningLabel: String?
+        get() {
+            if (!isPreconditioningActive) return null
+            val rawType = cabinPreconType?.trim()?.lowercase().orEmpty()
+            val rawStatus = cabinPreconStatus?.trim()?.lowercase().orEmpty()
+            return when {
+                rawType == "user_selected" || rawStatus == "user_selected" -> "Climate: Manual"
+                rawType.contains("sched") || rawStatus.contains("sched") -> "Scheduled Climate"
+                rawType.contains("fast") || rawType.contains("charge") || rawType.contains("batt") -> "Battery Preconditioning"
+                rawType.isNotEmpty() && rawType !in setOf("undefined", "unknown", "none", "off") ->
+                    "Climate: ${cabinPreconType.humanizeTelemetry()}"
+                rawStatus in setOf("on", "active", "running", "true", "preconditioning") -> "Preconditioning"
+                else -> "Climate: ${cabinPreconStatus.humanizeTelemetry()}"
+            }
+        }
+
+    val openDoorLabels: List<String>
+        get() = listOfNotNull(
+            "Front Left".takeIf { doorFrontLeftClosed == false },
+            "Front Right".takeIf { doorFrontRightClosed == false },
+            "Rear Left".takeIf { doorRearLeftClosed == false },
+            "Rear Right".takeIf { doorRearRightClosed == false },
+        )
+
+    val allDoorsClosed: Boolean?
+        get() {
+            val known = listOfNotNull(doorFrontLeftClosed, doorFrontRightClosed, doorRearLeftClosed, doorRearRightClosed)
+            return if (known.isEmpty()) null else known.all { it }
+        }
+
+    val openWindowLabels: List<String>
+        get() = listOfNotNull(
+            "Front Left".takeIf { windowFlClosed == false },
+            "Front Right".takeIf { windowFrClosed == false },
+            "Rear Left".takeIf { windowRlClosed == false },
+            "Rear Right".takeIf { windowRrClosed == false },
+            "Rear".takeIf { windowRearClosed == false },
+        )
+
+    val allWindowsClosed: Boolean?
+        get() {
+            val known = listOfNotNull(windowFlClosed, windowFrClosed, windowRlClosed, windowRrClosed, windowRearClosed)
+            return if (known.isEmpty()) null else known.all { it }
+        }
+
+    val anySeatClimateActive: Boolean
+        get() = listOfNotNull(
+            steeringWheelHeat,
+            seatFlHeat,
+            seatFrHeat,
+            seatRlHeat,
+            seatRrHeat,
+            seatFlVent,
+            seatFrVent,
+        ).any { it > 0 }
+
+    fun jsonElementBoolean(el: JsonElement?): Boolean? {
+        val prim = el as? JsonPrimitive ?: return null
+        prim.booleanOrNull?.let { return it }
+        return when (prim.contentOrNull?.trim()?.lowercase()) {
+            "true", "open", "on", "active", "yes", "1" -> true
+            "false", "closed", "off", "inactive", "none", "no", "0" -> false
+            else -> null
+        }
+    }
+
     fun jsonElementLabel(el: JsonElement?, trueLabel: String = "Active", falseLabel: String = "Off"): String {
-        val prim = el as? JsonPrimitive ?: return "—"
+        val prim = el as? JsonPrimitive ?: return "Unavailable"
         prim.booleanOrNull?.let { return if (it) trueLabel else falseLabel }
-        return prim.contentOrNull?.takeIf { it.isNotBlank() } ?: "—"
+        return prim.contentOrNull?.takeIf { it.isNotBlank() }?.humanizeTelemetry() ?: "Unavailable"
     }
 
     fun mergeDelta(patch: VehicleStatus): VehicleStatus = VehicleStatus(
@@ -310,8 +432,17 @@ data class VehicleStatus(
         outsideTempC = patch.outsideTempC ?: outsideTempC,
         driverTempC = patch.driverTempC ?: driverTempC,
         cabinPreconStatus = patch.cabinPreconStatus ?: cabinPreconStatus,
+        cabinPreconType = patch.cabinPreconType ?: cabinPreconType,
         defrostActive = patch.defrostActive ?: defrostActive,
         petModeActive = patch.petModeActive ?: petModeActive,
+        petModeTempOk = patch.petModeTempOk ?: petModeTempOk,
+        steeringWheelHeat = patch.steeringWheelHeat ?: steeringWheelHeat,
+        seatFlHeat = patch.seatFlHeat ?: seatFlHeat,
+        seatFrHeat = patch.seatFrHeat ?: seatFrHeat,
+        seatRlHeat = patch.seatRlHeat ?: seatRlHeat,
+        seatRrHeat = patch.seatRrHeat ?: seatRrHeat,
+        seatFlVent = patch.seatFlVent ?: seatFlVent,
+        seatFrVent = patch.seatFrVent ?: seatFrVent,
         gearGuardVideoStatus = patch.gearGuardVideoStatus ?: gearGuardVideoStatus,
         gearGuardLocked = patch.gearGuardLocked ?: gearGuardLocked,
         alarmActive = patch.alarmActive ?: alarmActive,
@@ -328,6 +459,8 @@ data class VehicleStatus(
         tireFrStatus = patch.tireFrStatus ?: tireFrStatus,
         tireRlStatus = patch.tireRlStatus ?: tireRlStatus,
         tireRrStatus = patch.tireRrStatus ?: tireRrStatus,
+        doorsLocked = patch.doorsLocked ?: doorsLocked,
+        openClosures = patch.openClosures ?: openClosures,
         doorFrontLeftLocked = patch.doorFrontLeftLocked ?: doorFrontLeftLocked,
         doorFrontRightLocked = patch.doorFrontRightLocked ?: doorFrontRightLocked,
         doorRearLeftLocked = patch.doorRearLeftLocked ?: doorRearLeftLocked,
@@ -339,10 +472,20 @@ data class VehicleStatus(
         closureFrunkClosed = patch.closureFrunkClosed ?: closureFrunkClosed,
         closureFrunkLocked = patch.closureFrunkLocked ?: closureFrunkLocked,
         closureTailgateClosed = patch.closureTailgateClosed ?: closureTailgateClosed,
+        closureTailgateLocked = patch.closureTailgateLocked ?: closureTailgateLocked,
         closureLiftgateClosed = patch.closureLiftgateClosed ?: closureLiftgateClosed,
+        closureLiftgateLocked = patch.closureLiftgateLocked ?: closureLiftgateLocked,
         tonneauClosed = patch.tonneauClosed ?: tonneauClosed,
+        tonneauLocked = patch.tonneauLocked ?: tonneauLocked,
         sideBinLeftClosed = patch.sideBinLeftClosed ?: sideBinLeftClosed,
+        sideBinLeftLocked = patch.sideBinLeftLocked ?: sideBinLeftLocked,
         sideBinRightClosed = patch.sideBinRightClosed ?: sideBinRightClosed,
+        sideBinRightLocked = patch.sideBinRightLocked ?: sideBinRightLocked,
+        windowFlClosed = patch.windowFlClosed ?: windowFlClosed,
+        windowFrClosed = patch.windowFrClosed ?: windowFrClosed,
+        windowRlClosed = patch.windowRlClosed ?: windowRlClosed,
+        windowRrClosed = patch.windowRrClosed ?: windowRrClosed,
+        windowRearClosed = patch.windowRearClosed ?: windowRearClosed,
         otaCurrentVersion = patch.otaCurrentVersion ?: otaCurrentVersion,
         otaAvailableVersion = patch.otaAvailableVersion ?: otaAvailableVersion,
         otaStatus = patch.otaStatus ?: otaStatus,
@@ -518,10 +661,35 @@ data class ExtendedHealthTelemetry(
 
 @Serializable
 data class FirmwareHistoryEntry(
-    val version: String,
+    val version: String? = null,
     @SerialName("installed_at") val installedAt: String? = null,
     @SerialName("observed_until") val observedUntil: String? = null,
     @SerialName("first_seen_at") val firstSeenAt: String? = null,
+)
+
+@Serializable
+data class VehicleHealthTires(
+    val ts: String? = null,
+    @SerialName("tire_fl_psi") val tireFlPsi: Double? = null,
+    @SerialName("tire_fr_psi") val tireFrPsi: Double? = null,
+    @SerialName("tire_rl_psi") val tireRlPsi: Double? = null,
+    @SerialName("tire_rr_psi") val tireRrPsi: Double? = null,
+    @SerialName("tire_fl_status") val tireFlStatus: String? = null,
+    @SerialName("tire_fr_status") val tireFrStatus: String? = null,
+    @SerialName("tire_rl_status") val tireRlStatus: String? = null,
+    @SerialName("tire_rr_status") val tireRrStatus: String? = null,
+)
+
+@Serializable
+data class VehicleHealthClosures(
+    val ts: String? = null,
+    @SerialName("closure_frunk_closed") val closureFrunkClosed: Boolean? = null,
+    @SerialName("closure_liftgate_closed") val closureLiftgateClosed: Boolean? = null,
+    @SerialName("closure_tailgate_closed") val closureTailgateClosed: Boolean? = null,
+    @SerialName("door_front_left_closed") val doorFrontLeftClosed: Boolean? = null,
+    @SerialName("door_front_right_closed") val doorFrontRightClosed: Boolean? = null,
+    @SerialName("door_rear_left_closed") val doorRearLeftClosed: Boolean? = null,
+    @SerialName("door_rear_right_closed") val doorRearRightClosed: Boolean? = null,
 )
 
 @Serializable
@@ -531,6 +699,8 @@ data class VehicleHealthResponse(
     @SerialName("generated_at") val generatedAt: String? = null,
     val runtime: VehicleHealthRuntime? = null,
     val latest: VehicleHealthLatest? = null,
+    val tires: VehicleHealthTires? = null,
+    val closures: VehicleHealthClosures? = null,
     @SerialName("current_software_version") val currentSoftwareVersion: String? = null,
     @SerialName("ota_release_notes_url") val otaReleaseNotesUrl: String? = null,
     @SerialName("thermal_events_30d") val thermalEvents30d: Int = 0,
