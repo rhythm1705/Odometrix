@@ -104,7 +104,7 @@ impl TestApp {
                 rivian_raw_event_retention_days: 7,
                 rivian_persist_raw_events: true,
                 rivian_suppress_duplicate_telemetry: true,
-                riviamigo_env: endpoint.map(|_| "development".into()),
+                odometrix_env: endpoint.map(|_| "development".into()),
                 cookie_insecure: None,
                 allow_insecure_lan_http_auth: false,
                 vehicle_image_cache_dir: std::env::temp_dir()

@@ -1194,7 +1194,7 @@ mod tests {
             rivian_raw_event_retention_days: 7,
             rivian_persist_raw_events: false,
             rivian_suppress_duplicate_telemetry: true,
-            riviamigo_env: None,
+            odometrix_env: None,
             cookie_insecure: Some(true),
             allow_insecure_lan_http_auth: false,
             rate_limit: crate::config::RateLimitConfig::default(),
