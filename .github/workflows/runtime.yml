@@ -41,7 +41,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      RIVIAMIGO_ENV: development
+      ODOMETRIX_ENV: development
       DATABASE_URL: postgresql://odometrix:devpassword@127.0.0.1:5432/odometrix_smoke
       UPGRADE_DATABASE_URL: postgresql://odometrix:devpassword@127.0.0.1:5432/odometrix_upgrade
       REDIS_URL: redis://localhost:6379
@@ -96,7 +96,7 @@ jobs:
           POSTGRES_PASSWORD: ci-password
           REDIS_PASSWORD: ci-redis-password
           ALLOWED_ORIGINS: https://ci.example.test
-          RIVIAMIGO_ENV_FILE: ../compose/.env.example
+          ODOMETRIX_ENV_FILE: ../compose/.env.example
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker compose -f compose/docker-compose.yml -f compose/docker-compose.build.yml config --quiet

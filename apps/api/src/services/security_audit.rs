@@ -103,7 +103,7 @@ impl SecurityAuditEvent {
 
 pub async fn prune_expired(pool: &PgPool) -> Result<u64, AppError> {
     let result = sqlx::query(
-        "DELETE FROM riviamigo.security_events \
+        "DELETE FROM odometrix.security_events \
          WHERE created_at < now() - make_interval(days => $1)",
     )
     .bind(SECURITY_EVENT_RETENTION_DAYS)
@@ -155,7 +155,7 @@ where
         event.target.as_deref().unwrap_or("none")
     );
     sqlx::query(
-        "INSERT INTO riviamigo.security_events \
+        "INSERT INTO odometrix.security_events \
          (event_type, user_id, detail, target, request_id, outcome, metadata, created_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
     )

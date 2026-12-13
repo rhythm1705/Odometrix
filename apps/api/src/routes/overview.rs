@@ -117,7 +117,7 @@ async fn fetch_last_trip(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<TripTi
         TripTile,
         r#"SELECT id, started_at, ended_at, distance_miles,
                   efficiency_wh_per_mile, soc_start, soc_end
-           FROM riviamigo.trips
+           FROM odometrix.trips
            WHERE vehicle_id = $1
            ORDER BY ended_at DESC LIMIT 1"#,
         vid
@@ -133,7 +133,7 @@ async fn fetch_last_charge(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<Char
         ChargeTile,
         r#"SELECT id, started_at, ended_at, soc_start, soc_end,
                   energy_added_wh, charger_type
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE vehicle_id = $1
            ORDER BY started_at DESC LIMIT 1"#,
         vid

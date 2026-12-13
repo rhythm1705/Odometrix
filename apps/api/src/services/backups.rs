@@ -354,7 +354,7 @@ pub async fn create_restore_request(
     }
 
     let exists: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM riviamigo.backup_artifacts WHERE id = $1")
+        sqlx::query_scalar("SELECT id FROM odometrix.backup_artifacts WHERE id = $1")
             .bind(artifact_id)
             .fetch_optional(pool)
             .await?;
@@ -366,7 +366,7 @@ pub async fn create_restore_request(
     let pending: Option<Uuid> = sqlx::query_scalar(
         r#"
         SELECT id
-        FROM riviamigo.backup_restore_requests
+        FROM odometrix.backup_restore_requests
         WHERE artifact_id = $1
           AND status IN ('pending', 'approved', 'running')
         ORDER BY requested_at DESC
@@ -385,7 +385,7 @@ pub async fn create_restore_request(
 
     let request_id = sqlx::query_scalar(
         r#"
-        INSERT INTO riviamigo.backup_restore_requests (
+        INSERT INTO odometrix.backup_restore_requests (
             artifact_id, requested_by, status, confirmation_phrase, notes, updated_at
         )
         VALUES ($1, $2, 'pending', $3, $4, now())
@@ -422,7 +422,7 @@ async fn insert_running_backup(
 ) -> Result<Uuid, AppError> {
     let run_id: Uuid = sqlx::query_scalar(
         r#"
-        INSERT INTO riviamigo.backup_runs (
+        INSERT INTO odometrix.backup_runs (
             trigger, status, phase, progress_percent, requested_by, started_at, updated_at
         )
         VALUES ($1, 'running', 'queued', 0, $2, now(), now())
@@ -447,7 +447,7 @@ async fn update_backup_progress(
     tracing::debug!(run_id = %run_id, phase, progress_percent, "backup phase entered");
     sqlx::query(
         r#"
-        UPDATE riviamigo.backup_runs
+        UPDATE odometrix.backup_runs
         SET phase = $2, progress_percent = $3, updated_at = now()
         WHERE id = $1 AND status = 'running'
         "#,
@@ -623,7 +623,7 @@ async fn run_backup_inner_for_run(
 
         sqlx::query(
             r#"
-            UPDATE riviamigo.backup_runs
+            UPDATE odometrix.backup_runs
             SET status = 'succeeded', phase = 'completed', progress_percent = 100,
                 artifact_key = $2, completed_at = now(), updated_at = now(), error_message = NULL
             WHERE id = $1 AND status = 'running'
@@ -661,7 +661,7 @@ async fn run_backup_inner_for_run(
             r#"
             SELECT EXISTS(
                 SELECT 1
-                FROM riviamigo.backup_artifacts
+                FROM odometrix.backup_artifacts
                 WHERE run_id = $1 AND storage_type IN ('local', 'safety')
             )
             "#,
@@ -690,7 +690,7 @@ async fn mark_backup_run_failed(
 ) -> Result<(), AppError> {
     sqlx::query(
         r#"
-        UPDATE riviamigo.backup_runs
+        UPDATE odometrix.backup_runs
         SET status = 'failed', phase = 'failed', completed_at = now(), updated_at = now(), error_message = $2
         WHERE id = $1 AND status = 'running'
         "#,
@@ -743,7 +743,7 @@ async fn maybe_run_scheduled_backup(
     let existing = sqlx::query_scalar::<_, Uuid>(
         r#"
         SELECT id
-        FROM riviamigo.backup_runs
+        FROM odometrix.backup_runs
         WHERE trigger IN ('manual', 'scheduled')
           AND status IN ('pending', 'running', 'succeeded', 'failed')
           AND created_at >= $1
@@ -770,7 +770,7 @@ async fn load_settings(pool: &PgPool, config: &Config) -> Result<BackupSettings,
         r#"
         SELECT enabled, frequency, run_at, day_of_week, day_of_month, retention_count, prefix,
                local_enabled, s3_enabled, endpoint, region, bucket, access_key, secret_key_encrypted
-        FROM riviamigo.backup_settings
+        FROM odometrix.backup_settings
         WHERE id = TRUE
         "#,
     )
@@ -1045,7 +1045,7 @@ pub(crate) fn classify_recovery_error(error: AppError) -> AppError {
 pub async fn reconcile_running_runs(pool: &PgPool) -> Result<u64, AppError> {
     let result = sqlx::query(
         r#"
-        UPDATE riviamigo.backup_runs
+        UPDATE odometrix.backup_runs
         SET status = 'failed',
             phase = 'failed',
             completed_at = COALESCE(completed_at, now()),
@@ -1588,7 +1588,7 @@ async fn execute_pg_dump(config: &Config, dump_path: &Path) -> Result<(), AppErr
         .args(
             crate::services::restore_policy::PROTECTED_TABLES
                 .iter()
-                .map(|table| format!("--exclude-table-data=riviamigo.{table}")),
+                .map(|table| format!("--exclude-table-data=odometrix.{table}")),
         )
         .arg(format!("--file={}", dump_path.display()))
         .output()
@@ -1750,7 +1750,7 @@ async fn build_recovery_manifest(
         "created_at": created_at,
         "trigger": trigger.as_str(),
         "source": {
-            "app_version": std::env::var("RIVIAMIGO_BUILD_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into()),
+            "app_version": std::env::var("ODOMETRIX_BUILD_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into()),
             "database": current_database,
             "postgres_major": database_profile.postgres_major,
             "timescale_version": database_profile.timescale_version,
@@ -1849,7 +1849,7 @@ async fn write_sanitized_backup_settings(pool: &PgPool, path: &Path) -> Result<(
                 'prefix', prefix,
                 'access_key', access_key
             )
-            FROM riviamigo.backup_settings
+            FROM odometrix.backup_settings
             WHERE id = TRUE
         ), '{"present": false}'::jsonb)"#,
     )
@@ -2094,7 +2094,7 @@ async fn insert_artifact(
     artifact: InsertArtifactParams<'_>,
 ) -> Result<Uuid, AppError> {
     Ok(sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.backup_artifacts
+        r#"INSERT INTO odometrix.backup_artifacts
            (run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest)
            VALUES ($1, $2, $3, $4, $5, $6, $7)
            ON CONFLICT (storage_path) WHERE storage_type = 's3'
@@ -2121,7 +2121,7 @@ async fn prune_retained_artifacts(
     let rows = sqlx::query_as::<_, PrunableArtifactRow>(
         r#"
         SELECT a.id, a.run_id, a.storage_path
-        FROM riviamigo.backup_artifacts a
+        FROM odometrix.backup_artifacts a
         WHERE a.storage_type = 'local'
         ORDER BY a.created_at DESC
         OFFSET $1
@@ -2138,14 +2138,14 @@ async fn prune_retained_artifacts(
             Path::new(&row.storage_path),
         ) {
             tracing::warn!(artifact_id = %row.id, error = %error, "backup retention skipped unavailable artifact");
-            sqlx::query("UPDATE riviamigo.backup_artifacts SET manifest = CASE WHEN jsonb_typeof(manifest) = 'object' THEN manifest ELSE '{}'::jsonb END || '{\"restore_availability\":\"unavailable\"}'::jsonb WHERE id = $1").bind(row.id).execute(pool).await?;
+            sqlx::query("UPDATE odometrix.backup_artifacts SET manifest = CASE WHEN jsonb_typeof(manifest) = 'object' THEN manifest ELSE '{}'::jsonb END || '{\"restore_availability\":\"unavailable\"}'::jsonb WHERE id = $1").bind(row.id).execute(pool).await?;
             continue;
         }
-        sqlx::query("UPDATE riviamigo.backup_runs SET artifact_key = NULL, updated_at = now() WHERE id = $1")
+        sqlx::query("UPDATE odometrix.backup_runs SET artifact_key = NULL, updated_at = now() WHERE id = $1")
             .bind(row.run_id)
             .execute(pool)
             .await?;
-        sqlx::query("DELETE FROM riviamigo.backup_artifacts WHERE id = $1")
+        sqlx::query("DELETE FROM odometrix.backup_artifacts WHERE id = $1")
             .bind(row.id)
             .execute(pool)
             .await?;
@@ -2173,7 +2173,7 @@ async fn prune_remote_artifacts(
         s3_backups::delete(settings, &row.key)
             .await
             .map_err(|error| AppError::DependencyUnavailable(error.to_string()))?;
-        sqlx::query("DELETE FROM riviamigo.backup_artifacts WHERE storage_type = 's3' AND storage_path = $1")
+        sqlx::query("DELETE FROM odometrix.backup_artifacts WHERE storage_type = 's3' AND storage_path = $1")
             .bind(s3_backups::locator(&settings.bucket, &row.key))
             .execute(pool)
             .await?;

@@ -56,7 +56,7 @@ async fn reject_demo_schedule_mutation(
     vehicle_id: Uuid,
 ) -> Result<(), AppError> {
     let key = sqlx::query_scalar::<_, String>(
-        "SELECT rivian_vehicle_id FROM riviamigo.vehicles WHERE id=$1",
+        "SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id=$1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
@@ -96,7 +96,7 @@ async fn get_charging_schedule(
     let row = sqlx::query_as::<_, ChargingScheduleRow>(
         "SELECT id, enabled, start_time_minutes, duration_minutes, amperage,
                 location_lat, location_lng, week_days, rivian_updated_at, updated_at
-         FROM riviamigo.charging_schedules
+         FROM odometrix.charging_schedules
          WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
@@ -155,7 +155,7 @@ async fn list_departure_schedules(
 
     let rows = sqlx::query_as::<_, DepartureScheduleRow>(
         "SELECT id, rivian_schedule_id, name, enabled, occurrence, comfort_settings, updated_at
-         FROM riviamigo.departure_schedules
+         FROM odometrix.departure_schedules
          WHERE vehicle_id = $1
          ORDER BY created_at",
     )
@@ -221,7 +221,7 @@ async fn update_departure_schedule(
 
     // Resolve rivian_schedule_id from local id (schedule_id may be either).
     let rivian_sched_id: Option<String> = sqlx::query_scalar(
-        "SELECT rivian_schedule_id FROM riviamigo.departure_schedules
+        "SELECT rivian_schedule_id FROM odometrix.departure_schedules
          WHERE vehicle_id = $1 AND (rivian_schedule_id = $2 OR id::text = $2)",
     )
     .bind(vehicle_id)
@@ -266,7 +266,7 @@ async fn delete_departure_schedule(
     reject_demo_schedule_mutation(&state.pool, vehicle_id).await?;
 
     let rivian_sched_id: Option<String> = sqlx::query_scalar(
-        "SELECT rivian_schedule_id FROM riviamigo.departure_schedules
+        "SELECT rivian_schedule_id FROM odometrix.departure_schedules
          WHERE vehicle_id = $1 AND (rivian_schedule_id = $2 OR id::text = $2)",
     )
     .bind(vehicle_id)
@@ -320,8 +320,8 @@ async fn list_wallboxes(
         "SELECT w.id, w.rivian_wallbox_id, w.name, w.latitude, w.longitude,
                 w.max_power_kw, w.model, w.serial_number, w.firmware_version,
                 w.linked, w.updated_at
-         FROM riviamigo.wallboxes w
-         JOIN riviamigo.vehicles v ON v.user_id = w.user_id
+         FROM odometrix.wallboxes w
+         JOIN odometrix.vehicles v ON v.user_id = w.user_id
          WHERE v.id = $1
          ORDER BY w.created_at",
     )
@@ -354,7 +354,7 @@ async fn get_ota_details(
              t.ota_current_version,
              t.ota_available_version,
              v.ota_release_notes_url
-         FROM riviamigo.vehicles v
+         FROM odometrix.vehicles v
          LEFT JOIN LATERAL (
              SELECT ota_current_version, ota_available_version
              FROM timeseries.telemetry

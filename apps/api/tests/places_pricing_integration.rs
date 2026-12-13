@@ -95,7 +95,7 @@ impl TestApp {
                 rivian_raw_event_retention_days: 7,
                 rivian_persist_raw_events: true,
                 rivian_suppress_duplicate_telemetry: true,
-                riviamigo_env: None,
+                odometrix_env: None,
                 cookie_insecure: None,
                 allow_insecure_lan_http_auth: false,
                 rate_limit: Default::default(),
@@ -192,7 +192,7 @@ async fn register_and_login(app: &TestApp, email: &str) -> String {
 
 async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, name: &str) -> Uuid {
     let vehicle_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+        "INSERT INTO odometrix.vehicles (user_id, rivian_vehicle_id, model, name)
          VALUES ($1, $2, $3, $4)
          RETURNING id",
     )
@@ -205,7 +205,7 @@ async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, n
     .expect("insert vehicle");
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+        "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
          VALUES ($1, $2, 'owner', TRUE)
          ON CONFLICT (vehicle_id, user_id) DO UPDATE
          SET role = EXCLUDED.role,
@@ -218,7 +218,7 @@ async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, n
     .await
     .expect("insert vehicle membership");
 
-    sqlx::query("UPDATE riviamigo.users SET default_vehicle_id = $1 WHERE id = $2")
+    sqlx::query("UPDATE odometrix.users SET default_vehicle_id = $1 WHERE id = $2")
         .bind(vehicle_id)
         .bind(user_id)
         .execute(pool)
@@ -229,7 +229,7 @@ async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, n
 }
 
 async fn lookup_user_id(pool: &PgPool, email: &str) -> Uuid {
-    sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+    sqlx::query_scalar("SELECT id FROM odometrix.users WHERE email = $1")
         .bind(email)
         .fetch_one(pool)
         .await
@@ -248,7 +248,7 @@ async fn insert_session(
     cost_override: Option<f64>,
 ) -> Uuid {
     sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.charge_sessions
+        r#"INSERT INTO odometrix.charge_sessions
            (vehicle_id, started_at, ended_at, source, kwh_added, duration_minutes,
             location_lat, location_lng, source_location_lat, source_location_lng,
             cost_override_mode, cost_override_usd)
@@ -273,7 +273,7 @@ async fn session_cost(
 ) -> (Option<Uuid>, Option<Uuid>, Option<f64>, Option<String>) {
     sqlx::query_as(
         "SELECT geofence_id, cost_profile_id, cost_usd, cost_method
-           FROM riviamigo.charge_sessions WHERE id = $1",
+           FROM odometrix.charge_sessions WHERE id = $1",
     )
     .bind(id)
     .fetch_one(pool)
@@ -310,7 +310,7 @@ async fn place_price_applies_to_charging_history() {
     // Recompute stores whichever profile it resolved, so an old session can
     // carry a stale pinned profile that must not outrank the new place.
     let stale_profile: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.cost_profiles (user_id, name, billing_type, rate)
+        "INSERT INTO odometrix.cost_profiles (user_id, name, billing_type, rate)
          VALUES ($1, 'Old default', 'per_kwh', 0.05) RETURNING id",
     )
     .bind(user_id)
@@ -327,7 +327,7 @@ async fn place_price_applies_to_charging_history() {
         None,
     )
     .await;
-    sqlx::query("UPDATE riviamigo.charge_sessions SET cost_profile_id = $1 WHERE id = $2")
+    sqlx::query("UPDATE odometrix.charge_sessions SET cost_profile_id = $1 WHERE id = $2")
         .bind(stale_profile)
         .bind(at_home)
         .execute(&app.pool)
@@ -373,7 +373,7 @@ async fn place_price_applies_to_charging_history() {
         .parse()
         .expect("uuid");
     let place_profile: Uuid =
-        sqlx::query_scalar("SELECT cost_profile_id FROM riviamigo.geofences WHERE id = $1")
+        sqlx::query_scalar("SELECT cost_profile_id FROM odometrix.geofences WHERE id = $1")
             .bind(place_id)
             .fetch_one(&app.pool)
             .await
@@ -385,7 +385,7 @@ async fn place_price_applies_to_charging_history() {
     assert_eq!(method.as_deref(), Some("profile"));
     assert_cost(cost, 10.0);
     let is_home: Option<bool> =
-        sqlx::query_scalar("SELECT is_home FROM riviamigo.charge_sessions WHERE id = $1")
+        sqlx::query_scalar("SELECT is_home FROM odometrix.charge_sessions WHERE id = $1")
             .bind(at_home)
             .fetch_one(&app.pool)
             .await

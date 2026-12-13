@@ -19,13 +19,15 @@ pub const PROTECTED_TABLES: &[&str] = &[
 ];
 
 pub fn skip_toc_entry(line: &str) -> bool {
-    PROTECTED_TABLES
-        .iter()
-        .any(|table| line.contains(&format!(" TABLE DATA riviamigo {table} ")))
-        || line.contains(" EXTENSION - ")
+    PROTECTED_TABLES.iter().any(|table| {
+        line.contains(&format!(" TABLE DATA odometrix {table} "))
+            || line.contains(&format!(" TABLE DATA riviamigo {table} "))
+    }) || line.contains(" EXTENSION - ")
         || line.contains(" COMMENT - EXTENSION ")
         || line.contains(" SCHEMA - public ")
         || line.contains(" COMMENT - SCHEMA public ")
+        || line.contains(" SCHEMA - odometrix ")
+        || line.contains(" COMMENT - SCHEMA odometrix ")
         || line.contains(" SCHEMA - riviamigo ")
         || line.contains(" COMMENT - SCHEMA riviamigo ")
 }
@@ -34,18 +36,18 @@ pub async fn sanitize(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     for table in PROTECTED_TABLES {
         let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!("riviamigo.{table}"))
+            .bind(format!("odometrix.{table}"))
             .fetch_one(&mut *tx)
             .await?;
         if exists {
             sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DELETE FROM riviamigo.\"{table}\""
+                "DELETE FROM odometrix.\"{table}\""
             )))
             .execute(&mut *tx)
             .await?;
         }
     }
-    sqlx::query("INSERT INTO riviamigo.authentication_settings (id) VALUES (TRUE)")
+    sqlx::query("INSERT INTO odometrix.authentication_settings (id) VALUES (TRUE)")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

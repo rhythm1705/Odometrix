@@ -338,7 +338,7 @@ async fn require_remote_backed_vehicle(
     vehicle_id: Uuid,
 ) -> Result<String, AppError> {
     let key = sqlx::query_scalar::<_, String>(
-        "SELECT rivian_vehicle_id FROM riviamigo.vehicles WHERE id=$1",
+        "SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id=$1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
@@ -1188,7 +1188,7 @@ async fn add_vehicle(
         .await?;
 
     let existing_vehicle_id: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM riviamigo.vehicles WHERE rivian_vehicle_id = $1")
+        sqlx::query_scalar("SELECT id FROM odometrix.vehicles WHERE rivian_vehicle_id = $1")
             .bind(&rivian_vehicle_id)
             .fetch_optional(&mut *tx)
             .await?;
@@ -1201,7 +1201,7 @@ async fn add_vehicle(
         let already_member = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(
                 SELECT 1
-                FROM riviamigo.vehicle_memberships
+                FROM odometrix.vehicle_memberships
                 WHERE vehicle_id = $1 AND user_id = $2
             )",
         )
@@ -1212,7 +1212,7 @@ async fn add_vehicle(
 
         if !already_member {
             sqlx::query(
-                "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+                "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
                  VALUES ($1, $2, 'viewer', FALSE)",
             )
             .bind(existing_vehicle_id)
@@ -1222,11 +1222,11 @@ async fn add_vehicle(
         }
 
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_user_settings
+            "INSERT INTO odometrix.vehicle_user_settings
              (vehicle_id, user_id, display_name)
              VALUES ($1, $2, $3)
              ON CONFLICT (vehicle_id, user_id) DO UPDATE
-             SET display_name = COALESCE(EXCLUDED.display_name, riviamigo.vehicle_user_settings.display_name),
+             SET display_name = COALESCE(EXCLUDED.display_name, odometrix.vehicle_user_settings.display_name),
                  updated_at = now()",
         )
         .bind(existing_vehicle_id)
@@ -1238,7 +1238,7 @@ async fn add_vehicle(
         existing_vehicle_id
     } else {
         let vehicle_id: Uuid = sqlx::query_scalar(
-            r#"INSERT INTO riviamigo.vehicles
+            r#"INSERT INTO odometrix.vehicles
                (user_id, rivian_vehicle_id, model, trim, vin, name, home_latitude, home_longitude)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id"#,
         )
@@ -1258,7 +1258,7 @@ async fn add_vehicle(
         .await?;
 
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+            "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
              VALUES ($1, $2, 'owner', FALSE)",
         )
         .bind(vehicle_id)
@@ -1267,11 +1267,11 @@ async fn add_vehicle(
         .await?;
 
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_user_settings
+            "INSERT INTO odometrix.vehicle_user_settings
              (vehicle_id, user_id, display_name)
              VALUES ($1, $2, $3)
              ON CONFLICT (vehicle_id, user_id) DO UPDATE
-             SET display_name = COALESCE(EXCLUDED.display_name, riviamigo.vehicle_user_settings.display_name),
+             SET display_name = COALESCE(EXCLUDED.display_name, odometrix.vehicle_user_settings.display_name),
                  updated_at = now()",
         )
         .bind(vehicle_id)
@@ -1288,7 +1288,7 @@ async fn add_vehicle(
         let encrypted = crate::ingestion::session_store::encrypt_tokens(&tokens, &identity)
             .map_err(AppError::Internal)?;
         sqlx::query(
-        "INSERT INTO riviamigo.vehicle_credentials (vehicle_id, encrypted_tokens, token_created_at) \
+        "INSERT INTO odometrix.vehicle_credentials (vehicle_id, encrypted_tokens, token_created_at) \
          VALUES ($1,$2,now())
          ON CONFLICT (vehicle_id) DO UPDATE
          SET encrypted_tokens = EXCLUDED.encrypted_tokens,
@@ -1303,12 +1303,12 @@ async fn add_vehicle(
 
     // Set as default vehicle if user has none.
     sqlx::query(
-        "UPDATE riviamigo.vehicle_memberships
+        "UPDATE odometrix.vehicle_memberships
          SET is_default = TRUE, updated_at = now()
          WHERE vehicle_id = $1
            AND user_id = $2
            AND NOT EXISTS (
-               SELECT 1 FROM riviamigo.vehicle_memberships
+               SELECT 1 FROM odometrix.vehicle_memberships
                WHERE user_id = $2 AND is_default = TRUE
            )",
     )
@@ -1318,7 +1318,7 @@ async fn add_vehicle(
     .await?;
 
     sqlx::query(
-        "UPDATE riviamigo.users SET default_vehicle_id = $1 \
+        "UPDATE odometrix.users SET default_vehicle_id = $1 \
          WHERE id = $2 AND default_vehicle_id IS NULL",
     )
     .bind(vehicle_id)
@@ -1328,7 +1328,7 @@ async fn add_vehicle(
 
     if is_new {
         sqlx::query(
-        "INSERT INTO riviamigo.vehicle_runtime_state
+        "INSERT INTO odometrix.vehicle_runtime_state
          (vehicle_id, is_online, worker_health, worker_health_msg, auth_state, auth_reason_code, updated_at)
          VALUES ($1, FALSE, 'starting', 'Initializing Rivian telemetry collector', 'authorized', NULL, now())
          ON CONFLICT (vehicle_id) DO UPDATE
@@ -1427,7 +1427,7 @@ async fn refresh_vehicle_vin(
         return Ok(());
     };
     sqlx::query(
-        "UPDATE riviamigo.vehicles
+        "UPDATE odometrix.vehicles
          SET vin = $2, updated_at = now()
          WHERE id = $1 AND vin IS DISTINCT FROM $2",
     )
@@ -1475,7 +1475,7 @@ async fn refresh_vehicle_credentials(
     // Lock the vehicle row so a concurrent pause or resume cannot interleave
     // with the start decision made from this value after commit.
     let collection_paused: bool = sqlx::query_scalar(
-        "SELECT collection_paused FROM riviamigo.vehicles WHERE id = $1 FOR NO KEY UPDATE",
+        "SELECT collection_paused FROM odometrix.vehicles WHERE id = $1 FOR NO KEY UPDATE",
     )
     .bind(vid)
     .fetch_optional(&mut *tx)
@@ -1485,7 +1485,7 @@ async fn refresh_vehicle_credentials(
     refresh_vehicle_vin(&mut tx, vid, verified.vin.as_deref()).await?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_credentials (vehicle_id, encrypted_tokens, token_created_at, last_refreshed_at)
+        "INSERT INTO odometrix.vehicle_credentials (vehicle_id, encrypted_tokens, token_created_at, last_refreshed_at)
          VALUES ($1,$2,now(),now())
          ON CONFLICT (vehicle_id) DO UPDATE
          SET encrypted_tokens = EXCLUDED.encrypted_tokens,
@@ -1501,7 +1501,7 @@ async fn refresh_vehicle_credentials(
         // No collector will run, so record the renewed authorization without
         // claiming that a worker is starting.
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_runtime_state
+            "INSERT INTO odometrix.vehicle_runtime_state
              (vehicle_id, is_online, auth_state, auth_reason_code, updated_at)
              VALUES ($1, FALSE, 'authorized', NULL, now())
              ON CONFLICT (vehicle_id) DO UPDATE
@@ -1541,7 +1541,7 @@ async fn mark_vehicle_collector_starting(
     vid: Uuid,
 ) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_runtime_state
+        "INSERT INTO odometrix.vehicle_runtime_state
          (vehicle_id, is_online, worker_health, worker_health_msg, auth_state, auth_reason_code, updated_at)
          VALUES ($1, FALSE, 'starting', 'Initializing Rivian telemetry collector', 'authorized', NULL, now())
          ON CONFLICT (vehicle_id) DO UPDATE
@@ -1640,7 +1640,7 @@ async fn wait_for_vehicle_data(pool: &sqlx::PgPool, vehicle_id: Uuid) -> bool {
     for _ in 0..10 {
         let runtime = match sqlx::query_as::<_, (Option<String>, Option<String>)>(
             "SELECT worker_health, auth_state
-             FROM riviamigo.vehicle_runtime_state WHERE vehicle_id = $1",
+             FROM odometrix.vehicle_runtime_state WHERE vehicle_id = $1",
         )
         .bind(vehicle_id)
         .fetch_optional(pool)
@@ -1677,14 +1677,14 @@ async fn delete_vehicle(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_vehicle_role(&state.pool, auth.user_id, vid, &["owner"]).await?;
 
-    sqlx::query("DELETE FROM riviamigo.vehicles WHERE id = $1")
+    sqlx::query("DELETE FROM odometrix.vehicles WHERE id = $1")
         .bind(vid)
         .execute(&state.pool)
         .await?;
 
     let next_default = get_default_vehicle_id(&state.pool, auth.user_id).await?;
 
-    sqlx::query("UPDATE riviamigo.users SET default_vehicle_id = $1 WHERE id = $2")
+    sqlx::query("UPDATE odometrix.users SET default_vehicle_id = $1 WHERE id = $2")
         .bind(next_default)
         .bind(auth.user_id)
         .execute(&state.pool)
@@ -1756,7 +1756,7 @@ async fn update_vehicle_settings_impl(
         other => other,
     };
     sqlx::query(
-        "UPDATE riviamigo.vehicles
+        "UPDATE odometrix.vehicles
          SET battery_capacity_wh = COALESCE($2, battery_capacity_wh),
              battery_config = COALESCE($3, battery_config),
              target_tire_pressure_psi = COALESCE($4, target_tire_pressure_psi)
@@ -1832,7 +1832,7 @@ async fn update_vehicle_collection(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_vehicle_role(&state.pool, auth.user_id, vid, &["owner", "manager"]).await?;
     let rivian_vehicle_id: String =
-        sqlx::query_scalar("SELECT rivian_vehicle_id FROM riviamigo.vehicles WHERE id = $1")
+        sqlx::query_scalar("SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id = $1")
             .bind(vid)
             .fetch_optional(&state.pool)
             .await?
@@ -1842,7 +1842,7 @@ async fn update_vehicle_collection(
             "demo vehicles have no Rivian connection to pause".into(),
         ));
     }
-    sqlx::query("UPDATE riviamigo.vehicles SET collection_paused = $2 WHERE id = $1")
+    sqlx::query("UPDATE odometrix.vehicles SET collection_paused = $2 WHERE id = $1")
         .bind(vid)
         .bind(body.paused)
         .execute(&state.pool)
@@ -1886,7 +1886,7 @@ async fn update_vehicle_name(
         return Err(AppError::Validation("name must not be blank".into()));
     }
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_user_settings (vehicle_id, user_id, display_name)
+        "INSERT INTO odometrix.vehicle_user_settings (vehicle_id, user_id, display_name)
          VALUES ($1, $2, $3)
          ON CONFLICT (vehicle_id, user_id) DO UPDATE
          SET display_name = EXCLUDED.display_name,
@@ -1910,7 +1910,7 @@ async fn set_default_vehicle(
     let mut tx = state.pool.begin().await?;
 
     sqlx::query(
-        "UPDATE riviamigo.vehicle_memberships
+        "UPDATE odometrix.vehicle_memberships
          SET is_default = FALSE, updated_at = now()
          WHERE user_id = $1",
     )
@@ -1919,7 +1919,7 @@ async fn set_default_vehicle(
     .await?;
 
     let updated = sqlx::query(
-        "UPDATE riviamigo.vehicle_memberships
+        "UPDATE odometrix.vehicle_memberships
          SET is_default = TRUE, updated_at = now()
          WHERE user_id = $1 AND vehicle_id = $2",
     )
@@ -1932,7 +1932,7 @@ async fn set_default_vehicle(
         return Err(AppError::Forbidden);
     }
 
-    sqlx::query("UPDATE riviamigo.users SET default_vehicle_id = $1 WHERE id = $2")
+    sqlx::query("UPDATE odometrix.users SET default_vehicle_id = $1 WHERE id = $2")
         .bind(vid)
         .bind(auth.user_id)
         .execute(&mut *tx)
@@ -1954,8 +1954,8 @@ async fn list_vehicle_members(
 
     let rows = sqlx::query_as::<_, VehicleMemberRow>(
         "SELECT vm.user_id, u.email, vm.role, vm.is_default, vm.created_at
-         FROM riviamigo.vehicle_memberships vm
-         JOIN riviamigo.users u ON u.id = vm.user_id
+         FROM odometrix.vehicle_memberships vm
+         JOIN odometrix.users u ON u.id = vm.user_id
          WHERE vm.vehicle_id = $1
          ORDER BY CASE vm.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, u.email",
     )
@@ -1987,14 +1987,14 @@ async fn add_vehicle_member(
     }
 
     let target_user_id =
-        sqlx::query_scalar::<_, Uuid>("SELECT id FROM riviamigo.users WHERE email = $1")
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM odometrix.users WHERE email = $1")
             .bind(&email)
             .fetch_optional(&state.pool)
             .await?;
 
     if let Some(target_user_id) = target_user_id {
         let result = sqlx::query(
-            "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+            "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
              VALUES ($1, $2, $3, FALSE)
              ON CONFLICT (vehicle_id, user_id) DO UPDATE
              SET role = EXCLUDED.role,
@@ -2018,7 +2018,7 @@ async fn add_vehicle_member(
         );
 
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_user_settings (vehicle_id, user_id)
+            "INSERT INTO odometrix.vehicle_user_settings (vehicle_id, user_id)
              VALUES ($1, $2)
              ON CONFLICT (vehicle_id, user_id) DO NOTHING",
         )
@@ -2037,7 +2037,7 @@ async fn add_vehicle_member(
     let expires_in_days = 14;
     let expires_at = chrono::Utc::now() + chrono::Duration::days(expires_in_days as i64);
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_invites
+        "INSERT INTO odometrix.vehicle_invites
          (vehicle_id, invited_by, invitee_email, role, token_hash, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
@@ -2072,7 +2072,7 @@ async fn update_vehicle_member(
     }
 
     let updated = sqlx::query(
-        "UPDATE riviamigo.vehicle_memberships
+        "UPDATE odometrix.vehicle_memberships
          SET role = $3, updated_at = now()
          WHERE vehicle_id = $1 AND user_id = $2",
     )
@@ -2104,7 +2104,7 @@ async fn remove_vehicle_member(
     require_vehicle_role(&state.pool, auth.user_id, vid, &["owner"]).await?;
 
     let member_role = sqlx::query_scalar::<_, String>(
-        "SELECT role FROM riviamigo.vehicle_memberships WHERE vehicle_id = $1 AND user_id = $2",
+        "SELECT role FROM odometrix.vehicle_memberships WHERE vehicle_id = $1 AND user_id = $2",
     )
     .bind(vid)
     .bind(member_user_id)
@@ -2114,7 +2114,7 @@ async fn remove_vehicle_member(
 
     if member_role == "owner" {
         let owner_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM riviamigo.vehicle_memberships WHERE vehicle_id = $1 AND role = 'owner'",
+            "SELECT COUNT(*) FROM odometrix.vehicle_memberships WHERE vehicle_id = $1 AND role = 'owner'",
         )
         .bind(vid)
         .fetch_one(&state.pool)
@@ -2126,7 +2126,7 @@ async fn remove_vehicle_member(
         }
     }
 
-    sqlx::query("DELETE FROM riviamigo.vehicle_memberships WHERE vehicle_id = $1 AND user_id = $2")
+    sqlx::query("DELETE FROM odometrix.vehicle_memberships WHERE vehicle_id = $1 AND user_id = $2")
         .bind(vid)
         .bind(member_user_id)
         .execute(&state.pool)
@@ -2162,7 +2162,7 @@ async fn create_vehicle_invite(
     let expires_in_days = body.expires_in_days.unwrap_or(14).clamp(1, 30);
     let expires_at = chrono::Utc::now() + chrono::Duration::days(expires_in_days as i64);
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_invites
+        "INSERT INTO odometrix.vehicle_invites
          (vehicle_id, invited_by, invitee_email, role, token_hash, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
@@ -2191,7 +2191,7 @@ async fn list_vehicle_invites(
     require_vehicle_role(&state.pool, auth.user_id, vid, &["owner"]).await?;
     let rows = sqlx::query_as::<_, VehicleInviteRow>(
         "SELECT id, vehicle_id, invited_by, invitee_email, role, expires_at, accepted_at, revoked_at, created_at
-         FROM riviamigo.vehicle_invites
+         FROM odometrix.vehicle_invites
          WHERE vehicle_id = $1
          ORDER BY created_at DESC",
     )
@@ -2208,7 +2208,7 @@ async fn revoke_vehicle_invite(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_vehicle_role(&state.pool, auth.user_id, vid, &["owner"]).await?;
     sqlx::query(
-        "UPDATE riviamigo.vehicle_invites
+        "UPDATE odometrix.vehicle_invites
          SET revoked_at = now(), updated_at = now()
          WHERE id = $1 AND vehicle_id = $2 AND accepted_at IS NULL",
     )
@@ -2232,8 +2232,8 @@ async fn preview_invite(
     let token_hash = hash_invite_token(&token);
     let row = sqlx::query(
         "SELECT i.id, i.vehicle_id, i.invitee_email, i.role, i.expires_at, i.accepted_at, i.revoked_at, COALESCE(v.name, v.model) AS vehicle_name
-         FROM riviamigo.vehicle_invites i
-         JOIN riviamigo.vehicles v ON v.id = i.vehicle_id
+         FROM odometrix.vehicle_invites i
+         JOIN odometrix.vehicles v ON v.id = i.vehicle_id
          WHERE i.token_hash = $1",
     )
     .bind(token_hash.as_slice())
@@ -2261,8 +2261,8 @@ async fn accept_invite(
     let mut tx = state.pool.begin().await?;
     let invite = sqlx::query(
         "SELECT i.id, i.vehicle_id, i.invitee_email, i.role, i.expires_at, i.accepted_at, i.revoked_at, u.email AS user_email
-         FROM riviamigo.vehicle_invites i
-         JOIN riviamigo.users u ON u.id = $2
+         FROM odometrix.vehicle_invites i
+         JOIN odometrix.users u ON u.id = $2
          WHERE i.token_hash = $1
          FOR UPDATE",
     )
@@ -2298,7 +2298,7 @@ async fn accept_invite(
     let invite_id = invite.get::<Uuid, _>("id");
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+        "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
          VALUES ($1, $2, $3, FALSE)
          ON CONFLICT (vehicle_id, user_id) DO UPDATE
          SET role = EXCLUDED.role, updated_at = now()",
@@ -2310,7 +2310,7 @@ async fn accept_invite(
     .await?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_user_settings (vehicle_id, user_id)
+        "INSERT INTO odometrix.vehicle_user_settings (vehicle_id, user_id)
          VALUES ($1, $2)
          ON CONFLICT (vehicle_id, user_id) DO NOTHING",
     )
@@ -2320,7 +2320,7 @@ async fn accept_invite(
     .await?;
 
     sqlx::query(
-        "UPDATE riviamigo.vehicle_invites
+        "UPDATE odometrix.vehicle_invites
          SET accepted_at = now(), accepted_user_id = $2, updated_at = now()
          WHERE id = $1",
     )
@@ -2361,11 +2361,11 @@ async fn list_vehicles(
                 vrs.worker_health, vrs.worker_health_msg, vrs.auth_state, vrs.auth_reason_code, \
                 vc.token_created_at, \
                 vm.role AS membership_role \
-         FROM riviamigo.vehicles v \
-         JOIN riviamigo.vehicle_memberships vm ON vm.vehicle_id = v.id \
-         LEFT JOIN riviamigo.vehicle_user_settings vus ON vus.vehicle_id = v.id AND vus.user_id = vm.user_id \
-         LEFT JOIN riviamigo.vehicle_runtime_state vrs ON vrs.vehicle_id = v.id \
-         LEFT JOIN riviamigo.vehicle_credentials vc ON vc.vehicle_id = v.id \
+         FROM odometrix.vehicles v \
+         JOIN odometrix.vehicle_memberships vm ON vm.vehicle_id = v.id \
+         LEFT JOIN odometrix.vehicle_user_settings vus ON vus.vehicle_id = v.id AND vus.user_id = vm.user_id \
+         LEFT JOIN odometrix.vehicle_runtime_state vrs ON vrs.vehicle_id = v.id \
+         LEFT JOIN odometrix.vehicle_credentials vc ON vc.vehicle_id = v.id \
          WHERE vm.user_id = $1
            AND ($2::uuid IS NULL OR v.id = $2)
          ORDER BY v.created_at",
@@ -2471,8 +2471,8 @@ async fn create_demo_vehicle(
 
     let existing_vehicle_id = sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT v.id
-         FROM riviamigo.vehicles v
-         JOIN riviamigo.vehicle_memberships vm ON vm.vehicle_id = v.id
+         FROM odometrix.vehicles v
+         JOIN odometrix.vehicle_memberships vm ON vm.vehicle_id = v.id
          WHERE vm.user_id = $1 AND v.rivian_vehicle_id = ANY($2::text[])
          LIMIT 1",
     )
@@ -2497,7 +2497,7 @@ async fn create_demo_vehicle(
     }
 
     let vehicle_id = sqlx::query_scalar::<_, Uuid>(
-            "INSERT INTO riviamigo.vehicles
+            "INSERT INTO odometrix.vehicles
               (user_id, rivian_vehicle_id, model, trim, color, battery_config, battery_capacity_wh, name)
              VALUES
               ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -2515,7 +2515,7 @@ async fn create_demo_vehicle(
         .await?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+        "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
          VALUES ($1, $2, 'owner', FALSE)
          ON CONFLICT (vehicle_id, user_id) DO UPDATE
          SET role = 'owner', updated_at = now()",
@@ -2526,7 +2526,7 @@ async fn create_demo_vehicle(
     .await?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_user_settings (vehicle_id, user_id, display_name)
+        "INSERT INTO odometrix.vehicle_user_settings (vehicle_id, user_id, display_name)
          VALUES ($1, $2, $3)
          ON CONFLICT (vehicle_id, user_id) DO UPDATE
          SET display_name = EXCLUDED.display_name, updated_at = now()",
@@ -2562,7 +2562,7 @@ async fn refresh_demo_vehicle(
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
     require_vehicle_access(&auth, vehicle_id)?;
     let (demo_key, model) = sqlx::query_as::<_, (String, String)>(
-        "SELECT rivian_vehicle_id, model FROM riviamigo.vehicles WHERE id=$1",
+        "SELECT rivian_vehicle_id, model FROM odometrix.vehicles WHERE id=$1",
     )
     .bind(vehicle_id)
     .fetch_optional(&state.pool)
@@ -2602,7 +2602,7 @@ async fn vehicle_status(
     queue_vehicle_artwork_repair(&state, vid).await;
 
     let (vehicle, vehicle_model) = sqlx::query_as::<_, (Option<f64>, String)>(
-        "SELECT battery_capacity_wh, model FROM riviamigo.vehicles WHERE id = $1",
+        "SELECT battery_capacity_wh, model FROM odometrix.vehicles WHERE id = $1",
     )
     .bind(vid)
     .fetch_optional(&state.pool)
@@ -2615,7 +2615,7 @@ async fn vehicle_status(
         "SELECT is_online, last_event_at, last_payload_at, last_heartbeat_at, \
                 last_ws_received_at, last_ws_payload_received_at, last_ws_heartbeat_received_at, \
                 last_charge_history_sync_at, last_charge_history_success_at, \
-                worker_health, worker_health_msg, auth_state, auth_reason_code FROM riviamigo.vehicle_runtime_state \
+                worker_health, worker_health_msg, auth_state, auth_reason_code FROM odometrix.vehicle_runtime_state \
          WHERE vehicle_id = $1",
     )
     .bind(vid)
@@ -2623,7 +2623,7 @@ async fn vehicle_status(
     .await?;
 
     let credential_issued_at = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
-        "SELECT token_created_at FROM riviamigo.vehicle_credentials WHERE vehicle_id = $1",
+        "SELECT token_created_at FROM odometrix.vehicle_credentials WHERE vehicle_id = $1",
     )
     .bind(vid)
     .fetch_optional(&state.pool)
@@ -2668,7 +2668,7 @@ async fn vehicle_status(
           window_rear_closed,
           gear_guard_locked, gear_guard_video_status, wiper_fluid_low, brake_fluid_low,
           alarm_active, service_mode
-        FROM riviamigo.vehicle_latest_status
+        FROM odometrix.vehicle_latest_status
         WHERE vehicle_id = $1
         "#,
     )
@@ -3889,7 +3889,7 @@ async fn raw_vehicle_events(
         SELECT id, received_at, event_type, message_type,
                payload_json IS NOT NULL AS has_json,
                (payload_json IS NOT NULL OR payload_text IS NOT NULL) AS has_payload
-        FROM riviamigo.rivian_ws_raw_events
+        FROM odometrix.rivian_ws_raw_events
         WHERE vehicle_id = $1
           AND ($2::timestamptz IS NULL OR received_at >= $2)
           AND ($3::timestamptz IS NULL OR received_at <= $3)
@@ -3912,7 +3912,7 @@ async fn raw_vehicle_events(
     let total: i64 = sqlx::query_scalar(
         r#"
         SELECT COUNT(*)::BIGINT
-        FROM riviamigo.rivian_ws_raw_events
+        FROM odometrix.rivian_ws_raw_events
         WHERE vehicle_id = $1
           AND ($2::timestamptz IS NULL OR received_at >= $2)
           AND ($3::timestamptz IS NULL OR received_at <= $3)
@@ -3947,7 +3947,7 @@ async fn raw_vehicle_event(
     let row = sqlx::query_as::<_, RawEventDetailRow>(
         r#"
         SELECT id, received_at, event_type, message_type, payload_json, payload_text
-        FROM riviamigo.rivian_ws_raw_events
+        FROM odometrix.rivian_ws_raw_events
         WHERE id = $1 AND vehicle_id = $2
         "#,
     )

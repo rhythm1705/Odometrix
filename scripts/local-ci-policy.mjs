@@ -5,7 +5,7 @@ const API_GATE_PATHS = ['apps/api/'];
  * Chooses the verification gate for a Git hook.
  *
  * - `bypass`: SKIP_LOCAL_CI=1, an emergency escape hatch.
- * - `full`:   RIVIAMIGO_FULL_LOCAL_CI=1, the complete CI-parity gate.
+ * - `full`:   ODOMETRIX_FULL_LOCAL_CI=1, the complete CI-parity gate.
  * - `api`:    a push whose branch changes the Rust API. Runs format, Clippy,
  *             and the database-backed API tests against the isolated local CI
  *             database, which is the class of failure the fast gate misses.
@@ -13,7 +13,7 @@ const API_GATE_PATHS = ['apps/api/'];
  */
 export function selectHookGate(env = {}, { hook = 'pre-commit', changedPaths = [] } = {}) {
   if (env.SKIP_LOCAL_CI === '1') return 'bypass';
-  if (env.RIVIAMIGO_FULL_LOCAL_CI === '1') return 'full';
+  if (env.ODOMETRIX_FULL_LOCAL_CI === '1') return 'full';
   if (hook === 'pre-push' && changedPaths.some((path) => API_GATE_PATHS.some((prefix) => path.startsWith(prefix)))) {
     return 'api';
   }

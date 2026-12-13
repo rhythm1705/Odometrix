@@ -37,7 +37,7 @@ const dropTestDatabases = {
     'drop_leftover_test_databases',
     '--nocapture',
   ],
-  env: { RIVIAMIGO_DROP_TEST_DATABASES: 'local-development' },
+  env: { ODOMETRIX_DROP_TEST_DATABASES: 'local-development' },
 };
 
 const commands = {

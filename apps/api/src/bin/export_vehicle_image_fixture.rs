@@ -68,8 +68,8 @@ async fn main() -> anyhow::Result<()> {
     // tagged with this vehicle's provider ID, matching the API's reader.
     let rows = sqlx::query_as::<_, VehicleImageRow>(
         "SELECT i.placement, i.design, i.size, i.resolution, i.url, i.overlays, i.metadata
-         FROM riviamigo.vehicle_images i
-         JOIN riviamigo.vehicles v ON v.id = i.vehicle_id
+         FROM odometrix.vehicle_images i
+         JOIN odometrix.vehicles v ON v.id = i.vehicle_id
          WHERE i.vehicle_id = $1
            AND i.metadata->>'rivian_vehicle_id' = v.rivian_vehicle_id
          ORDER BY i.created_at, i.placement, i.design NULLS LAST",

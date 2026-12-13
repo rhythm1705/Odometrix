@@ -72,8 +72,8 @@ fn trip_search_predicate(param: usize) -> String {
                   COALESCE(ea.display_name, '') ILIKE '%' || ${param} || '%' ESCAPE '\' OR
                   COALESCE(CONCAT_WS(', ', sa.road, sa.city), '') ILIKE '%' || ${param} || '%' ESCAPE '\' OR
                   COALESCE(CONCAT_WS(', ', ea.road, ea.city), '') ILIKE '%' || ${param} || '%' ESCAPE '\' OR
-                  EXISTS (SELECT 1 FROM riviamigo.trip_tag_assignments tta
-                          JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id
+                  EXISTS (SELECT 1 FROM odometrix.trip_tag_assignments tta
+                          JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id
                           WHERE tta.trip_id=t.id AND tt.name ILIKE '%' || ${param} || '%' ESCAPE '\'))"#
     )
 }
@@ -649,13 +649,13 @@ async fn list_trips(
                 COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
                 sa.display_name AS start_address, ea.display_name AS end_address, \
                 t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
-                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
-         FROM riviamigo.trips t \
-         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $7 \
-         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
-         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
-         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
-         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
+                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
+         FROM odometrix.trips t \
+         LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $7 \
+         LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
+         LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
+         LEFT JOIN odometrix.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
+         LEFT JOIN odometrix.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3 \
          {} \
          {} ORDER BY t.started_at DESC LIMIT $4 OFFSET $5",
@@ -678,12 +678,12 @@ async fn list_trips(
 
     let total_sql = format!(
         "SELECT COUNT(*) \
-         FROM riviamigo.trips t \
-         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $5 \
-         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
-         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
-         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
-         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
+         FROM odometrix.trips t \
+         LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $5 \
+         LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
+         LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
+         LEFT JOIN odometrix.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
+         LEFT JOIN odometrix.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3 \
          AND ($4::text IS NULL OR \
               COALESCE(sg.name, '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
@@ -692,7 +692,7 @@ async fn list_trips(
               COALESCE(ea.display_name, '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
               COALESCE(CONCAT_WS(', ', sa.road, sa.city), '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
               COALESCE(CONCAT_WS(', ', ea.road, ea.city), '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
-              EXISTS (SELECT 1 FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id AND tt.name ILIKE '%' || $4 || '%' ESCAPE '\\'))
+              EXISTS (SELECT 1 FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id AND tt.name ILIKE '%' || $4 || '%' ESCAPE '\\'))
          {}",
         sql_predicate("t", 6, 7, 8),
     );
@@ -760,15 +760,15 @@ async fn get_tire_pressure_timeline(
                       'color_token', tt.color_token, 'created_by', tt.created_by,
                       'created_at', tt.created_at, 'updated_at', tt.updated_at)
                       ORDER BY lower(tt.name), tt.id)
-                    FROM riviamigo.trip_tag_assignments tta
-                    JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id
+                    FROM odometrix.trip_tag_assignments tta
+                    JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id
                     WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags
-           FROM riviamigo.trips t
-           LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id=t.id AND tua.user_id=$4
-           LEFT JOIN riviamigo.geofences sg ON sg.id=COALESCE(tua.start_geofence_id, t.start_geofence_id)
-           LEFT JOIN riviamigo.geofences eg ON eg.id=COALESCE(tua.end_geofence_id, t.end_geofence_id)
-           LEFT JOIN riviamigo.addresses sa ON sa.id=COALESCE(tua.start_address_id, t.start_address_id)
-           LEFT JOIN riviamigo.addresses ea ON ea.id=COALESCE(tua.end_address_id, t.end_address_id)
+           FROM odometrix.trips t
+           LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id=t.id AND tua.user_id=$4
+           LEFT JOIN odometrix.geofences sg ON sg.id=COALESCE(tua.start_geofence_id, t.start_geofence_id)
+           LEFT JOIN odometrix.geofences eg ON eg.id=COALESCE(tua.end_geofence_id, t.end_geofence_id)
+           LEFT JOIN odometrix.addresses sa ON sa.id=COALESCE(tua.start_address_id, t.start_address_id)
+           LEFT JOIN odometrix.addresses ea ON ea.id=COALESCE(tua.end_address_id, t.end_address_id)
            WHERE t.vehicle_id=$1 AND t.started_at <= $3 AND t.ended_at >= $2
              {} ORDER BY t.started_at"#,
         sql_predicate("t", 5, 6, 7),
@@ -814,13 +814,13 @@ async fn get_trip(
                 COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
                 sa.display_name AS start_address, ea.display_name AS end_address, \
                 t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
-                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
-         FROM riviamigo.trips t \
-         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
-         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
-         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
-         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
-         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
+                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
+         FROM odometrix.trips t \
+         LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
+         LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
+         LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
+         LEFT JOIN odometrix.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
+         LEFT JOIN odometrix.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
             WHERE t.id=$1 AND t.vehicle_id=$2",
     )
     .bind(id)
@@ -855,13 +855,13 @@ async fn get_trip_map(
 
     let map_sql = format!(
         r#"SELECT t.id, t.vehicle_id, t.started_at, t.ended_at, t.route_preview,
-                  COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags
-           FROM riviamigo.trips t
-           LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $5
-           LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id)
-           LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id)
-           LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id)
-           LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id)
+                  COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags
+           FROM odometrix.trips t
+           LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $5
+           LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id)
+           LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id)
+           LEFT JOIN odometrix.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id)
+           LEFT JOIN odometrix.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id)
            WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
              {}
              {}
@@ -947,7 +947,7 @@ async fn get_trip_map(
                 let preview_json = serde_json::to_value(&preview)
                     .map_err(|error| AppError::Internal(anyhow::anyhow!(error)))?;
                 sqlx::query(
-                    "UPDATE riviamigo.trips SET route_preview=$2, route_preview_version=1 WHERE id=$1",
+                    "UPDATE odometrix.trips SET route_preview=$2, route_preview_version=1 WHERE id=$1",
                 )
                 .bind(row.id)
                 .bind(preview_json)
@@ -1007,13 +1007,13 @@ async fn get_trip_detail(
                 COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
                 sa.display_name AS start_address, ea.display_name AS end_address, \
                 t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
-                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
-         FROM riviamigo.trips t \
-         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
-         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
-         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
-         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
-         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
+                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
+         FROM odometrix.trips t \
+         LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
+         LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
+         LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
+         LEFT JOIN odometrix.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
+         LEFT JOIN odometrix.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
          WHERE t.id=$1 AND t.vehicle_id=$2",
     )
     .bind(id)
@@ -1028,7 +1028,7 @@ async fn get_trip_detail(
         .unwrap_or_else(|| (trip.ended_at - trip.started_at).num_seconds().max(0) as i32);
     let sample_interval_seconds = detail_bucket_seconds(duration_seconds);
     let weather_rows = sqlx::query_as::<_, TripWeatherRow>(
-        "SELECT sampled_at, elapsed_seconds, temperature_c FROM riviamigo.trip_weather_samples WHERE trip_id=$1 ORDER BY sampled_at",
+        "SELECT sampled_at, elapsed_seconds, temperature_c FROM odometrix.trip_weather_samples WHERE trip_id=$1 ORDER BY sampled_at",
     )
     .bind(id)
     .fetch_all(&state.pool)
@@ -1291,7 +1291,7 @@ async fn get_track(
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+        "SELECT started_at, ended_at, duration_seconds FROM odometrix.trips WHERE id=$1 AND vehicle_id=$2"
     )
     .bind(id)
     .bind(vid)
@@ -1393,7 +1393,7 @@ async fn get_speed_profile(
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM odometrix.trips WHERE id=$1 AND vehicle_id=$2"
     )
     .bind(id)
     .bind(vid)
@@ -1435,7 +1435,7 @@ async fn get_elevation_profile(
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM odometrix.trips WHERE id=$1 AND vehicle_id=$2"
     )
     .bind(id)
     .bind(vid)
@@ -1502,7 +1502,7 @@ async fn power_profile_response(
     require_vehicle_membership(&state.pool, user_id, vehicle_id).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM odometrix.trips WHERE id=$1 AND vehicle_id=$2"
     )
     .bind(trip_id)
     .bind(vehicle_id)
@@ -1565,7 +1565,7 @@ async fn trip_series_response(
     require_vehicle_membership(&state.pool, user_id, vehicle_id).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2",
+        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM odometrix.trips WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(trip_id)
     .bind(vehicle_id)
@@ -1754,7 +1754,7 @@ mod tests {
             rivian_raw_event_retention_days: 7,
             rivian_persist_raw_events: true,
             rivian_suppress_duplicate_telemetry: true,
-            riviamigo_env: None,
+            odometrix_env: None,
             cookie_insecure: None,
             allow_insecure_lan_http_auth: false,
             rate_limit: crate::config::RateLimitConfig::default(),

@@ -183,7 +183,7 @@ pub async fn run_vehicle_worker(
 
     // Load credentials
     let creds_row = sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT encrypted_tokens FROM riviamigo.vehicle_credentials WHERE vehicle_id = $1",
+        "SELECT encrypted_tokens FROM odometrix.vehicle_credentials WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(&pool)
@@ -287,7 +287,7 @@ pub async fn run_vehicle_worker(
     // Get rivian_vehicle_id. A failed read is not the same as a missing row:
     // only a vehicle that is gone should stop the worker for good.
     let riv_id: Result<Option<String>, sqlx::Error> =
-        sqlx::query_scalar("SELECT rivian_vehicle_id FROM riviamigo.vehicles WHERE id = $1")
+        sqlx::query_scalar("SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id = $1")
             .bind(vehicle_id)
             .fetch_optional(&pool)
             .await;
@@ -316,7 +316,7 @@ pub async fn run_vehicle_worker(
     };
     // Fetch owner user_id (needed for wallbox enrichment).
     let user_id: Option<Uuid> =
-        match sqlx::query_scalar("SELECT user_id FROM riviamigo.vehicles WHERE id = $1")
+        match sqlx::query_scalar("SELECT user_id FROM odometrix.vehicles WHERE id = $1")
             .bind(vehicle_id)
             .fetch_optional(&pool)
             .await
@@ -557,7 +557,7 @@ pub async fn run_vehicle_worker(
         ))
     } else {
         if let Err(error) = sqlx::query(
-            "INSERT INTO riviamigo.parallax_collector_state(vehicle_id,status,last_error,schema_version) VALUES($1,'disabled','PARALLAX_ENABLED=false',1) ON CONFLICT(vehicle_id) DO UPDATE SET status='disabled',last_error='PARALLAX_ENABLED=false',updated_at=now()",
+            "INSERT INTO odometrix.parallax_collector_state(vehicle_id,status,last_error,schema_version) VALUES($1,'disabled','PARALLAX_ENABLED=false',1) ON CONFLICT(vehicle_id) DO UPDATE SET status='disabled',last_error='PARALLAX_ENABLED=false',updated_at=now()",
         )
         .bind(vehicle_id)
         .execute(&pool)
@@ -1278,21 +1278,21 @@ async fn flush_legacy_charging_diagnostics(
         return;
     }
     let result = sqlx::query(
-        r#"INSERT INTO riviamigo.parallax_collector_state (
+        r#"INSERT INTO odometrix.parallax_collector_state (
                vehicle_id,status,schema_version,legacy_last_frame_at,
                legacy_last_meaningful_frame_at,legacy_last_classification,
                legacy_null_count,legacy_missing_count,legacy_malformed_count,
                legacy_all_null_count,legacy_meaningful_count)
            VALUES ($1,'starting',1,$2,$3,$4,$5,$6,$7,$8,$9)
            ON CONFLICT(vehicle_id) DO UPDATE SET
-               legacy_last_frame_at=GREATEST(riviamigo.parallax_collector_state.legacy_last_frame_at,EXCLUDED.legacy_last_frame_at),
-               legacy_last_meaningful_frame_at=GREATEST(riviamigo.parallax_collector_state.legacy_last_meaningful_frame_at,EXCLUDED.legacy_last_meaningful_frame_at),
+               legacy_last_frame_at=GREATEST(odometrix.parallax_collector_state.legacy_last_frame_at,EXCLUDED.legacy_last_frame_at),
+               legacy_last_meaningful_frame_at=GREATEST(odometrix.parallax_collector_state.legacy_last_meaningful_frame_at,EXCLUDED.legacy_last_meaningful_frame_at),
                legacy_last_classification=EXCLUDED.legacy_last_classification,
-               legacy_null_count=riviamigo.parallax_collector_state.legacy_null_count+EXCLUDED.legacy_null_count,
-               legacy_missing_count=riviamigo.parallax_collector_state.legacy_missing_count+EXCLUDED.legacy_missing_count,
-               legacy_malformed_count=riviamigo.parallax_collector_state.legacy_malformed_count+EXCLUDED.legacy_malformed_count,
-               legacy_all_null_count=riviamigo.parallax_collector_state.legacy_all_null_count+EXCLUDED.legacy_all_null_count,
-               legacy_meaningful_count=riviamigo.parallax_collector_state.legacy_meaningful_count+EXCLUDED.legacy_meaningful_count"#,
+               legacy_null_count=odometrix.parallax_collector_state.legacy_null_count+EXCLUDED.legacy_null_count,
+               legacy_missing_count=odometrix.parallax_collector_state.legacy_missing_count+EXCLUDED.legacy_missing_count,
+               legacy_malformed_count=odometrix.parallax_collector_state.legacy_malformed_count+EXCLUDED.legacy_malformed_count,
+               legacy_all_null_count=odometrix.parallax_collector_state.legacy_all_null_count+EXCLUDED.legacy_all_null_count,
+               legacy_meaningful_count=odometrix.parallax_collector_state.legacy_meaningful_count+EXCLUDED.legacy_meaningful_count"#,
     ).bind(vehicle_id).bind(last_frame_at).bind(last_meaningful_at)
      .bind(last_class.map(LegacyChargingSessionClass::as_str))
      .bind(counts[0]).bind(counts[1]).bind(counts[2]).bind(counts[3]).bind(counts[4])
@@ -1322,7 +1322,7 @@ async fn upsert_battery_cell_type(
     battery_cell_type: &str,
 ) -> anyhow::Result<()> {
     sqlx::query(
-        "UPDATE riviamigo.vehicles
+        "UPDATE odometrix.vehicles
          SET battery_cell_type = COALESCE($2, battery_cell_type),
              updated_at = now()
          WHERE id = $1",
@@ -1353,7 +1353,7 @@ async fn ensure_active_charge_session(
         _ => None,
     };
     sqlx::query(
-        r#"INSERT INTO riviamigo.charge_sessions
+        r#"INSERT INTO odometrix.charge_sessions
            (id, vehicle_id, started_at,
             location_lat, location_lng, source_location_lat, source_location_lng,
             soc_start, charge_limit, source, data_confidence)
@@ -1372,13 +1372,13 @@ async fn ensure_active_charge_session(
            WHERE t.vehicle_id = $2
              AND t.charge_session_id = $1
            ON CONFLICT (id) DO UPDATE SET
-             started_at = COALESCE(riviamigo.charge_sessions.started_at, EXCLUDED.started_at),
-             location_lat = COALESCE(riviamigo.charge_sessions.location_lat, EXCLUDED.location_lat),
-             location_lng = COALESCE(riviamigo.charge_sessions.location_lng, EXCLUDED.location_lng),
-             source_location_lat = COALESCE(riviamigo.charge_sessions.source_location_lat, EXCLUDED.source_location_lat),
-             source_location_lng = COALESCE(riviamigo.charge_sessions.source_location_lng, EXCLUDED.source_location_lng),
-             soc_start = COALESCE(riviamigo.charge_sessions.soc_start, EXCLUDED.soc_start),
-             charge_limit = COALESCE(riviamigo.charge_sessions.charge_limit, EXCLUDED.charge_limit)"#,
+             started_at = COALESCE(odometrix.charge_sessions.started_at, EXCLUDED.started_at),
+             location_lat = COALESCE(odometrix.charge_sessions.location_lat, EXCLUDED.location_lat),
+             location_lng = COALESCE(odometrix.charge_sessions.location_lng, EXCLUDED.location_lng),
+             source_location_lat = COALESCE(odometrix.charge_sessions.source_location_lat, EXCLUDED.source_location_lat),
+             source_location_lng = COALESCE(odometrix.charge_sessions.source_location_lng, EXCLUDED.source_location_lng),
+             soc_start = COALESCE(odometrix.charge_sessions.soc_start, EXCLUDED.soc_start),
+             charge_limit = COALESCE(odometrix.charge_sessions.charge_limit, EXCLUDED.charge_limit)"#,
     )
     .bind(session_id)
     .bind(vehicle_id)
@@ -2108,7 +2108,7 @@ impl CounterBatch {
         let cols: Vec<&'static str> = self.counts.keys().copied().collect();
         let set_clause = cols
             .iter()
-            .map(|c| format!("{c} = riviamigo.rivian_stewardship_counters.{c} + EXCLUDED.{c}"))
+            .map(|c| format!("{c} = odometrix.rivian_stewardship_counters.{c} + EXCLUDED.{c}"))
             .collect::<Vec<_>>()
             .join(", ");
         let col_list = cols.join(", ");
@@ -2118,7 +2118,7 @@ impl CounterBatch {
             .map(|(i, _)| format!("${}", i + 3))
             .collect();
         let sql = format!(
-            "INSERT INTO riviamigo.rivian_stewardship_counters (vehicle_id, day, {col_list}) \
+            "INSERT INTO odometrix.rivian_stewardship_counters (vehicle_id, day, {col_list}) \
              VALUES ($1, CURRENT_DATE, {vals}) \
              ON CONFLICT (vehicle_id, day) DO UPDATE SET {set_clause}, updated_at = now()",
             vals = placeholders.join(", "),
@@ -2238,7 +2238,7 @@ async fn persist_raw_event(
     let payload_json = serde_json::from_str::<serde_json::Value>(&inbound.raw).ok();
     let result = sqlx::query(
         r#"
-        INSERT INTO riviamigo.rivian_ws_raw_events
+        INSERT INTO odometrix.rivian_ws_raw_events
           (vehicle_id, received_at, event_type, message_type, payload_json, payload_text)
         VALUES ($1, $2, $3, $4, $5, $6)
         "#,
@@ -2292,7 +2292,7 @@ async fn cleanup_raw_events(pool: &PgPool, retention_days: i64) {
     }
 
     if let Err(error) = sqlx::query(
-        "DELETE FROM riviamigo.rivian_ws_raw_events WHERE received_at < now() - ($1::int * INTERVAL '1 day')",
+        "DELETE FROM odometrix.rivian_ws_raw_events WHERE received_at < now() - ($1::int * INTERVAL '1 day')",
     )
     .bind(retention_days.max(1) as i32)
     .execute(pool)
@@ -2302,7 +2302,7 @@ async fn cleanup_raw_events(pool: &PgPool, retention_days: i64) {
     }
 
     if let Err(error) = sqlx::query(
-        "DELETE FROM riviamigo.rivian_parallax_events WHERE received_at < now() - ($1::int * INTERVAL '1 day')",
+        "DELETE FROM odometrix.rivian_parallax_events WHERE received_at < now() - ($1::int * INTERVAL '1 day')",
     )
     .bind(retention_days.max(1) as i32)
     .execute(pool)
@@ -2325,10 +2325,10 @@ async fn increment_counter(pool: &PgPool, vehicle_id: Uuid, column: &str) {
         return;
     };
     let sql = format!(
-        "INSERT INTO riviamigo.rivian_stewardship_counters (vehicle_id, day, {column}) \
+        "INSERT INTO odometrix.rivian_stewardship_counters (vehicle_id, day, {column}) \
          VALUES ($1, CURRENT_DATE, 1) \
          ON CONFLICT (vehicle_id, day) DO UPDATE \
-         SET {column} = riviamigo.rivian_stewardship_counters.{column} + 1, updated_at = now()"
+         SET {column} = odometrix.rivian_stewardship_counters.{column} + 1, updated_at = now()"
     );
     if let Err(error) = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(vehicle_id)
@@ -2388,7 +2388,7 @@ async fn load_active_charge_snapshot(
                 LAG(t.ts) OVER (PARTITION BY t.charge_session_id ORDER BY t.ts) AS prev_ts,
                 LAG(ABS(t.power_kw)) OVER (PARTITION BY t.charge_session_id ORDER BY t.ts) AS prev_power_kw
             FROM timeseries.telemetry t
-            LEFT JOIN riviamigo.charge_sessions cs
+            LEFT JOIN odometrix.charge_sessions cs
               ON cs.id = t.charge_session_id
             WHERE t.vehicle_id = $1
               AND t.charge_session_id IS NOT NULL
@@ -2734,7 +2734,7 @@ async fn write_telemetry(
 
 async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Result<()> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_latest_status (
+        r#"INSERT INTO odometrix.vehicle_latest_status (
              vehicle_id, ts, latitude, longitude, altitude_m, speed_mph, location_ts, speed_mph_ts,
              battery_level, battery_capacity_wh, distance_to_empty_mi, battery_limit,
              battery_level_ts, distance_to_empty_mi_ts, battery_limit_ts,
@@ -2773,204 +2773,204 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
               $91,$92,$93,$94,now()
             )
            ON CONFLICT (vehicle_id) DO UPDATE SET
-             ts = GREATEST(EXCLUDED.ts, riviamigo.vehicle_latest_status.ts),
+             ts = GREATEST(EXCLUDED.ts, odometrix.vehicle_latest_status.ts),
              latitude = CASE
                  WHEN EXCLUDED.location_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.location_ts IS NULL OR EXCLUDED.location_ts >= riviamigo.vehicle_latest_status.location_ts)
-                 THEN COALESCE(EXCLUDED.latitude, riviamigo.vehicle_latest_status.latitude)
-                 ELSE riviamigo.vehicle_latest_status.latitude
+                  AND (odometrix.vehicle_latest_status.location_ts IS NULL OR EXCLUDED.location_ts >= odometrix.vehicle_latest_status.location_ts)
+                 THEN COALESCE(EXCLUDED.latitude, odometrix.vehicle_latest_status.latitude)
+                 ELSE odometrix.vehicle_latest_status.latitude
              END,
              longitude = CASE
                  WHEN EXCLUDED.location_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.location_ts IS NULL OR EXCLUDED.location_ts >= riviamigo.vehicle_latest_status.location_ts)
-                 THEN COALESCE(EXCLUDED.longitude, riviamigo.vehicle_latest_status.longitude)
-                 ELSE riviamigo.vehicle_latest_status.longitude
+                  AND (odometrix.vehicle_latest_status.location_ts IS NULL OR EXCLUDED.location_ts >= odometrix.vehicle_latest_status.location_ts)
+                 THEN COALESCE(EXCLUDED.longitude, odometrix.vehicle_latest_status.longitude)
+                 ELSE odometrix.vehicle_latest_status.longitude
              END,
-             altitude_m = COALESCE(EXCLUDED.altitude_m, riviamigo.vehicle_latest_status.altitude_m),
+             altitude_m = COALESCE(EXCLUDED.altitude_m, odometrix.vehicle_latest_status.altitude_m),
              speed_mph = CASE
                  WHEN EXCLUDED.speed_mph_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.speed_mph_ts IS NULL OR EXCLUDED.speed_mph_ts >= riviamigo.vehicle_latest_status.speed_mph_ts)
-                 THEN COALESCE(EXCLUDED.speed_mph, riviamigo.vehicle_latest_status.speed_mph)
-                 ELSE riviamigo.vehicle_latest_status.speed_mph
+                  AND (odometrix.vehicle_latest_status.speed_mph_ts IS NULL OR EXCLUDED.speed_mph_ts >= odometrix.vehicle_latest_status.speed_mph_ts)
+                 THEN COALESCE(EXCLUDED.speed_mph, odometrix.vehicle_latest_status.speed_mph)
+                 ELSE odometrix.vehicle_latest_status.speed_mph
              END,
              location_ts = CASE
                  WHEN EXCLUDED.location_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.location_ts IS NULL OR EXCLUDED.location_ts >= riviamigo.vehicle_latest_status.location_ts)
+                  AND (odometrix.vehicle_latest_status.location_ts IS NULL OR EXCLUDED.location_ts >= odometrix.vehicle_latest_status.location_ts)
                  THEN EXCLUDED.location_ts
-                 ELSE riviamigo.vehicle_latest_status.location_ts
+                 ELSE odometrix.vehicle_latest_status.location_ts
              END,
              speed_mph_ts = CASE
                  WHEN EXCLUDED.speed_mph_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.speed_mph_ts IS NULL OR EXCLUDED.speed_mph_ts >= riviamigo.vehicle_latest_status.speed_mph_ts)
+                  AND (odometrix.vehicle_latest_status.speed_mph_ts IS NULL OR EXCLUDED.speed_mph_ts >= odometrix.vehicle_latest_status.speed_mph_ts)
                  THEN EXCLUDED.speed_mph_ts
-                 ELSE riviamigo.vehicle_latest_status.speed_mph_ts
+                 ELSE odometrix.vehicle_latest_status.speed_mph_ts
              END,
              battery_level = CASE
                  WHEN EXCLUDED.battery_level_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.battery_level_ts IS NULL OR EXCLUDED.battery_level_ts >= riviamigo.vehicle_latest_status.battery_level_ts)
-                 THEN COALESCE(EXCLUDED.battery_level, riviamigo.vehicle_latest_status.battery_level)
-                 ELSE riviamigo.vehicle_latest_status.battery_level
+                  AND (odometrix.vehicle_latest_status.battery_level_ts IS NULL OR EXCLUDED.battery_level_ts >= odometrix.vehicle_latest_status.battery_level_ts)
+                 THEN COALESCE(EXCLUDED.battery_level, odometrix.vehicle_latest_status.battery_level)
+                 ELSE odometrix.vehicle_latest_status.battery_level
              END,
-             battery_capacity_wh = COALESCE(EXCLUDED.battery_capacity_wh, riviamigo.vehicle_latest_status.battery_capacity_wh),
+             battery_capacity_wh = COALESCE(EXCLUDED.battery_capacity_wh, odometrix.vehicle_latest_status.battery_capacity_wh),
              distance_to_empty_mi = CASE
                  WHEN EXCLUDED.distance_to_empty_mi_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.distance_to_empty_mi_ts IS NULL OR EXCLUDED.distance_to_empty_mi_ts >= riviamigo.vehicle_latest_status.distance_to_empty_mi_ts)
-                 THEN COALESCE(EXCLUDED.distance_to_empty_mi, riviamigo.vehicle_latest_status.distance_to_empty_mi)
-                 ELSE riviamigo.vehicle_latest_status.distance_to_empty_mi
+                  AND (odometrix.vehicle_latest_status.distance_to_empty_mi_ts IS NULL OR EXCLUDED.distance_to_empty_mi_ts >= odometrix.vehicle_latest_status.distance_to_empty_mi_ts)
+                 THEN COALESCE(EXCLUDED.distance_to_empty_mi, odometrix.vehicle_latest_status.distance_to_empty_mi)
+                 ELSE odometrix.vehicle_latest_status.distance_to_empty_mi
              END,
              battery_limit = CASE
                  WHEN EXCLUDED.battery_limit_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.battery_limit_ts IS NULL OR EXCLUDED.battery_limit_ts >= riviamigo.vehicle_latest_status.battery_limit_ts)
-                 THEN COALESCE(EXCLUDED.battery_limit, riviamigo.vehicle_latest_status.battery_limit)
-                 ELSE riviamigo.vehicle_latest_status.battery_limit
+                  AND (odometrix.vehicle_latest_status.battery_limit_ts IS NULL OR EXCLUDED.battery_limit_ts >= odometrix.vehicle_latest_status.battery_limit_ts)
+                 THEN COALESCE(EXCLUDED.battery_limit, odometrix.vehicle_latest_status.battery_limit)
+                 ELSE odometrix.vehicle_latest_status.battery_limit
              END,
              battery_level_ts = CASE
                  WHEN EXCLUDED.battery_level_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.battery_level_ts IS NULL OR EXCLUDED.battery_level_ts >= riviamigo.vehicle_latest_status.battery_level_ts)
+                  AND (odometrix.vehicle_latest_status.battery_level_ts IS NULL OR EXCLUDED.battery_level_ts >= odometrix.vehicle_latest_status.battery_level_ts)
                  THEN EXCLUDED.battery_level_ts
-                 ELSE riviamigo.vehicle_latest_status.battery_level_ts
+                 ELSE odometrix.vehicle_latest_status.battery_level_ts
              END,
              distance_to_empty_mi_ts = CASE
                  WHEN EXCLUDED.distance_to_empty_mi_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.distance_to_empty_mi_ts IS NULL OR EXCLUDED.distance_to_empty_mi_ts >= riviamigo.vehicle_latest_status.distance_to_empty_mi_ts)
+                  AND (odometrix.vehicle_latest_status.distance_to_empty_mi_ts IS NULL OR EXCLUDED.distance_to_empty_mi_ts >= odometrix.vehicle_latest_status.distance_to_empty_mi_ts)
                  THEN EXCLUDED.distance_to_empty_mi_ts
-                 ELSE riviamigo.vehicle_latest_status.distance_to_empty_mi_ts
+                 ELSE odometrix.vehicle_latest_status.distance_to_empty_mi_ts
              END,
              battery_limit_ts = CASE
                  WHEN EXCLUDED.battery_limit_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.battery_limit_ts IS NULL OR EXCLUDED.battery_limit_ts >= riviamigo.vehicle_latest_status.battery_limit_ts)
+                  AND (odometrix.vehicle_latest_status.battery_limit_ts IS NULL OR EXCLUDED.battery_limit_ts >= odometrix.vehicle_latest_status.battery_limit_ts)
                  THEN EXCLUDED.battery_limit_ts
-                 ELSE riviamigo.vehicle_latest_status.battery_limit_ts
+                 ELSE odometrix.vehicle_latest_status.battery_limit_ts
              END,
              power_state = CASE
                  WHEN EXCLUDED.power_state_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.power_state_ts IS NULL OR EXCLUDED.power_state_ts >= riviamigo.vehicle_latest_status.power_state_ts)
-                 THEN COALESCE(EXCLUDED.power_state, riviamigo.vehicle_latest_status.power_state)
-                 ELSE riviamigo.vehicle_latest_status.power_state
+                  AND (odometrix.vehicle_latest_status.power_state_ts IS NULL OR EXCLUDED.power_state_ts >= odometrix.vehicle_latest_status.power_state_ts)
+                 THEN COALESCE(EXCLUDED.power_state, odometrix.vehicle_latest_status.power_state)
+                 ELSE odometrix.vehicle_latest_status.power_state
              END,
              power_state_ts = CASE
                  WHEN EXCLUDED.power_state_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.power_state_ts IS NULL OR EXCLUDED.power_state_ts >= riviamigo.vehicle_latest_status.power_state_ts)
+                  AND (odometrix.vehicle_latest_status.power_state_ts IS NULL OR EXCLUDED.power_state_ts >= odometrix.vehicle_latest_status.power_state_ts)
                  THEN EXCLUDED.power_state_ts
-                 ELSE riviamigo.vehicle_latest_status.power_state_ts
+                 ELSE odometrix.vehicle_latest_status.power_state_ts
              END,
              charger_state = CASE
                  WHEN EXCLUDED.charger_state_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.charger_state_ts IS NULL OR EXCLUDED.charger_state_ts >= riviamigo.vehicle_latest_status.charger_state_ts)
-                 THEN COALESCE(EXCLUDED.charger_state, riviamigo.vehicle_latest_status.charger_state)
-                 ELSE riviamigo.vehicle_latest_status.charger_state
+                  AND (odometrix.vehicle_latest_status.charger_state_ts IS NULL OR EXCLUDED.charger_state_ts >= odometrix.vehicle_latest_status.charger_state_ts)
+                 THEN COALESCE(EXCLUDED.charger_state, odometrix.vehicle_latest_status.charger_state)
+                 ELSE odometrix.vehicle_latest_status.charger_state
              END,
              charger_state_ts = CASE
                  WHEN EXCLUDED.charger_state_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.charger_state_ts IS NULL OR EXCLUDED.charger_state_ts >= riviamigo.vehicle_latest_status.charger_state_ts)
+                  AND (odometrix.vehicle_latest_status.charger_state_ts IS NULL OR EXCLUDED.charger_state_ts >= odometrix.vehicle_latest_status.charger_state_ts)
                  THEN EXCLUDED.charger_state_ts
-                 ELSE riviamigo.vehicle_latest_status.charger_state_ts
+                 ELSE odometrix.vehicle_latest_status.charger_state_ts
              END,
              charger_status = CASE
                  WHEN EXCLUDED.charger_status_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.charger_status_ts IS NULL OR EXCLUDED.charger_status_ts >= riviamigo.vehicle_latest_status.charger_status_ts)
-                 THEN COALESCE(EXCLUDED.charger_status, riviamigo.vehicle_latest_status.charger_status)
-                 ELSE riviamigo.vehicle_latest_status.charger_status
+                  AND (odometrix.vehicle_latest_status.charger_status_ts IS NULL OR EXCLUDED.charger_status_ts >= odometrix.vehicle_latest_status.charger_status_ts)
+                 THEN COALESCE(EXCLUDED.charger_status, odometrix.vehicle_latest_status.charger_status)
+                 ELSE odometrix.vehicle_latest_status.charger_status
              END,
              charger_status_ts = CASE
                  WHEN EXCLUDED.charger_status_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.charger_status_ts IS NULL OR EXCLUDED.charger_status_ts >= riviamigo.vehicle_latest_status.charger_status_ts)
+                  AND (odometrix.vehicle_latest_status.charger_status_ts IS NULL OR EXCLUDED.charger_status_ts >= odometrix.vehicle_latest_status.charger_status_ts)
                  THEN EXCLUDED.charger_status_ts
-                 ELSE riviamigo.vehicle_latest_status.charger_status_ts
+                 ELSE odometrix.vehicle_latest_status.charger_status_ts
              END,
              time_to_end_of_charge_min = CASE
                  WHEN EXCLUDED.time_to_end_of_charge_min_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.time_to_end_of_charge_min_ts IS NULL OR EXCLUDED.time_to_end_of_charge_min_ts >= riviamigo.vehicle_latest_status.time_to_end_of_charge_min_ts)
-                 THEN COALESCE(EXCLUDED.time_to_end_of_charge_min, riviamigo.vehicle_latest_status.time_to_end_of_charge_min)
-                 ELSE riviamigo.vehicle_latest_status.time_to_end_of_charge_min
+                  AND (odometrix.vehicle_latest_status.time_to_end_of_charge_min_ts IS NULL OR EXCLUDED.time_to_end_of_charge_min_ts >= odometrix.vehicle_latest_status.time_to_end_of_charge_min_ts)
+                 THEN COALESCE(EXCLUDED.time_to_end_of_charge_min, odometrix.vehicle_latest_status.time_to_end_of_charge_min)
+                 ELSE odometrix.vehicle_latest_status.time_to_end_of_charge_min
              END,
              time_to_end_of_charge_min_ts = CASE
                  WHEN EXCLUDED.time_to_end_of_charge_min_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.time_to_end_of_charge_min_ts IS NULL OR EXCLUDED.time_to_end_of_charge_min_ts >= riviamigo.vehicle_latest_status.time_to_end_of_charge_min_ts)
+                  AND (odometrix.vehicle_latest_status.time_to_end_of_charge_min_ts IS NULL OR EXCLUDED.time_to_end_of_charge_min_ts >= odometrix.vehicle_latest_status.time_to_end_of_charge_min_ts)
                  THEN EXCLUDED.time_to_end_of_charge_min_ts
-                 ELSE riviamigo.vehicle_latest_status.time_to_end_of_charge_min_ts
+                 ELSE odometrix.vehicle_latest_status.time_to_end_of_charge_min_ts
              END,
-             drive_mode = COALESCE(NULLIF(EXCLUDED.drive_mode, 'unknown'), riviamigo.vehicle_latest_status.drive_mode),
-             gear_status = COALESCE(EXCLUDED.gear_status, riviamigo.vehicle_latest_status.gear_status),
-             cabin_temp_c = COALESCE(EXCLUDED.cabin_temp_c, riviamigo.vehicle_latest_status.cabin_temp_c),
-             driver_temp_c = COALESCE(EXCLUDED.driver_temp_c, riviamigo.vehicle_latest_status.driver_temp_c),
-             outside_temp_c = COALESCE(EXCLUDED.outside_temp_c, riviamigo.vehicle_latest_status.outside_temp_c),
-             heading_deg = COALESCE(EXCLUDED.heading_deg, riviamigo.vehicle_latest_status.heading_deg),
+             drive_mode = COALESCE(NULLIF(EXCLUDED.drive_mode, 'unknown'), odometrix.vehicle_latest_status.drive_mode),
+             gear_status = COALESCE(EXCLUDED.gear_status, odometrix.vehicle_latest_status.gear_status),
+             cabin_temp_c = COALESCE(EXCLUDED.cabin_temp_c, odometrix.vehicle_latest_status.cabin_temp_c),
+             driver_temp_c = COALESCE(EXCLUDED.driver_temp_c, odometrix.vehicle_latest_status.driver_temp_c),
+             outside_temp_c = COALESCE(EXCLUDED.outside_temp_c, odometrix.vehicle_latest_status.outside_temp_c),
+             heading_deg = COALESCE(EXCLUDED.heading_deg, odometrix.vehicle_latest_status.heading_deg),
              odometer_miles = CASE
                  WHEN EXCLUDED.odometer_miles_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.odometer_miles_ts IS NULL OR EXCLUDED.odometer_miles_ts >= riviamigo.vehicle_latest_status.odometer_miles_ts)
-                 THEN COALESCE(EXCLUDED.odometer_miles, riviamigo.vehicle_latest_status.odometer_miles)
-                 ELSE riviamigo.vehicle_latest_status.odometer_miles
+                  AND (odometrix.vehicle_latest_status.odometer_miles_ts IS NULL OR EXCLUDED.odometer_miles_ts >= odometrix.vehicle_latest_status.odometer_miles_ts)
+                 THEN COALESCE(EXCLUDED.odometer_miles, odometrix.vehicle_latest_status.odometer_miles)
+                 ELSE odometrix.vehicle_latest_status.odometer_miles
              END,
              odometer_miles_ts = CASE
                  WHEN EXCLUDED.odometer_miles_ts IS NOT NULL
-                  AND (riviamigo.vehicle_latest_status.odometer_miles_ts IS NULL OR EXCLUDED.odometer_miles_ts >= riviamigo.vehicle_latest_status.odometer_miles_ts)
+                  AND (odometrix.vehicle_latest_status.odometer_miles_ts IS NULL OR EXCLUDED.odometer_miles_ts >= odometrix.vehicle_latest_status.odometer_miles_ts)
                  THEN EXCLUDED.odometer_miles_ts
-                 ELSE riviamigo.vehicle_latest_status.odometer_miles_ts
+                 ELSE odometrix.vehicle_latest_status.odometer_miles_ts
              END,
-             tire_fl_psi = COALESCE(EXCLUDED.tire_fl_psi, riviamigo.vehicle_latest_status.tire_fl_psi),
-             tire_fr_psi = COALESCE(EXCLUDED.tire_fr_psi, riviamigo.vehicle_latest_status.tire_fr_psi),
-             tire_rl_psi = COALESCE(EXCLUDED.tire_rl_psi, riviamigo.vehicle_latest_status.tire_rl_psi),
-             tire_rr_psi = COALESCE(EXCLUDED.tire_rr_psi, riviamigo.vehicle_latest_status.tire_rr_psi),
-             tire_fl_status = COALESCE(EXCLUDED.tire_fl_status, riviamigo.vehicle_latest_status.tire_fl_status),
-             tire_fr_status = COALESCE(EXCLUDED.tire_fr_status, riviamigo.vehicle_latest_status.tire_fr_status),
-             tire_rl_status = COALESCE(EXCLUDED.tire_rl_status, riviamigo.vehicle_latest_status.tire_rl_status),
-             tire_rr_status = COALESCE(EXCLUDED.tire_rr_status, riviamigo.vehicle_latest_status.tire_rr_status),
-             tire_fl_valid = COALESCE(EXCLUDED.tire_fl_valid, riviamigo.vehicle_latest_status.tire_fl_valid),
-             tire_fr_valid = COALESCE(EXCLUDED.tire_fr_valid, riviamigo.vehicle_latest_status.tire_fr_valid),
-             tire_rl_valid = COALESCE(EXCLUDED.tire_rl_valid, riviamigo.vehicle_latest_status.tire_rl_valid),
-             tire_rr_valid = COALESCE(EXCLUDED.tire_rr_valid, riviamigo.vehicle_latest_status.tire_rr_valid),
-             door_front_left_locked = COALESCE(EXCLUDED.door_front_left_locked, riviamigo.vehicle_latest_status.door_front_left_locked),
-             door_front_right_locked = COALESCE(EXCLUDED.door_front_right_locked, riviamigo.vehicle_latest_status.door_front_right_locked),
-             door_rear_left_locked = COALESCE(EXCLUDED.door_rear_left_locked, riviamigo.vehicle_latest_status.door_rear_left_locked),
-             door_rear_right_locked = COALESCE(EXCLUDED.door_rear_right_locked, riviamigo.vehicle_latest_status.door_rear_right_locked),
-             door_front_left_closed = COALESCE(EXCLUDED.door_front_left_closed, riviamigo.vehicle_latest_status.door_front_left_closed),
-             door_front_right_closed = COALESCE(EXCLUDED.door_front_right_closed, riviamigo.vehicle_latest_status.door_front_right_closed),
-             door_rear_left_closed = COALESCE(EXCLUDED.door_rear_left_closed, riviamigo.vehicle_latest_status.door_rear_left_closed),
-             door_rear_right_closed = COALESCE(EXCLUDED.door_rear_right_closed, riviamigo.vehicle_latest_status.door_rear_right_closed),
-             closure_frunk_locked = COALESCE(EXCLUDED.closure_frunk_locked, riviamigo.vehicle_latest_status.closure_frunk_locked),
-             closure_frunk_closed = COALESCE(EXCLUDED.closure_frunk_closed, riviamigo.vehicle_latest_status.closure_frunk_closed),
-             closure_liftgate_locked = COALESCE(EXCLUDED.closure_liftgate_locked, riviamigo.vehicle_latest_status.closure_liftgate_locked),
-             closure_liftgate_closed = COALESCE(EXCLUDED.closure_liftgate_closed, riviamigo.vehicle_latest_status.closure_liftgate_closed),
-             closure_tailgate_locked = COALESCE(EXCLUDED.closure_tailgate_locked, riviamigo.vehicle_latest_status.closure_tailgate_locked),
-             closure_tailgate_closed = COALESCE(EXCLUDED.closure_tailgate_closed, riviamigo.vehicle_latest_status.closure_tailgate_closed),
-             ota_current_version = COALESCE(EXCLUDED.ota_current_version, riviamigo.vehicle_latest_status.ota_current_version),
-             ota_available_version = COALESCE(EXCLUDED.ota_available_version, riviamigo.vehicle_latest_status.ota_available_version),
-             ota_status = COALESCE(EXCLUDED.ota_status, riviamigo.vehicle_latest_status.ota_status),
-             ota_current_status = COALESCE(EXCLUDED.ota_current_status, riviamigo.vehicle_latest_status.ota_current_status),
-             hv_thermal_event = COALESCE(EXCLUDED.hv_thermal_event, riviamigo.vehicle_latest_status.hv_thermal_event),
-             twelve_volt_health = COALESCE(EXCLUDED.twelve_volt_health, riviamigo.vehicle_latest_status.twelve_volt_health),
-             charge_port_open = COALESCE(EXCLUDED.charge_port_open, riviamigo.vehicle_latest_status.charge_port_open),
-             charger_derate_active = COALESCE(EXCLUDED.charger_derate_active, riviamigo.vehicle_latest_status.charger_derate_active),
-             cabin_precon_status = COALESCE(EXCLUDED.cabin_precon_status, riviamigo.vehicle_latest_status.cabin_precon_status),
-             cabin_precon_type = COALESCE(EXCLUDED.cabin_precon_type, riviamigo.vehicle_latest_status.cabin_precon_type),
-             pet_mode_active = COALESCE(EXCLUDED.pet_mode_active, riviamigo.vehicle_latest_status.pet_mode_active),
-             pet_mode_temp_ok = COALESCE(EXCLUDED.pet_mode_temp_ok, riviamigo.vehicle_latest_status.pet_mode_temp_ok),
-             defrost_active = COALESCE(EXCLUDED.defrost_active, riviamigo.vehicle_latest_status.defrost_active),
-             steering_wheel_heat = COALESCE(EXCLUDED.steering_wheel_heat, riviamigo.vehicle_latest_status.steering_wheel_heat),
-             seat_fl_heat = COALESCE(EXCLUDED.seat_fl_heat, riviamigo.vehicle_latest_status.seat_fl_heat),
-             seat_fr_heat = COALESCE(EXCLUDED.seat_fr_heat, riviamigo.vehicle_latest_status.seat_fr_heat),
-             seat_rl_heat = COALESCE(EXCLUDED.seat_rl_heat, riviamigo.vehicle_latest_status.seat_rl_heat),
-             seat_rr_heat = COALESCE(EXCLUDED.seat_rr_heat, riviamigo.vehicle_latest_status.seat_rr_heat),
-             seat_fl_vent = COALESCE(EXCLUDED.seat_fl_vent, riviamigo.vehicle_latest_status.seat_fl_vent),
-             seat_fr_vent = COALESCE(EXCLUDED.seat_fr_vent, riviamigo.vehicle_latest_status.seat_fr_vent),
-             tonneau_locked = COALESCE(EXCLUDED.tonneau_locked, riviamigo.vehicle_latest_status.tonneau_locked),
-             tonneau_closed = COALESCE(EXCLUDED.tonneau_closed, riviamigo.vehicle_latest_status.tonneau_closed),
-             side_bin_left_locked = COALESCE(EXCLUDED.side_bin_left_locked, riviamigo.vehicle_latest_status.side_bin_left_locked),
-             side_bin_right_locked = COALESCE(EXCLUDED.side_bin_right_locked, riviamigo.vehicle_latest_status.side_bin_right_locked),
-             side_bin_left_closed = COALESCE(EXCLUDED.side_bin_left_closed, riviamigo.vehicle_latest_status.side_bin_left_closed),
-             side_bin_right_closed = COALESCE(EXCLUDED.side_bin_right_closed, riviamigo.vehicle_latest_status.side_bin_right_closed),
-             window_fl_closed = COALESCE(EXCLUDED.window_fl_closed, riviamigo.vehicle_latest_status.window_fl_closed),
-             window_fr_closed = COALESCE(EXCLUDED.window_fr_closed, riviamigo.vehicle_latest_status.window_fr_closed),
-             window_rl_closed = COALESCE(EXCLUDED.window_rl_closed, riviamigo.vehicle_latest_status.window_rl_closed),
-             window_rr_closed = COALESCE(EXCLUDED.window_rr_closed, riviamigo.vehicle_latest_status.window_rr_closed),
-             window_rear_closed = COALESCE(EXCLUDED.window_rear_closed, riviamigo.vehicle_latest_status.window_rear_closed),
-             gear_guard_locked = COALESCE(EXCLUDED.gear_guard_locked, riviamigo.vehicle_latest_status.gear_guard_locked),
-             gear_guard_video_status = COALESCE(EXCLUDED.gear_guard_video_status, riviamigo.vehicle_latest_status.gear_guard_video_status),
-             wiper_fluid_low = COALESCE(EXCLUDED.wiper_fluid_low, riviamigo.vehicle_latest_status.wiper_fluid_low),
-             brake_fluid_low = COALESCE(EXCLUDED.brake_fluid_low, riviamigo.vehicle_latest_status.brake_fluid_low),
-             alarm_active = COALESCE(EXCLUDED.alarm_active, riviamigo.vehicle_latest_status.alarm_active),
-             service_mode = COALESCE(EXCLUDED.service_mode, riviamigo.vehicle_latest_status.service_mode),
+             tire_fl_psi = COALESCE(EXCLUDED.tire_fl_psi, odometrix.vehicle_latest_status.tire_fl_psi),
+             tire_fr_psi = COALESCE(EXCLUDED.tire_fr_psi, odometrix.vehicle_latest_status.tire_fr_psi),
+             tire_rl_psi = COALESCE(EXCLUDED.tire_rl_psi, odometrix.vehicle_latest_status.tire_rl_psi),
+             tire_rr_psi = COALESCE(EXCLUDED.tire_rr_psi, odometrix.vehicle_latest_status.tire_rr_psi),
+             tire_fl_status = COALESCE(EXCLUDED.tire_fl_status, odometrix.vehicle_latest_status.tire_fl_status),
+             tire_fr_status = COALESCE(EXCLUDED.tire_fr_status, odometrix.vehicle_latest_status.tire_fr_status),
+             tire_rl_status = COALESCE(EXCLUDED.tire_rl_status, odometrix.vehicle_latest_status.tire_rl_status),
+             tire_rr_status = COALESCE(EXCLUDED.tire_rr_status, odometrix.vehicle_latest_status.tire_rr_status),
+             tire_fl_valid = COALESCE(EXCLUDED.tire_fl_valid, odometrix.vehicle_latest_status.tire_fl_valid),
+             tire_fr_valid = COALESCE(EXCLUDED.tire_fr_valid, odometrix.vehicle_latest_status.tire_fr_valid),
+             tire_rl_valid = COALESCE(EXCLUDED.tire_rl_valid, odometrix.vehicle_latest_status.tire_rl_valid),
+             tire_rr_valid = COALESCE(EXCLUDED.tire_rr_valid, odometrix.vehicle_latest_status.tire_rr_valid),
+             door_front_left_locked = COALESCE(EXCLUDED.door_front_left_locked, odometrix.vehicle_latest_status.door_front_left_locked),
+             door_front_right_locked = COALESCE(EXCLUDED.door_front_right_locked, odometrix.vehicle_latest_status.door_front_right_locked),
+             door_rear_left_locked = COALESCE(EXCLUDED.door_rear_left_locked, odometrix.vehicle_latest_status.door_rear_left_locked),
+             door_rear_right_locked = COALESCE(EXCLUDED.door_rear_right_locked, odometrix.vehicle_latest_status.door_rear_right_locked),
+             door_front_left_closed = COALESCE(EXCLUDED.door_front_left_closed, odometrix.vehicle_latest_status.door_front_left_closed),
+             door_front_right_closed = COALESCE(EXCLUDED.door_front_right_closed, odometrix.vehicle_latest_status.door_front_right_closed),
+             door_rear_left_closed = COALESCE(EXCLUDED.door_rear_left_closed, odometrix.vehicle_latest_status.door_rear_left_closed),
+             door_rear_right_closed = COALESCE(EXCLUDED.door_rear_right_closed, odometrix.vehicle_latest_status.door_rear_right_closed),
+             closure_frunk_locked = COALESCE(EXCLUDED.closure_frunk_locked, odometrix.vehicle_latest_status.closure_frunk_locked),
+             closure_frunk_closed = COALESCE(EXCLUDED.closure_frunk_closed, odometrix.vehicle_latest_status.closure_frunk_closed),
+             closure_liftgate_locked = COALESCE(EXCLUDED.closure_liftgate_locked, odometrix.vehicle_latest_status.closure_liftgate_locked),
+             closure_liftgate_closed = COALESCE(EXCLUDED.closure_liftgate_closed, odometrix.vehicle_latest_status.closure_liftgate_closed),
+             closure_tailgate_locked = COALESCE(EXCLUDED.closure_tailgate_locked, odometrix.vehicle_latest_status.closure_tailgate_locked),
+             closure_tailgate_closed = COALESCE(EXCLUDED.closure_tailgate_closed, odometrix.vehicle_latest_status.closure_tailgate_closed),
+             ota_current_version = COALESCE(EXCLUDED.ota_current_version, odometrix.vehicle_latest_status.ota_current_version),
+             ota_available_version = COALESCE(EXCLUDED.ota_available_version, odometrix.vehicle_latest_status.ota_available_version),
+             ota_status = COALESCE(EXCLUDED.ota_status, odometrix.vehicle_latest_status.ota_status),
+             ota_current_status = COALESCE(EXCLUDED.ota_current_status, odometrix.vehicle_latest_status.ota_current_status),
+             hv_thermal_event = COALESCE(EXCLUDED.hv_thermal_event, odometrix.vehicle_latest_status.hv_thermal_event),
+             twelve_volt_health = COALESCE(EXCLUDED.twelve_volt_health, odometrix.vehicle_latest_status.twelve_volt_health),
+             charge_port_open = COALESCE(EXCLUDED.charge_port_open, odometrix.vehicle_latest_status.charge_port_open),
+             charger_derate_active = COALESCE(EXCLUDED.charger_derate_active, odometrix.vehicle_latest_status.charger_derate_active),
+             cabin_precon_status = COALESCE(EXCLUDED.cabin_precon_status, odometrix.vehicle_latest_status.cabin_precon_status),
+             cabin_precon_type = COALESCE(EXCLUDED.cabin_precon_type, odometrix.vehicle_latest_status.cabin_precon_type),
+             pet_mode_active = COALESCE(EXCLUDED.pet_mode_active, odometrix.vehicle_latest_status.pet_mode_active),
+             pet_mode_temp_ok = COALESCE(EXCLUDED.pet_mode_temp_ok, odometrix.vehicle_latest_status.pet_mode_temp_ok),
+             defrost_active = COALESCE(EXCLUDED.defrost_active, odometrix.vehicle_latest_status.defrost_active),
+             steering_wheel_heat = COALESCE(EXCLUDED.steering_wheel_heat, odometrix.vehicle_latest_status.steering_wheel_heat),
+             seat_fl_heat = COALESCE(EXCLUDED.seat_fl_heat, odometrix.vehicle_latest_status.seat_fl_heat),
+             seat_fr_heat = COALESCE(EXCLUDED.seat_fr_heat, odometrix.vehicle_latest_status.seat_fr_heat),
+             seat_rl_heat = COALESCE(EXCLUDED.seat_rl_heat, odometrix.vehicle_latest_status.seat_rl_heat),
+             seat_rr_heat = COALESCE(EXCLUDED.seat_rr_heat, odometrix.vehicle_latest_status.seat_rr_heat),
+             seat_fl_vent = COALESCE(EXCLUDED.seat_fl_vent, odometrix.vehicle_latest_status.seat_fl_vent),
+             seat_fr_vent = COALESCE(EXCLUDED.seat_fr_vent, odometrix.vehicle_latest_status.seat_fr_vent),
+             tonneau_locked = COALESCE(EXCLUDED.tonneau_locked, odometrix.vehicle_latest_status.tonneau_locked),
+             tonneau_closed = COALESCE(EXCLUDED.tonneau_closed, odometrix.vehicle_latest_status.tonneau_closed),
+             side_bin_left_locked = COALESCE(EXCLUDED.side_bin_left_locked, odometrix.vehicle_latest_status.side_bin_left_locked),
+             side_bin_right_locked = COALESCE(EXCLUDED.side_bin_right_locked, odometrix.vehicle_latest_status.side_bin_right_locked),
+             side_bin_left_closed = COALESCE(EXCLUDED.side_bin_left_closed, odometrix.vehicle_latest_status.side_bin_left_closed),
+             side_bin_right_closed = COALESCE(EXCLUDED.side_bin_right_closed, odometrix.vehicle_latest_status.side_bin_right_closed),
+             window_fl_closed = COALESCE(EXCLUDED.window_fl_closed, odometrix.vehicle_latest_status.window_fl_closed),
+             window_fr_closed = COALESCE(EXCLUDED.window_fr_closed, odometrix.vehicle_latest_status.window_fr_closed),
+             window_rl_closed = COALESCE(EXCLUDED.window_rl_closed, odometrix.vehicle_latest_status.window_rl_closed),
+             window_rr_closed = COALESCE(EXCLUDED.window_rr_closed, odometrix.vehicle_latest_status.window_rr_closed),
+             window_rear_closed = COALESCE(EXCLUDED.window_rear_closed, odometrix.vehicle_latest_status.window_rear_closed),
+             gear_guard_locked = COALESCE(EXCLUDED.gear_guard_locked, odometrix.vehicle_latest_status.gear_guard_locked),
+             gear_guard_video_status = COALESCE(EXCLUDED.gear_guard_video_status, odometrix.vehicle_latest_status.gear_guard_video_status),
+             wiper_fluid_low = COALESCE(EXCLUDED.wiper_fluid_low, odometrix.vehicle_latest_status.wiper_fluid_low),
+             brake_fluid_low = COALESCE(EXCLUDED.brake_fluid_low, odometrix.vehicle_latest_status.brake_fluid_low),
+             alarm_active = COALESCE(EXCLUDED.alarm_active, odometrix.vehicle_latest_status.alarm_active),
+             service_mode = COALESCE(EXCLUDED.service_mode, odometrix.vehicle_latest_status.service_mode),
              updated_at = now()"#,
     )
     .bind(e.vehicle_id)
@@ -3438,7 +3438,7 @@ async fn persist_trip(
     let route_preview = serde_json::to_value(build_route_preview(&route_points))?;
 
     sqlx::query(
-        r#"INSERT INTO riviamigo.trips
+        r#"INSERT INTO odometrix.trips
            (id, vehicle_id, started_at, ended_at,
             start_lat, start_lng, end_lat, end_lng,
             distance_miles, duration_seconds,
@@ -3498,7 +3498,7 @@ async fn persist_trip(
 
     if let Some(user_id) = owner_id {
         sqlx::query(
-            r#"INSERT INTO riviamigo.trip_user_annotations
+            r#"INSERT INTO odometrix.trip_user_annotations
                (trip_id, user_id, start_geofence_id, end_geofence_id, start_address_id, end_address_id, matched_at)
                VALUES ($1, $2, $3, $4, $5, $6, now())
                ON CONFLICT (trip_id, user_id) DO UPDATE
@@ -3535,7 +3535,7 @@ async fn charge_session_coordinates(
     }
 
     let stored = sqlx::query_as::<_, (Option<f64>, Option<f64>)>(
-        "SELECT location_lat, location_lng FROM riviamigo.charge_sessions WHERE id = $1",
+        "SELECT location_lat, location_lng FROM odometrix.charge_sessions WHERE id = $1",
     )
     .bind(session.session_id)
     .fetch_optional(pool)
@@ -3591,7 +3591,7 @@ async fn persist_charge_session(
     let energy_added_kwh = session.energy_added_wh.map(|wh| wh / 1000.0);
 
     sqlx::query(
-        r#"INSERT INTO riviamigo.charge_sessions
+        r#"INSERT INTO odometrix.charge_sessions
            (id, vehicle_id, started_at, ended_at,
             location_lat, location_lng, source_location_lat, source_location_lng,
             is_home,
@@ -3654,7 +3654,7 @@ async fn persist_charge_session(
 
     if let Some(user_id) = owner_id {
         sqlx::query(
-            r#"INSERT INTO riviamigo.charge_session_user_annotations
+            r#"INSERT INTO odometrix.charge_session_user_annotations
                (charge_session_id, user_id, geofence_id, address_id, is_home, computed_at)
                VALUES ($1, $2, $3, $4, $5, now())
                ON CONFLICT (charge_session_id, user_id) DO UPDATE
@@ -3706,7 +3706,7 @@ async fn match_point(
     })
 }
 
-/// Call Nominatim reverse geocoding, store the result in `riviamigo.addresses`,
+/// Call Nominatim reverse geocoding, store the result in `odometrix.addresses`,
 /// and return the row's UUID.  Returns `None` on any network / DB error so
 /// callers can degrade gracefully.
 #[allow(dead_code)]
@@ -3734,7 +3734,7 @@ async fn reverse_geocode_and_store(pool: &PgPool, lat: f64, lon: f64) -> Option<
         .get("https://nominatim.openstreetmap.org/reverse")
         .header(
             reqwest::header::USER_AGENT,
-            "riviamigo-api/0.1 (contact: support@riviamigo.com)",
+            "riviamigo-api/0.1 (contact: support@odometrix.com)",
         )
         .query(&[
             ("format", "jsonv2"),
@@ -3827,7 +3827,7 @@ async fn reverse_geocode_and_store(pool: &PgPool, lat: f64, lon: f64) -> Option<
     // ── persist ───────────────────────────────────────────────────────────
     let result: Result<Uuid, sqlx::Error> = if let Some(oid) = osm_id {
         sqlx::query_scalar(
-            r#"INSERT INTO riviamigo.addresses
+            r#"INSERT INTO odometrix.addresses
                (display_name, osm_id, latitude, longitude, road, city, state, postcode, country, raw)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                ON CONFLICT (osm_id) DO UPDATE SET
@@ -3854,7 +3854,7 @@ async fn reverse_geocode_and_store(pool: &PgPool, lat: f64, lon: f64) -> Option<
         .await
     } else {
         sqlx::query_scalar(
-            r#"INSERT INTO riviamigo.addresses
+            r#"INSERT INTO odometrix.addresses
                (display_name, latitude, longitude, road, city, state, postcode, country, raw)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                RETURNING id"#,
@@ -3973,7 +3973,7 @@ async fn load_open_state_period(
 ) -> anyhow::Result<Option<ActiveStatePeriod>> {
     let row = sqlx::query_as::<_, ActiveStatePeriodRow>(
         r#"SELECT id, state, started_at
-           FROM riviamigo.vehicle_state_periods
+           FROM odometrix.vehicle_state_periods
            WHERE vehicle_id = $1 AND ended_at IS NULL
            ORDER BY started_at DESC
            LIMIT 1"#,
@@ -4007,7 +4007,7 @@ async fn transition_state_period(
 
     let current = sqlx::query_as::<_, ActiveStatePeriodRow>(
         r#"SELECT id, state, started_at
-           FROM riviamigo.vehicle_state_periods
+           FROM odometrix.vehicle_state_periods
            WHERE vehicle_id = $1 AND ended_at IS NULL
            ORDER BY started_at DESC
            LIMIT 1"#,
@@ -4042,7 +4042,7 @@ async fn transition_state_period(
 
     if let Some(period) = current {
         sqlx::query(
-            "UPDATE riviamigo.vehicle_state_periods SET ended_at = $1 WHERE id = $2 AND ended_at IS NULL",
+            "UPDATE odometrix.vehicle_state_periods SET ended_at = $1 WHERE id = $2 AND ended_at IS NULL",
         )
         .bind(observed_at)
         .bind(period.id)
@@ -4051,7 +4051,7 @@ async fn transition_state_period(
     }
 
     let inserted = sqlx::query_as::<_, ActiveStatePeriodRow>(
-        r#"INSERT INTO riviamigo.vehicle_state_periods (vehicle_id, state, started_at)
+        r#"INSERT INTO odometrix.vehicle_state_periods (vehicle_id, state, started_at)
            VALUES ($1, $2, $3)
            ON CONFLICT (vehicle_id) WHERE ended_at IS NULL DO NOTHING
            RETURNING id, state, started_at"#,
@@ -4131,7 +4131,7 @@ async fn open_software_version(
 ) {
     let current_open = match sqlx::query_scalar::<_, Option<String>>(
         r#"SELECT version
-           FROM riviamigo.software_versions
+           FROM odometrix.software_versions
            WHERE vehicle_id = $1 AND observed_until IS NULL
            ORDER BY installed_at DESC
            LIMIT 1"#,
@@ -4157,7 +4157,7 @@ async fn open_software_version(
 
     if current_open.is_some() {
         if let Err(error) = sqlx::query(
-            r#"UPDATE riviamigo.software_versions
+            r#"UPDATE odometrix.software_versions
                SET observed_until = $1
                WHERE vehicle_id = $2 AND observed_until IS NULL"#,
         )
@@ -4171,7 +4171,7 @@ async fn open_software_version(
     }
 
     match sqlx::query(
-        r#"INSERT INTO riviamigo.software_versions (vehicle_id, version, installed_at)
+        r#"INSERT INTO odometrix.software_versions (vehicle_id, version, installed_at)
            VALUES ($1, $2, $3)"#,
     )
     .bind(vehicle_id)
@@ -4196,7 +4196,7 @@ async fn close_software_version(
     observed_until: chrono::DateTime<Utc>,
 ) {
     if let Err(error) = sqlx::query(
-        r#"UPDATE riviamigo.software_versions
+        r#"UPDATE odometrix.software_versions
            SET observed_until = $1
            WHERE vehicle_id = $2 AND version = $3 AND observed_until IS NULL"#,
     )
@@ -4220,7 +4220,7 @@ async fn upsert_health(
     auth_reason_code: Option<&str>,
 ) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
            (vehicle_id, is_online, worker_health, worker_health_msg, auth_state, auth_reason_code, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6,now())
            ON CONFLICT (vehicle_id) DO UPDATE
@@ -4228,16 +4228,16 @@ async fn upsert_health(
                worker_health=$3,
                worker_health_msg=$4,
                auth_state=CASE
-                   WHEN riviamigo.vehicle_runtime_state.auth_state = 'needs_reauth'
+                   WHEN odometrix.vehicle_runtime_state.auth_state = 'needs_reauth'
                         AND $5 = 'authorized'
-                     THEN riviamigo.vehicle_runtime_state.auth_state
-                   ELSE COALESCE($5, riviamigo.vehicle_runtime_state.auth_state)
+                     THEN odometrix.vehicle_runtime_state.auth_state
+                   ELSE COALESCE($5, odometrix.vehicle_runtime_state.auth_state)
                END,
                auth_reason_code=CASE
-                   WHEN riviamigo.vehicle_runtime_state.auth_state = 'needs_reauth'
+                   WHEN odometrix.vehicle_runtime_state.auth_state = 'needs_reauth'
                         AND $5 = 'authorized'
-                     THEN riviamigo.vehicle_runtime_state.auth_reason_code
-                   WHEN $5 IS NULL AND $6 IS NULL THEN riviamigo.vehicle_runtime_state.auth_reason_code
+                     THEN odometrix.vehicle_runtime_state.auth_reason_code
+                   WHEN $5 IS NULL AND $6 IS NULL THEN odometrix.vehicle_runtime_state.auth_reason_code
                    ELSE $6
                END,
                updated_at=now()"#,
@@ -4268,7 +4268,7 @@ async fn upsert_seen(
         SeenKind::Heartbeat => (None, Some(ts), None, Some(received_at)),
     };
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
            (vehicle_id, is_online, last_event_at, last_seen_at, last_payload_at, last_heartbeat_at,
             last_ws_received_at, last_ws_payload_received_at, last_ws_heartbeat_received_at, updated_at)
            VALUES ($1,$2,$3,$3,$4,$5,$6,$7,$8,now())
@@ -4276,11 +4276,11 @@ async fn upsert_seen(
            SET is_online=$2,
                last_event_at=$3,
                last_seen_at=$3,
-               last_payload_at=COALESCE($4, riviamigo.vehicle_runtime_state.last_payload_at),
-               last_heartbeat_at=COALESCE($5, riviamigo.vehicle_runtime_state.last_heartbeat_at),
+               last_payload_at=COALESCE($4, odometrix.vehicle_runtime_state.last_payload_at),
+               last_heartbeat_at=COALESCE($5, odometrix.vehicle_runtime_state.last_heartbeat_at),
                last_ws_received_at=$6,
-               last_ws_payload_received_at=COALESCE($7, riviamigo.vehicle_runtime_state.last_ws_payload_received_at),
-               last_ws_heartbeat_received_at=COALESCE($8, riviamigo.vehicle_runtime_state.last_ws_heartbeat_received_at),
+               last_ws_payload_received_at=COALESCE($7, odometrix.vehicle_runtime_state.last_ws_payload_received_at),
+               last_ws_heartbeat_received_at=COALESCE($8, odometrix.vehicle_runtime_state.last_ws_heartbeat_received_at),
                updated_at=now()"#,
     )
     .bind(vehicle_id)
@@ -4302,7 +4302,7 @@ async fn upsert_seen(
 
 async fn mark_persisted(pool: &PgPool, vehicle_id: Uuid, ts: DateTime<Utc>) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
            (vehicle_id, last_persisted_at, updated_at)
            VALUES ($1,$2,now())
            ON CONFLICT (vehicle_id) DO UPDATE

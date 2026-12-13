@@ -25,11 +25,11 @@ runtime, repository clone, or executable host script.
 2. Put both files in one DSM project folder, such as
    `/volume1/docker/riviamigo`.
 3. Edit `.env` with strong `POSTGRES_PASSWORD` and `REDIS_PASSWORD` values,
-   your HTTPS `ALLOWED_ORIGINS`, and a random `RIVIAMIGO_SETUP_TOKEN` of at
+   your HTTPS `ALLOWED_ORIGINS`, and a random `ODOMETRIX_SETUP_TOKEN` of at
    least 32 bytes.
 4. In Container Manager, create a Project from that folder and select the
    downloaded `docker-compose.yml`.
-5. Set the project environment value `RIVIAMIGO_ENV_FILE=.env`, because the
+5. Set the project environment value `ODOMETRIX_ENV_FILE=.env`, because the
    universal file keeps the repository-root default `../.env` for existing
    checkouts.
 6. Build and start the project. Wait for `timescaledb`, `redis`, and
@@ -39,7 +39,7 @@ The example environment selects Docker-managed volumes for the database, Redis,
 backups, and cache. Container Manager therefore does not need ACL access to a
 shared-folder bind path for a new install.
 
-For an existing installation, keep its current `RIVIAMIGO_DATA_DIR` bind path
+For an existing installation, keep its current `ODOMETRIX_DATA_DIR` bind path
 and omit the four `*_SOURCE` variables. Do not delete that data directory.
 The app checks `/backups` and `/data/cache` as UID 1001 before starting and
 reports a clear permission error if DSM ACLs do not grant write access.
@@ -58,7 +58,7 @@ timeout comfortably above 90 seconds. Keep `ALLOWED_ORIGINS` equal to the
 public HTTPS origin.
 
 If the reverse proxy is on another machine, set an explicit,
-firewall-restricted `RIVIAMIGO_HOST_BIND_ADDRESS` and review the
+firewall-restricted `ODOMETRIX_HOST_BIND_ADDRESS` and review the
 [secure-deployment runbook](../runbooks/secure-deployment.md).
 
 ## Verification and updates
@@ -95,7 +95,7 @@ PID limits to the project; apply host resource policy through DSM if needed.
   bind-mount installation. Grant the container user write access to those DSM
   folders, or migrate to Docker-managed volumes; do not use `chmod 777`.
 - **First-owner registration returns `SETUP_PROOF_REQUIRED`:** set
-  `RIVIAMIGO_SETUP_TOKEN` in `.env` and recreate the app without deleting its
+  `ODOMETRIX_SETUP_TOKEN` in `.env` and recreate the app without deleting its
   database.
 - **The setup token is rejected:** re-enter the exact configured value. The
   token is never placed in URLs, logs, or browser storage.

@@ -14,7 +14,7 @@ operator route into that runbook.
 ## Required boundary
 
 Odometrix is not approved for direct Internet exposure. Standard Compose uses
-normal host publication for port `8080`; set `RIVIAMIGO_HOST_BIND_ADDRESS` to
+normal host publication for port `8080`; set `ODOMETRIX_HOST_BIND_ADDRESS` to
 the required host interface and use a host firewall. Put an authenticated
 tunnel or identity-aware reverse proxy in front of it; a tunnel without an
 access policy is not enough.
@@ -26,10 +26,10 @@ applies after the gateway.
 
 ## Required configuration
 
-- Odometrix defaults to production mode; set `RIVIAMIGO_ENV=development` only for local development.
+- Odometrix defaults to production mode; set `ODOMETRIX_ENV=development` only for local development.
 - Set `ALLOWED_ORIGINS` to the exact public HTTPS URL.
 - Before the first production registration, configure one 32-byte-or-longer
-  setup proof with `RIVIAMIGO_SETUP_TOKEN` or `RIVIAMIGO_SETUP_TOKEN_FILE`,
+  setup proof with `ODOMETRIX_SETUP_TOKEN` or `ODOMETRIX_SETUP_TOKEN_FILE`,
   then remove or rotate it after the owner is created.
 - Let Odometrix generate and persist its application keys in PostgreSQL, or
   supply `JWT_SECRET`, `JWT_PUBLIC_KEY`, and `AGE_ENCRYPTION_KEY` together

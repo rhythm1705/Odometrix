@@ -72,7 +72,7 @@ pub(crate) fn extract_jwt_from_headers(
         .ok_or(AppError::Unauthorized)?;
 
     let mut validation = Validation::new(Algorithm::RS256);
-    validation.set_issuer(&["riviamigo.app"]);
+    validation.set_issuer(&["odometrix.app"]);
     validation.leeway = 0;
 
     decode::<Claims>(token, &jwt_keys.decoding, &validation)
@@ -123,7 +123,7 @@ async fn live_session_handler(
                   parallax_time_remaining_minutes,parallax_power_observed_at,
                   parallax_total_energy_observed_at,parallax_pack_energy_observed_at,
                   parallax_thermal_energy_observed_at,parallax_time_observed_at
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE vehicle_id=$1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1"#,
     )
     .bind(vehicle_id)

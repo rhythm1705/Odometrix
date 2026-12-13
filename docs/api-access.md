@@ -220,7 +220,7 @@ telemetry, trips, locations, or dashboard configuration. See
 
 ## Verification
 
-The optional live contract test uses `VITE_RIVIAMIGO_DEV_API_KEY`:
+The optional live contract test uses `VITE_ODOMETRIX_DEV_API_KEY`:
 
 ```powershell
 pnpm --filter @odometrix/web test -- src/test/liveApi.contract.test.ts

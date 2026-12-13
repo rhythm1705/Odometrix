@@ -33,7 +33,7 @@ pub(super) struct CaptureRow {
 pub(super) async fn load_row(pool: &PgPool, vehicle_id: Uuid) -> sqlx::Result<Option<CaptureRow>> {
     sqlx::query_as::<_, CaptureRow>(
         "SELECT capture_id, started_at, enabled_until, stopped_at, stop_reason, dropped_events \
-         FROM riviamigo.vehicle_ingestion_diagnostics WHERE vehicle_id = $1",
+         FROM odometrix.vehicle_ingestion_diagnostics WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
@@ -51,7 +51,7 @@ pub(super) async fn event_stats(pool: &PgPool, capture_id: Uuid) -> sqlx::Result
         sqlx::query_as::<_, (i64, Option<DateTime<Utc>>, bool)>(
             "SELECT count(*) FILTER (WHERE kind NOT IN ('capture_started', 'capture_stopped', 'truncated')), \
                     max(recorded_at), bool_or(kind = 'truncated') IS TRUE \
-             FROM riviamigo.vehicle_ingestion_capture_events WHERE capture_id = $1",
+             FROM odometrix.vehicle_ingestion_capture_events WHERE capture_id = $1",
         )
         .bind(capture_id)
         .fetch_one(pool)

@@ -311,7 +311,7 @@ pub async fn report_trip_enrichment_gaps(
                      AND NOT (t.start_lat = 0 AND t.start_lng = 0)
                      AND EXISTS (
                          SELECT 1
-                         FROM riviamigo.addresses a
+                         FROM odometrix.addresses a
                          WHERE earth_distance(
                                    ll_to_earth(a.latitude, a.longitude),
                                    ll_to_earth(t.start_lat, t.start_lng)
@@ -325,7 +325,7 @@ pub async fn report_trip_enrichment_gaps(
                      AND NOT (t.end_lat = 0 AND t.end_lng = 0)
                      AND EXISTS (
                          SELECT 1
-                         FROM riviamigo.addresses a
+                         FROM odometrix.addresses a
                          WHERE earth_distance(
                                    ll_to_earth(a.latitude, a.longitude),
                                    ll_to_earth(t.end_lat, t.end_lng)
@@ -346,7 +346,7 @@ pub async fn report_trip_enrichment_gaps(
                          OR (t.start_lat = 0 AND t.start_lng = 0)
                      )
                )::int8 AS missing_outside_temp_unrecoverable_no_start_coordinates
-           FROM riviamigo.trips t
+           FROM odometrix.trips t
            WHERE ($1::uuid IS NULL OR t.vehicle_id = $1)
            GROUP BY t.vehicle_id, trip_day
            ORDER BY trip_day DESC, t.vehicle_id"#,
@@ -420,7 +420,7 @@ pub async fn backfill_trip_geofence_matches(
 ) -> Result<BackfillStats> {
     let trips = sqlx::query_as::<_, TripLocationRow>(
         r#"SELECT id, vehicle_id, start_lat, start_lng, end_lat, end_lng
-           FROM riviamigo.trips
+           FROM odometrix.trips
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND (
                (start_geofence_id IS NULL AND start_lat IS NOT NULL AND start_lng IS NOT NULL AND NOT (start_lat = 0 AND start_lng = 0))
@@ -482,7 +482,7 @@ pub async fn backfill_trip_geofence_matches(
         }
 
         if let Err(err) = sqlx::query(
-            r#"UPDATE riviamigo.trips
+            r#"UPDATE odometrix.trips
                SET start_geofence_id = COALESCE(start_geofence_id, $2),
                    end_geofence_id   = COALESCE(end_geofence_id,   $3),
                    start_address_id  = COALESCE(start_address_id,  $4),
@@ -526,7 +526,7 @@ pub async fn backfill_charge_session_geofence_matches(
 ) -> Result<BackfillStats> {
     let sessions = sqlx::query_as::<_, ChargeSessionLocationRow>(
         r#"SELECT id, vehicle_id, location_lat, location_lng
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND geofence_id IS NULL
              AND location_lat IS NOT NULL
@@ -571,7 +571,7 @@ pub async fn backfill_charge_session_geofence_matches(
         };
 
         if let Err(err) = sqlx::query(
-            r#"UPDATE riviamigo.charge_sessions
+            r#"UPDATE odometrix.charge_sessions
                SET geofence_id = COALESCE(geofence_id, $2),
                    address_id  = COALESCE(address_id,  $3),
                    is_home     = COALESCE(is_home,     $4)
@@ -613,7 +613,7 @@ pub async fn backfill_trip_addresses(
 ) -> Result<BackfillStats> {
     let trips = sqlx::query_as::<_, TripAddressRow>(
         r#"SELECT id, vehicle_id, started_at, start_lat, start_lng, start_address_id, end_lat, end_lng, end_address_id
-           FROM riviamigo.trips
+           FROM odometrix.trips
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND (
                (start_address_id IS NULL AND start_lat IS NOT NULL AND start_lng IS NOT NULL AND NOT (start_lat = 0 AND start_lng = 0))
@@ -684,7 +684,7 @@ pub async fn backfill_trip_addresses(
         }
 
         if let Err(err) = sqlx::query(
-            r#"UPDATE riviamigo.trips
+            r#"UPDATE odometrix.trips
                SET start_address_id = COALESCE($2, start_address_id),
                    end_address_id   = COALESCE($3, end_address_id)
                WHERE id = $1"#,
@@ -750,7 +750,7 @@ pub async fn backfill_trip_coordinates(
 ) -> Result<BackfillStats> {
     let trips = sqlx::query_as::<_, TripBoundaryRow>(
         r#"SELECT id, vehicle_id, started_at, ended_at, start_lat, start_lng, end_lat, end_lng
-           FROM riviamigo.trips
+           FROM odometrix.trips
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND (start_lat IS NULL OR start_lng IS NULL OR end_lat IS NULL OR end_lng IS NULL)
            ORDER BY started_at DESC
@@ -784,7 +784,7 @@ pub async fn backfill_trip_coordinates(
         }
 
         sqlx::query(
-            r#"UPDATE riviamigo.trips
+            r#"UPDATE odometrix.trips
                SET start_lat = CASE WHEN start_lat IS NULL OR start_lng IS NULL THEN COALESCE($2, start_lat) ELSE start_lat END,
                    start_lng = CASE WHEN start_lat IS NULL OR start_lng IS NULL THEN COALESCE($3, start_lng) ELSE start_lng END,
                    end_lat   = CASE WHEN end_lat IS NULL OR end_lng IS NULL THEN COALESCE($4, end_lat) ELSE end_lat END,
@@ -813,7 +813,7 @@ pub async fn backfill_charge_session_coordinates(
 ) -> Result<BackfillStats> {
     let sessions = sqlx::query_as::<_, (Uuid, Uuid, DateTime<Utc>)>(
         r#"SELECT id, vehicle_id, started_at
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND location_override_mode = 'automatic'
              AND (location_lat IS NULL OR location_lng IS NULL)
@@ -838,7 +838,7 @@ pub async fn backfill_charge_session_coordinates(
         };
 
         sqlx::query(
-            r#"UPDATE riviamigo.charge_sessions
+            r#"UPDATE odometrix.charge_sessions
                SET location_lat = $2,
                    location_lng = $3,
                    source_location_lat = COALESCE(source_location_lat, $2),
@@ -869,7 +869,7 @@ pub async fn backfill_charge_session_locations(
 ) -> Result<BackfillStats> {
     let sessions = sqlx::query_as::<_, ChargeSessionLocationRow>(
         r#"SELECT id, vehicle_id, location_lat, location_lng
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND location_override_mode = 'automatic'
              AND geofence_id IS NULL
@@ -921,7 +921,7 @@ pub async fn backfill_charge_session_locations(
         }
 
         if let Err(err) = sqlx::query(
-            r#"UPDATE riviamigo.charge_sessions
+            r#"UPDATE odometrix.charge_sessions
                SET geofence_id = COALESCE(geofence_id, $2),
                    address_id  = COALESCE(address_id,  $3),
                    is_home     = COALESCE(is_home,     $4)
@@ -978,7 +978,7 @@ pub async fn enqueue_trip_weather_enrichment(
 ) -> Result<BackfillStats> {
     let trip_ids = sqlx::query_scalar::<_, Uuid>(
         r#"SELECT id
-           FROM riviamigo.trips
+           FROM odometrix.trips
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND started_at IS NOT NULL
              AND ended_at IS NOT NULL
@@ -994,13 +994,13 @@ pub async fn enqueue_trip_weather_enrichment(
     };
     for trip_id in trip_ids {
         let result = sqlx::query(
-            r#"INSERT INTO riviamigo.weather_enrichment_jobs
+            r#"INSERT INTO odometrix.weather_enrichment_jobs
                  (trip_id, status, attempts, next_attempt_at, last_error, updated_at, completed_at)
                VALUES ($1, 'pending', 0, now(), NULL, now(), NULL)
                ON CONFLICT (trip_id) DO UPDATE SET
                  status = 'pending', attempts = 0, next_attempt_at = now(),
                  last_error = NULL, updated_at = now(), completed_at = NULL
-               WHERE riviamigo.weather_enrichment_jobs.status IN ('failed', 'unavailable')"#,
+               WHERE odometrix.weather_enrichment_jobs.status IN ('failed', 'unavailable')"#,
         )
         .bind(trip_id)
         .execute(pool)
@@ -1034,7 +1034,7 @@ where
 {
     let trips = sqlx::query_as::<_, TripAddressRow>(
         r#"SELECT id, vehicle_id, started_at, start_lat, start_lng, start_address_id, end_lat, end_lng, end_address_id
-           FROM riviamigo.trips
+           FROM odometrix.trips
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND outside_temp_c IS NULL
              AND start_lat IS NOT NULL
@@ -1062,7 +1062,7 @@ where
         match temp_c {
             Some(value) => {
                 if let Err(err) =
-                    sqlx::query("UPDATE riviamigo.trips SET outside_temp_c = $2 WHERE id = $1")
+                    sqlx::query("UPDATE odometrix.trips SET outside_temp_c = $2 WHERE id = $1")
                         .bind(trip.id)
                         .bind(value)
                         .execute(pool)
@@ -1093,7 +1093,7 @@ where
 async fn find_cached_address_id(pool: &PgPool, lat: f64, lon: f64) -> Option<Uuid> {
     sqlx::query_scalar(
         r#"SELECT id
-           FROM riviamigo.addresses
+           FROM odometrix.addresses
            WHERE earth_distance(
                      ll_to_earth(latitude, longitude),
                      ll_to_earth($1, $2)
@@ -1195,7 +1195,7 @@ async fn reverse_geocode_and_store(
 
     let result: Result<Uuid, sqlx::Error> = if let Some(osm_id) = osm_id {
         sqlx::query_scalar(
-            r#"INSERT INTO riviamigo.addresses
+            r#"INSERT INTO odometrix.addresses
                (display_name, osm_id, latitude, longitude, road, city, state, postcode, country, raw)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                ON CONFLICT (osm_id) DO UPDATE SET
@@ -1222,7 +1222,7 @@ async fn reverse_geocode_and_store(
         .await
     } else {
         sqlx::query_scalar(
-            r#"INSERT INTO riviamigo.addresses
+            r#"INSERT INTO odometrix.addresses
                (display_name, latitude, longitude, road, city, state, postcode, country, raw)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                RETURNING id"#,
@@ -1262,14 +1262,14 @@ async fn upsert_trip_user_annotation(
     end_address_id: Option<Uuid>,
 ) -> Result<()> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.trip_user_annotations
+        r#"INSERT INTO odometrix.trip_user_annotations
            (trip_id, user_id, start_geofence_id, end_geofence_id, start_address_id, end_address_id, matched_at)
            VALUES ($1, $2, $3, $4, $5, $6, now())
            ON CONFLICT (trip_id, user_id) DO UPDATE
-           SET start_geofence_id = COALESCE(EXCLUDED.start_geofence_id, riviamigo.trip_user_annotations.start_geofence_id),
-               end_geofence_id = COALESCE(EXCLUDED.end_geofence_id, riviamigo.trip_user_annotations.end_geofence_id),
-               start_address_id = COALESCE(EXCLUDED.start_address_id, riviamigo.trip_user_annotations.start_address_id),
-               end_address_id = COALESCE(EXCLUDED.end_address_id, riviamigo.trip_user_annotations.end_address_id),
+           SET start_geofence_id = COALESCE(EXCLUDED.start_geofence_id, odometrix.trip_user_annotations.start_geofence_id),
+               end_geofence_id = COALESCE(EXCLUDED.end_geofence_id, odometrix.trip_user_annotations.end_geofence_id),
+               start_address_id = COALESCE(EXCLUDED.start_address_id, odometrix.trip_user_annotations.start_address_id),
+               end_address_id = COALESCE(EXCLUDED.end_address_id, odometrix.trip_user_annotations.end_address_id),
                matched_at = now(),
                updated_at = now()"#,
     )
@@ -1294,13 +1294,13 @@ async fn upsert_charge_session_user_annotation(
     is_home: Option<bool>,
 ) -> Result<()> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.charge_session_user_annotations
+        r#"INSERT INTO odometrix.charge_session_user_annotations
            (charge_session_id, user_id, geofence_id, address_id, is_home, computed_at)
            VALUES ($1, $2, $3, $4, $5, now())
            ON CONFLICT (charge_session_id, user_id) DO UPDATE
-           SET geofence_id = COALESCE(EXCLUDED.geofence_id, riviamigo.charge_session_user_annotations.geofence_id),
-               address_id = COALESCE(EXCLUDED.address_id, riviamigo.charge_session_user_annotations.address_id),
-               is_home = COALESCE(EXCLUDED.is_home, riviamigo.charge_session_user_annotations.is_home),
+           SET geofence_id = COALESCE(EXCLUDED.geofence_id, odometrix.charge_session_user_annotations.geofence_id),
+               address_id = COALESCE(EXCLUDED.address_id, odometrix.charge_session_user_annotations.address_id),
+               is_home = COALESCE(EXCLUDED.is_home, odometrix.charge_session_user_annotations.is_home),
                computed_at = now(),
                updated_at = now()"#,
     )

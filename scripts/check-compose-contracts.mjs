@@ -18,13 +18,13 @@ assert(
 );
 assert(
   standard.services.odometrix.ports?.includes(
-    '${RIVIAMIGO_HOST_BIND_ADDRESS:-127.0.0.1}:${RIVIAMIGO_ORIGIN_PORT:-8080}:8080'
+    '${ODOMETRIX_HOST_BIND_ADDRESS:-127.0.0.1}:${ODOMETRIX_ORIGIN_PORT:-8080}:8080'
   ),
   'standard Compose must use configurable host publication'
 );
 assert(
   dev.services.api.environment?.COOKIE_INSECURE === 'true' &&
-    dev.services.api.environment?.RIVIAMIGO_ENV === 'development',
+    dev.services.api.environment?.ODOMETRIX_ENV === 'development',
   'development Compose must omit Secure refresh cookies for HTTP browser reloads'
 );
 assert(
@@ -33,8 +33,8 @@ assert(
 );
 assert(!Object.hasOwn(standard.services, 'odometrix-init'), 'standard Compose must not contain a completed init service');
 assert(build.services?.odometrix?.image === 'odometrix:local', 'source-build overlay must run odometrix from the candidate image');
-assert(standard.services.odometrix.volumes?.some((volume) => volume.includes('RIVIAMIGO_BACKUPS_SOURCE')), 'backup storage must be independently configurable');
-assert(standard.services.timescaledb.volumes?.some((volume) => volume.includes('RIVIAMIGO_DB_SOURCE')), 'database storage must be independently configurable');
+assert(standard.services.odometrix.volumes?.some((volume) => volume.includes('ODOMETRIX_BACKUPS_SOURCE')), 'backup storage must be independently configurable');
+assert(standard.services.timescaledb.volumes?.some((volume) => volume.includes('ODOMETRIX_DB_SOURCE')), 'database storage must be independently configurable');
 assert(standard.services.timescaledb.healthcheck.start_period === '300s' && standard.services.timescaledb.healthcheck.retries === 30, 'database healthcheck must tolerate slow first initialization');
 assert(
   ['odometrix-db', 'odometrix-redis', 'odometrix-backups', 'odometrix-cache'].every((name) =>

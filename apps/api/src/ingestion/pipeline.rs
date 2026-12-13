@@ -266,7 +266,7 @@ impl IngestionPipeline {
         session: &crate::ingestion::charge_detector::CompletedChargeSession,
     ) -> anyhow::Result<()> {
         let user_id: Option<Uuid> =
-            sqlx::query_scalar("SELECT user_id FROM riviamigo.vehicles WHERE id = $1")
+            sqlx::query_scalar("SELECT user_id FROM odometrix.vehicles WHERE id = $1")
                 .bind(self.vehicle_id)
                 .fetch_optional(&self.pool)
                 .await?;
@@ -277,7 +277,7 @@ impl IngestionPipeline {
         let used_kwh = session.energy_used_wh.map(|w| w / 1_000.0);
 
         sqlx::query(
-            "INSERT INTO riviamigo.energy_sessions (
+            "INSERT INTO odometrix.energy_sessions (
                 id, vehicle_id, user_id, session_kind, started_at, ended_at,
                 latitude, longitude, primary_energy_start_pct, primary_energy_end_pct,
                 energy_added_kwh, energy_used_kwh, peak_kw, avg_kw, charger_type
@@ -309,7 +309,7 @@ impl IngestionPipeline {
         delta_pct: f64,
     ) -> anyhow::Result<()> {
         let user_id: Option<Uuid> =
-            sqlx::query_scalar("SELECT user_id FROM riviamigo.vehicles WHERE id = $1")
+            sqlx::query_scalar("SELECT user_id FROM odometrix.vehicles WHERE id = $1")
                 .bind(self.vehicle_id)
                 .fetch_optional(&self.pool)
                 .await?;
@@ -324,7 +324,7 @@ impl IngestionPipeline {
         let fuel_start = fuel_end.map(|end| (end - delta_pct).max(0.0));
 
         sqlx::query(
-            "INSERT INTO riviamigo.energy_sessions (
+            "INSERT INTO odometrix.energy_sessions (
                 vehicle_id, user_id, session_kind, started_at, ended_at,
                 latitude, longitude, primary_energy_start_pct, primary_energy_end_pct,
                 odometer_km

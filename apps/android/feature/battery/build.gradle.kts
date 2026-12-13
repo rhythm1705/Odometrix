@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.feature.battery"
+    namespace = "app.odometrix.feature.battery"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

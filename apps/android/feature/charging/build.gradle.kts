@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.feature.charging"
+    namespace = "app.odometrix.feature.charging"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

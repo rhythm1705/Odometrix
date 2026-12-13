@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-const apiKey = import.meta.env.VITE_RIVIAMIGO_DEV_API_KEY as string | undefined;
+const apiKey = import.meta.env.VITE_ODOMETRIX_DEV_API_KEY as string | undefined;
 const baseUrl =
-  (import.meta.env.VITE_RIVIAMIGO_API_BASE_URL as string | undefined) ?? 'http://localhost:3001';
-const runLiveContract = import.meta.env.VITE_RIVIAMIGO_RUN_LIVE_CONTRACT === 'true';
+  (import.meta.env.VITE_ODOMETRIX_API_BASE_URL as string | undefined) ?? 'http://localhost:3001';
+const runLiveContract = import.meta.env.VITE_ODOMETRIX_RUN_LIVE_CONTRACT === 'true';
 
 const runIfConfigured = apiKey && runLiveContract ? describe : describe.skip;
 

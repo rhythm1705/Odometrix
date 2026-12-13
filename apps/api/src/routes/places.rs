@@ -19,7 +19,7 @@ use crate::{
     services::cost::recompute_charge_session_cost,
 };
 
-const SYNC_LINKED_SESSION_COST_PROFILE_SQL: &str = "UPDATE riviamigo.charge_sessions
+const SYNC_LINKED_SESSION_COST_PROFILE_SQL: &str = "UPDATE odometrix.charge_sessions
         SET cost_profile_id=$2
       WHERE geofence_id=$1 AND cost_override_mode='automatic'
       RETURNING id";
@@ -41,8 +41,8 @@ WITH candidates AS (
            cs.geofence_id AS previous_geofence_id,
            COALESCE(cs.source_location_lat, cs.location_lat) AS lat,
            COALESCE(cs.source_location_lng, cs.location_lng) AS lng
-      FROM riviamigo.charge_sessions cs
-      JOIN riviamigo.vehicle_memberships vm
+      FROM odometrix.charge_sessions cs
+      JOIN odometrix.vehicle_memberships vm
         ON vm.vehicle_id = cs.vehicle_id AND vm.user_id = $1 AND vm.role = 'owner'
      WHERE cs.location_override_mode = 'automatic'
        AND COALESCE(cs.source_location_lat, cs.location_lat) IS NOT NULL
@@ -50,7 +50,7 @@ WITH candidates AS (
        AND (cs.geofence_id = ANY($2)
             OR cs.id = ANY($3)
             OR EXISTS (
-                SELECT 1 FROM riviamigo.geofences g
+                SELECT 1 FROM odometrix.geofences g
                  WHERE g.id = ANY($2) AND g.user_id = $1
                    AND earth_box(ll_to_earth(g.latitude, g.longitude), g.radius_m)
                        @> ll_to_earth(COALESCE(cs.source_location_lat, cs.location_lat),
@@ -65,7 +65,7 @@ matched AS (
       FROM candidates c
       LEFT JOIN LATERAL (
           SELECT g.id, g.address_id, g.is_home
-            FROM riviamigo.geofences g
+            FROM odometrix.geofences g
            WHERE g.user_id = $1
              AND earth_box(ll_to_earth(g.latitude, g.longitude), g.radius_m)
                  @> ll_to_earth(c.lat, c.lng)
@@ -75,7 +75,7 @@ matched AS (
            LIMIT 1
       ) m ON true
 )
-UPDATE riviamigo.charge_sessions cs
+UPDATE odometrix.charge_sessions cs
    SET geofence_id = matched.geofence_id,
        address_id = COALESCE(matched.address_id, cs.address_id),
        is_home = CASE
@@ -90,7 +90,7 @@ RETURNING cs.id"#;
 
 /// Detach every session from a place that is about to be deleted. Sessions
 /// pinned to it fall back to automatic location, since the place is gone.
-const DETACH_PLACE_SESSIONS_SQL: &str = "UPDATE riviamigo.charge_sessions
+const DETACH_PLACE_SESSIONS_SQL: &str = "UPDATE odometrix.charge_sessions
         SET geofence_id = NULL,
             is_home = NULL,
             location_override_mode = 'automatic',
@@ -412,7 +412,7 @@ async fn create_place(
     .await?;
 
     let place_id = sqlx::query_scalar!(
-        r#"INSERT INTO riviamigo.geofences
+        r#"INSERT INTO odometrix.geofences
            (user_id, name, latitude, longitude, radius_m, address_id, is_home, is_work, cost_profile_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            RETURNING id"#,
@@ -450,7 +450,7 @@ async fn update_place(
     validate_place_body(&body)?;
 
     let existing = sqlx::query!(
-        "SELECT cost_profile_id FROM riviamigo.geofences WHERE id = $1 AND user_id = $2",
+        "SELECT cost_profile_id FROM odometrix.geofences WHERE id = $1 AND user_id = $2",
         id,
         auth.user_id
     )
@@ -470,7 +470,7 @@ async fn update_place(
     .await?;
 
     let updated = sqlx::query!(
-        r#"UPDATE riviamigo.geofences
+        r#"UPDATE odometrix.geofences
            SET name = $3,
                latitude = $4,
                longitude = $5,
@@ -529,7 +529,7 @@ async fn delete_place(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, AppError> {
     let owned = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM riviamigo.geofences WHERE id = $1 AND user_id = $2",
+        "SELECT id FROM odometrix.geofences WHERE id = $1 AND user_id = $2",
     )
     .bind(id)
     .bind(auth.user_id)
@@ -548,7 +548,7 @@ async fn delete_place(
         .await?;
 
     let result = sqlx::query!(
-        "DELETE FROM riviamigo.geofences WHERE id = $1 AND user_id = $2",
+        "DELETE FROM odometrix.geofences WHERE id = $1 AND user_id = $2",
         id,
         auth.user_id
     )
@@ -602,9 +602,9 @@ async fn fetch_places(
                cp.currency AS "cost_profile_currency?",
                cp.timezone AS "cost_profile_timezone?",
                cp.tou_periods AS "cost_profile_tou_periods?: Value"
-           FROM riviamigo.geofences g
-           LEFT JOIN riviamigo.addresses a ON a.id = g.address_id
-           LEFT JOIN riviamigo.cost_profiles cp ON cp.id = g.cost_profile_id
+           FROM odometrix.geofences g
+           LEFT JOIN odometrix.addresses a ON a.id = g.address_id
+           LEFT JOIN odometrix.cost_profiles cp ON cp.id = g.cost_profile_id
            WHERE g.user_id = $1
              AND ($2::uuid IS NULL OR g.id = $2)
            ORDER BY g.name"#,
@@ -673,7 +673,7 @@ async fn upsert_address(
 ) -> Result<Uuid, AppError> {
     if let Some(osm_id) = input.osm_id {
         let address_id = sqlx::query_scalar!(
-            r#"INSERT INTO riviamigo.addresses
+            r#"INSERT INTO odometrix.addresses
                (display_name, osm_id, latitude, longitude, road, city, state, postcode, country, raw)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                ON CONFLICT (osm_id) DO UPDATE SET
@@ -705,7 +705,7 @@ async fn upsert_address(
     }
 
     sqlx::query_scalar!(
-        r#"INSERT INTO riviamigo.addresses
+        r#"INSERT INTO odometrix.addresses
            (display_name, latitude, longitude, road, city, state, postcode, country, raw)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            RETURNING id"#,
@@ -750,7 +750,7 @@ async fn upsert_cost_profile(
 
     if let Some(profile_id) = existing_profile_id {
         let updated_id = sqlx::query_scalar!(
-            r#"UPDATE riviamigo.cost_profiles
+            r#"UPDATE odometrix.cost_profiles
                SET name = $3,
                    billing_type = $4,
                    rate = $5,
@@ -779,7 +779,7 @@ async fn upsert_cost_profile(
     }
 
     let created_id = sqlx::query_scalar!(
-        r#"INSERT INTO riviamigo.cost_profiles
+        r#"INSERT INTO odometrix.cost_profiles
            (user_id, name, billing_type, rate, session_fee, currency, timezone, tou_periods)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING id"#,

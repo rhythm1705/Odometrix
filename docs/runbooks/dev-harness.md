@@ -64,7 +64,7 @@ digests, target paths, ports, and phases before adding `--execute`. Use
 test root.
 
 For a Komodo Procedure, use `pnpm dev:harness:procedure` and supply the
-`RIVIAMIGO_HARNESS_*` variables. The package or package directory, production
+`ODOMETRIX_HARNESS_*` variables. The package or package directory, production
 root and port, test root and port, env file, Compose file, project, and immutable
 images are all required configuration. The procedure passes only non-secret
 paths and provenance values; credentials remain in the host-local env file.
@@ -88,11 +88,11 @@ origin, configure that only in the host-local test env file. Never publish the
 origin or copy that setting into production.
 
 ```dotenv
-RIVIAMIGO_BIND_ADDRESS=0.0.0.0
+ODOMETRIX_BIND_ADDRESS=0.0.0.0
 ALLOW_PUBLIC_ORIGIN_BIND=true
 ALLOW_INSECURE_LAN_HTTP_AUTH=true
 ALLOWED_ORIGINS=http://<private-test-host>:<test-port>
-RIVIAMIGO_ENV=development
+ODOMETRIX_ENV=development
 COOKIE_INSECURE=true
 ```
 

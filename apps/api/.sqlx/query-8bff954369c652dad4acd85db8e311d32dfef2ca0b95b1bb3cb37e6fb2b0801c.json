@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO odometrix.charge_sessions\n           (vehicle_id, started_at, ended_at, location_lat, location_lng,\n            geofence_id, address_id, is_home, kwh_added, duration_minutes,\n            cost_profile_id, cost_method, cost_usd)\n           VALUES ($1, now() - interval '1 day', now() - interval '1 day' + interval '2 hours',\n                   $2, $3, $4, $5, true, $6, $7, $8, 'profile', $9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Int4",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8bff954369c652dad4acd85db8e311d32dfef2ca0b95b1bb3cb37e6fb2b0801c"
+}

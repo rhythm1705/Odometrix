@@ -15,7 +15,7 @@ use support::{
     replace_database_name, TEST_DATABASE_PATTERN,
 };
 
-const ACKNOWLEDGEMENT: &str = "RIVIAMIGO_DROP_TEST_DATABASES";
+const ACKNOWLEDGEMENT: &str = "ODOMETRIX_DROP_TEST_DATABASES";
 
 #[tokio::test]
 #[ignore = "drops leftover test databases; run `pnpm db:drop-test-databases`"]

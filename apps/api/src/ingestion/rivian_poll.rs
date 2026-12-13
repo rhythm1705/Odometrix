@@ -5,7 +5,7 @@
 //!
 //! ## Stewardship
 //! Every outbound HTTP call increments `outbound_graphql_requests` in
-//! `riviamigo.rivian_stewardship_counters`.  The caller is responsible for
+//! `odometrix.rivian_stewardship_counters`.  The caller is responsible for
 //! invoking [`increment_poll_counter`] after each successful request.
 
 use crate::ingestion::{
@@ -103,7 +103,7 @@ async fn try_refresh_csrf(
     // an older token bundle over a newer one.
     let mut tx = pool.begin().await?;
     let encrypted_current = sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT encrypted_tokens FROM riviamigo.vehicle_credentials WHERE vehicle_id=$1 FOR UPDATE",
+        "SELECT encrypted_tokens FROM odometrix.vehicle_credentials WHERE vehicle_id=$1 FOR UPDATE",
     )
     .bind(vehicle_id)
     .fetch_one(&mut *tx)
@@ -127,7 +127,7 @@ async fn try_refresh_csrf(
     let encrypted = encrypt_tokens(&new_tokens, &identity)?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_credentials
+        "INSERT INTO odometrix.vehicle_credentials
             (vehicle_id, encrypted_tokens, token_created_at, last_refreshed_at)
          VALUES ($1, $2, $3, now())
          ON CONFLICT (vehicle_id) DO UPDATE
@@ -163,8 +163,8 @@ pub(crate) async fn load_vehicle_tokens(
 
     let row = sqlx::query_as::<_, (String, Vec<u8>)>(
         "SELECT v.rivian_vehicle_id, c.encrypted_tokens
-         FROM riviamigo.vehicles v
-         JOIN riviamigo.vehicle_credentials c ON c.vehicle_id = v.id
+         FROM odometrix.vehicles v
+         JOIN odometrix.vehicle_credentials c ON c.vehicle_id = v.id
          WHERE v.id = $1",
     )
     .bind(vehicle_id)
@@ -266,7 +266,7 @@ const NEEDS_REAUTH_FAILURE_THRESHOLD: i32 = 3;
 /// `needs_reauth` only after the counter crosses the threshold.
 async fn record_auth_failure(pool: &PgPool, vehicle_id: Uuid, reason: &str) {
     let updated: Option<i32> = match sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
                (vehicle_id, consecutive_auth_failures, last_auth_failure_at, updated_at)
            VALUES ($1, 1, now(), now())
            ON CONFLICT (vehicle_id) DO UPDATE
@@ -314,7 +314,7 @@ async fn record_auth_failure(pool: &PgPool, vehicle_id: Uuid, reason: &str) {
 
 async fn reset_auth_failure_counter(pool: &PgPool, vehicle_id: Uuid) {
     if let Err(error) = sqlx::query(
-        "UPDATE riviamigo.vehicle_runtime_state
+        "UPDATE odometrix.vehicle_runtime_state
             SET consecutive_auth_failures = 0,
                 last_auth_failure_at = NULL,
                 updated_at = now()
@@ -337,7 +337,7 @@ async fn reset_auth_failure_counter(pool: &PgPool, vehicle_id: Uuid) {
 /// collector health separate from credential status.
 async fn mark_needs_reauth(pool: &PgPool, vehicle_id: Uuid, reason: &str) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
            (vehicle_id, is_online, worker_health, worker_health_msg, auth_state, auth_reason_code, updated_at)
            VALUES ($1, false, 'error', $2, 'needs_reauth', 'rivian_auth_expired', now())
            ON CONFLICT (vehicle_id) DO UPDATE
@@ -369,7 +369,7 @@ pub async fn increment_poll_counter(pool: &PgPool, vehicle_id: Uuid) {
     // the call itself, which is logged once by its caller, so this stays at
     // DEBUG to avoid a warning per request during an outage.
     if let Err(error) = sqlx::query(
-        "INSERT INTO riviamigo.rivian_stewardship_counters
+        "INSERT INTO odometrix.rivian_stewardship_counters
              (vehicle_id, day, outbound_graphql_requests)
          VALUES ($1, $2, 1)
          ON CONFLICT (vehicle_id, day)
@@ -552,7 +552,7 @@ async fn save_vehicle_enrichment(
 
     // `None` means the vehicle row was removed while enrichment was in flight.
     let saved_vin: Option<Option<String>> = sqlx::query_scalar(
-        "UPDATE riviamigo.vehicles
+        "UPDATE odometrix.vehicles
          SET interior_color     = COALESCE($2, interior_color),
              trim               = COALESCE($3, trim),
              supported_features = COALESCE($4, supported_features),
@@ -610,7 +610,7 @@ struct WallboxItem {
     linked: Option<bool>,
 }
 
-/// Fetch registered home wallboxes and upsert into `riviamigo.wallboxes`.
+/// Fetch registered home wallboxes and upsert into `odometrix.wallboxes`.
 pub async fn fetch_wallboxes(
     user_id: Uuid,
     vehicle_id: Uuid,
@@ -650,7 +650,7 @@ pub async fn fetch_wallboxes(
             continue;
         };
         sqlx::query(
-            "INSERT INTO riviamigo.wallboxes
+            "INSERT INTO odometrix.wallboxes
                  (user_id, rivian_wallbox_id, name, latitude, longitude,
                   max_power_kw, model, serial_number, firmware_version, linked)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
@@ -788,7 +788,7 @@ const LIVE_CURVE_OVERLAP_MINUTES: i64 = 5;
 
 async fn record_charge_history_sync_started(pool: &PgPool, vehicle_id: Uuid) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
            (vehicle_id, last_charge_history_sync_at, updated_at)
            VALUES ($1, now(), now())
            ON CONFLICT (vehicle_id) DO UPDATE
@@ -809,7 +809,7 @@ async fn record_charge_history_sync_started(pool: &PgPool, vehicle_id: Uuid) {
 
 async fn record_charge_history_sync_succeeded(pool: &PgPool, vehicle_id: Uuid) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
            (vehicle_id, last_charge_history_sync_at, last_charge_history_success_at, updated_at)
            VALUES ($1, now(), now(), now())
            ON CONFLICT (vehicle_id) DO UPDATE
@@ -1079,7 +1079,7 @@ async fn fetch_charge_history_locked(
             matched_session_id,
         ) {
             sqlx::query(
-                "UPDATE riviamigo.rivian_charge_payloads
+                "UPDATE odometrix.rivian_charge_payloads
                  SET charge_session_id = $2
                  WHERE id = $1
                    AND charge_session_id IS DISTINCT FROM $2",
@@ -1169,11 +1169,11 @@ async fn record_charge_payload_with_ref(
     let mut tx = pool.begin().await?;
     let (identity_key, fingerprint) = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(
         r#"SELECT
-               riviamigo.charge_payload_identity_key(
+               odometrix.charge_payload_identity_key(
                    $1::uuid, $2, $3, $4,
-                   riviamigo.charge_payload_fingerprint($5::jsonb)
+                   odometrix.charge_payload_fingerprint($5::jsonb)
                ),
-               riviamigo.charge_payload_fingerprint($5::jsonb)"#,
+               odometrix.charge_payload_fingerprint($5::jsonb)"#,
     )
     .bind(vehicle_id)
     .bind(operation)
@@ -1185,7 +1185,7 @@ async fn record_charge_payload_with_ref(
 
     let identity = sqlx::query_as::<_, (String, Vec<u8>, Uuid, Option<Uuid>)>(
         r#"SELECT operation, payload_fingerprint, vehicle_id, canonical_payload_id
-           FROM riviamigo.rivian_charge_payload_identities
+           FROM odometrix.rivian_charge_payload_identities
            WHERE identity_key = $1
            FOR UPDATE"#,
     )
@@ -1224,9 +1224,9 @@ async fn record_charge_payload_with_ref(
                           payload.vehicle_id,
                           payload.operation, payload.rivian_transaction_id,
                           payload.rivian_vehicle_id, payload.payload_fingerprint,
-                          (riviamigo.charge_payload_fingerprint(payload.payload) = $2)
-                   FROM riviamigo.rivian_charge_payloads payload
-                   LEFT JOIN riviamigo.charge_sessions cs
+                          (odometrix.charge_payload_fingerprint(payload.payload) = $2)
+                   FROM odometrix.rivian_charge_payloads payload
+                   LEFT JOIN odometrix.charge_sessions cs
                      ON cs.id = payload.charge_session_id
                    WHERE payload.id = $1"#,
                 )
@@ -1260,7 +1260,7 @@ async fn record_charge_payload_with_ref(
                 && semantic_match
             {
                 if stored_fingerprint.as_deref() != Some(fingerprint.as_slice()) {
-                    sqlx::query("UPDATE riviamigo.rivian_charge_payloads SET payload_fingerprint = $2 WHERE id = $1")
+                    sqlx::query("UPDATE odometrix.rivian_charge_payloads SET payload_fingerprint = $2 WHERE id = $1")
                         .bind(id)
                         .bind(&fingerprint)
                         .execute(&mut *tx)
@@ -1291,14 +1291,14 @@ async fn record_charge_payload_with_ref(
 
         if let Some((payload_id, captured_at, charge_session_id)) = survivor {
             sqlx::query(
-            "UPDATE riviamigo.rivian_charge_payloads SET payload_fingerprint = $2 WHERE id = $1",
+            "UPDATE odometrix.rivian_charge_payloads SET payload_fingerprint = $2 WHERE id = $1",
         )
         .bind(payload_id)
         .bind(&fingerprint)
         .execute(&mut *tx)
         .await?;
             sqlx::query(
-                "UPDATE riviamigo.rivian_charge_payload_identities
+                "UPDATE odometrix.rivian_charge_payload_identities
                  SET canonical_payload_id = $2
                  WHERE identity_key = $1",
             )
@@ -1328,7 +1328,7 @@ async fn record_charge_payload_with_ref(
 
         clear_expired_payload_aliases(&mut tx, canonical_id).await?;
         sqlx::query(
-            "UPDATE riviamigo.rivian_charge_payload_identities
+            "UPDATE odometrix.rivian_charge_payload_identities
              SET canonical_payload_id = NULL
              WHERE identity_key = $1",
         )
@@ -1353,7 +1353,7 @@ async fn record_charge_payload_with_ref(
     .await?;
     if let Some((payload_id, captured_at, charge_session_id)) = survivor {
         let won_identity = sqlx::query_scalar::<_, Vec<u8>>(
-            "INSERT INTO riviamigo.rivian_charge_payload_identities
+            "INSERT INTO odometrix.rivian_charge_payload_identities
              (identity_key, vehicle_id, operation, payload_fingerprint, canonical_payload_id)
              VALUES ($1,$2,$3,$4,$5)
              ON CONFLICT (identity_key) DO NOTHING
@@ -1371,7 +1371,7 @@ async fn record_charge_payload_with_ref(
         if !won_identity {
             let previous_payload_id: Option<Uuid> = sqlx::query_scalar(
                 "SELECT canonical_payload_id
-                 FROM riviamigo.rivian_charge_payload_identities
+                 FROM odometrix.rivian_charge_payload_identities
                  WHERE identity_key = $1
                  FOR UPDATE",
             )
@@ -1379,7 +1379,7 @@ async fn record_charge_payload_with_ref(
             .fetch_one(&mut *tx)
             .await?;
             sqlx::query(
-                "UPDATE riviamigo.rivian_charge_payload_identities
+                "UPDATE odometrix.rivian_charge_payload_identities
                  SET canonical_payload_id = $2
                  WHERE identity_key = $1",
             )
@@ -1410,15 +1410,15 @@ async fn record_charge_payload_with_ref(
     }
 
     let charge_session_id: Option<Uuid> = if let Some(transaction_id) = rivian_transaction_id {
-        sqlx::query_scalar("SELECT cs.id FROM riviamigo.charge_sessions cs LEFT JOIN riviamigo.charge_session_external_aliases alias ON alias.charge_session_id = cs.id WHERE cs.vehicle_id = $1 AND (cs.rivian_session_id = $2 OR alias.external_id = $2) ORDER BY cs.started_at DESC LIMIT 1")
+        sqlx::query_scalar("SELECT cs.id FROM odometrix.charge_sessions cs LEFT JOIN odometrix.charge_session_external_aliases alias ON alias.charge_session_id = cs.id WHERE cs.vehicle_id = $1 AND (cs.rivian_session_id = $2 OR alias.external_id = $2) ORDER BY cs.started_at DESC LIMIT 1")
             .bind(vehicle_id).bind(transaction_id).fetch_optional(&mut *tx).await?
     } else {
         None
     };
     let payload_id = Uuid::new_v4();
-    let captured_at = sqlx::query_as::<_, (DateTime<Utc>,)>("INSERT INTO riviamigo.rivian_charge_payloads (id, vehicle_id, charge_session_id, operation, rivian_transaction_id, rivian_vehicle_id, payload_fingerprint, payload) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING captured_at")
+    let captured_at = sqlx::query_as::<_, (DateTime<Utc>,)>("INSERT INTO odometrix.rivian_charge_payloads (id, vehicle_id, charge_session_id, operation, rivian_transaction_id, rivian_vehicle_id, payload_fingerprint, payload) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING captured_at")
         .bind(payload_id).bind(vehicle_id).bind(charge_session_id).bind(operation).bind(rivian_transaction_id).bind(rivian_vehicle_id).bind(&fingerprint).bind(&payload).fetch_one(&mut *tx).await?.0;
-    let won_identity = sqlx::query_scalar::<_, Vec<u8>>("INSERT INTO riviamigo.rivian_charge_payload_identities (identity_key, vehicle_id, operation, payload_fingerprint, canonical_payload_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (identity_key) DO NOTHING RETURNING identity_key")
+    let won_identity = sqlx::query_scalar::<_, Vec<u8>>("INSERT INTO odometrix.rivian_charge_payload_identities (identity_key, vehicle_id, operation, payload_fingerprint, canonical_payload_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (identity_key) DO NOTHING RETURNING identity_key")
         .bind(&identity_key).bind(vehicle_id).bind(operation).bind(&fingerprint).bind(payload_id).fetch_optional(&mut *tx).await?.is_some();
     if won_identity {
         tx.commit().await?;
@@ -1433,13 +1433,13 @@ async fn record_charge_payload_with_ref(
         });
     }
 
-    sqlx::query("DELETE FROM riviamigo.rivian_charge_payloads WHERE id = $1")
+    sqlx::query("DELETE FROM odometrix.rivian_charge_payloads WHERE id = $1")
         .bind(payload_id)
         .execute(&mut *tx)
         .await?;
     let existing = sqlx::query_as::<_, (Option<Uuid>,)>(
         "SELECT canonical_payload_id
-         FROM riviamigo.rivian_charge_payload_identities
+         FROM odometrix.rivian_charge_payload_identities
          WHERE identity_key = $1
          FOR UPDATE",
     )
@@ -1452,7 +1452,7 @@ async fn record_charge_payload_with_ref(
     };
     let existing = sqlx::query_as::<_, (DateTime<Utc>, Option<Uuid>)>(
         "SELECT payload.captured_at, payload.charge_session_id
-         FROM riviamigo.rivian_charge_payloads payload
+         FROM odometrix.rivian_charge_payloads payload
          WHERE payload.id = $1",
     )
     .bind(existing_payload_id)
@@ -1460,7 +1460,7 @@ async fn record_charge_payload_with_ref(
     .await?;
     let Some((captured_at, charge_session_id)) = existing else {
         clear_expired_payload_aliases(&mut tx, Some(existing_payload_id)).await?;
-        sqlx::query("UPDATE riviamigo.rivian_charge_payload_identities SET canonical_payload_id = NULL WHERE identity_key = $1")
+        sqlx::query("UPDATE odometrix.rivian_charge_payload_identities SET canonical_payload_id = NULL WHERE identity_key = $1")
             .bind(&identity_key)
             .execute(&mut *tx)
             .await?;
@@ -1503,12 +1503,12 @@ async fn find_exact_payload_survivor(
         r#"SELECT payload.id, payload.captured_at,
                   CASE WHEN cs.vehicle_id = payload.vehicle_id
                        THEN payload.charge_session_id ELSE NULL END
-           FROM riviamigo.rivian_charge_payloads payload
-           LEFT JOIN riviamigo.charge_sessions cs ON cs.id = payload.charge_session_id
+           FROM odometrix.rivian_charge_payloads payload
+           LEFT JOIN odometrix.charge_sessions cs ON cs.id = payload.charge_session_id
            WHERE payload.vehicle_id = $1 AND payload.operation = $2
              AND payload.rivian_transaction_id IS NOT DISTINCT FROM $3::text
              AND payload.rivian_vehicle_id IS NOT DISTINCT FROM $4::text
-             AND riviamigo.charge_payload_fingerprint(payload.payload) = $5
+             AND odometrix.charge_payload_fingerprint(payload.payload) = $5
            ORDER BY (payload.charge_session_id IS NOT NULL AND cs.vehicle_id = $1) DESC,
                     payload.captured_at, payload.id
            LIMIT 1 FOR UPDATE OF payload"#,
@@ -1529,7 +1529,7 @@ async fn repair_payload_aliases(
     replacement_captured_at: DateTime<Utc>,
 ) -> Result<()> {
     sqlx::query(
-        "UPDATE riviamigo.charge_session_external_aliases
+        "UPDATE odometrix.charge_session_external_aliases
          SET latest_payload_id = $2,
              latest_payload_captured_at = $3
          WHERE latest_payload_id = $1",
@@ -1548,7 +1548,7 @@ async fn clear_expired_payload_aliases(
 ) -> Result<()> {
     if let Some(previous_payload_id) = previous_payload_id {
         sqlx::query(
-            "UPDATE riviamigo.charge_session_external_aliases
+            "UPDATE odometrix.charge_session_external_aliases
              SET latest_payload_id = NULL,
                  latest_payload_captured_at = NULL
              WHERE latest_payload_id = $1",
@@ -1592,7 +1592,7 @@ pub async fn fetch_live_session_history(
         .and_then(|history| history.chart_data)
         .unwrap_or_default();
     let latest_stored: Option<DateTime<Utc>> = sqlx::query_scalar(
-        "SELECT MAX(ts) FROM riviamigo.rivian_charge_curve_points WHERE vehicle_id = $1",
+        "SELECT MAX(ts) FROM odometrix.rivian_charge_curve_points WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
     .fetch_one(pool)
@@ -1620,7 +1620,7 @@ pub async fn fetch_live_session_history(
     let timestamps = selected.iter().map(|(ts, _)| *ts).collect::<Vec<_>>();
     let power = selected.iter().map(|(_, power)| *power).collect::<Vec<_>>();
     let actions = sqlx::query_scalar::<_, bool>(
-        r#"INSERT INTO riviamigo.rivian_charge_curve_points
+        r#"INSERT INTO odometrix.rivian_charge_curve_points
                (vehicle_id, charge_session_id, ts, power_kw)
            SELECT $1, $2, incoming.ts, incoming.power_kw
            FROM unnest($3::timestamptz[], $4::double precision[])
@@ -1765,7 +1765,7 @@ pub async fn fetch_charging_schedule(
     if let Some(p) = policy {
         let week_days: Option<Vec<String>> = p.week_days;
         sqlx::query(
-            "INSERT INTO riviamigo.charging_schedules
+            "INSERT INTO odometrix.charging_schedules
                  (vehicle_id, enabled, start_time_minutes, duration_minutes,
                   amperage, location_lat, location_lng, week_days, rivian_updated_at)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
@@ -1871,7 +1871,7 @@ pub async fn fetch_departure_schedules(
     for sched in data.get_departure_schedules.unwrap_or_default() {
         let Some(rivian_id) = &sched.id else { continue };
         sqlx::query(
-            "INSERT INTO riviamigo.departure_schedules
+            "INSERT INTO odometrix.departure_schedules
                  (vehicle_id, rivian_schedule_id, name, enabled,
                   occurrence, comfort_settings)
              VALUES ($1,$2,$3,$4,$5,$6)
@@ -1937,7 +1937,7 @@ pub async fn fetch_ota_details(
 
     if let Some(ref url) = url {
         sqlx::query(
-            "UPDATE riviamigo.vehicles SET ota_release_notes_url = $2, updated_at = now() WHERE id = $1",
+            "UPDATE odometrix.vehicles SET ota_release_notes_url = $2, updated_at = now() WHERE id = $1",
         )
         .bind(vehicle_id)
         .bind(url)
@@ -2126,7 +2126,7 @@ pub async fn create_departure_schedule(
         .ok_or_else(|| anyhow!("createDepartureSchedule returned no id"))?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.departure_schedules
+        "INSERT INTO odometrix.departure_schedules
              (vehicle_id, rivian_schedule_id, name, enabled, occurrence, comfort_settings)
          VALUES ($1,$2,$3,$4,$5,$6)
          ON CONFLICT (vehicle_id, rivian_schedule_id) DO UPDATE SET
@@ -2230,7 +2230,7 @@ pub async fn update_departure_schedule(
     increment_poll_counter(pool, vehicle_id).await;
 
     sqlx::query(
-        "UPDATE riviamigo.departure_schedules SET
+        "UPDATE odometrix.departure_schedules SET
              name             = COALESCE($3, name),
              enabled          = $4,
              occurrence       = COALESCE($5, occurrence),
@@ -2329,7 +2329,7 @@ pub async fn delete_departure_schedule(
     increment_poll_counter(pool, vehicle_id).await;
 
     sqlx::query(
-        "DELETE FROM riviamigo.departure_schedules WHERE vehicle_id = $1 AND rivian_schedule_id = $2",
+        "DELETE FROM odometrix.departure_schedules WHERE vehicle_id = $1 AND rivian_schedule_id = $2",
     )
     .bind(vehicle_id)
     .bind(rivian_schedule_id)
@@ -2559,7 +2559,7 @@ pub async fn run_startup_polls(
     // Check whether this vehicle has already been fully backfilled. If the
     // check itself fails, assume a backfill is needed, as before.
     let needs_full_backfill: bool = match sqlx::query_scalar::<_, bool>(
-        "SELECT history_backfilled_at IS NULL FROM riviamigo.vehicles WHERE id = $1",
+        "SELECT history_backfilled_at IS NULL FROM odometrix.vehicles WHERE id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(&pool)
@@ -2877,14 +2877,14 @@ mod tests {
 
     async fn seed_vehicle(pool: &PgPool) -> uuid::Uuid {
         let user_id: uuid::Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.users (email, password_hash) VALUES ($1, 'test-only') RETURNING id",
+            "INSERT INTO odometrix.users (email, password_hash) VALUES ($1, 'test-only') RETURNING id",
         )
         .bind(format!("charge-test-{}@example.test", uuid::Uuid::new_v4()))
         .fetch_one(pool)
         .await
         .expect("seed test user");
         sqlx::query_scalar(
-            "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name) VALUES ($1, $2, 'test', 'Charge test') RETURNING id",
+            "INSERT INTO odometrix.vehicles (user_id, rivian_vehicle_id, model, name) VALUES ($1, $2, 'test', 'Charge test') RETURNING id",
         )
         .bind(user_id)
         .bind(format!("charge-test-{}", uuid::Uuid::new_v4()))
@@ -2967,7 +2967,7 @@ mod tests {
         let db = DisposableDatabase::new().await;
         let vehicle_id = seed_vehicle(&db.pool).await;
         sqlx::query(
-            "UPDATE riviamigo.vehicles
+            "UPDATE odometrix.vehicles
              SET battery_capacity_wh = 135000, battery_config = 'R1T / R1S Large (Gen 1)'
              WHERE id = $1",
         )
@@ -2993,7 +2993,7 @@ mod tests {
 
             let saved: (Option<f64>, Option<String>, Option<String>) = sqlx::query_as(
                 "SELECT battery_capacity_wh, battery_config, vin
-                 FROM riviamigo.vehicles WHERE id = $1",
+                 FROM odometrix.vehicles WHERE id = $1",
             )
             .bind(vehicle_id)
             .fetch_one(&db.pool)
@@ -3023,7 +3023,7 @@ mod tests {
 
     async fn payload_count(pool: &PgPool, vehicle_id: uuid::Uuid) -> i64 {
         sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.rivian_charge_payloads WHERE vehicle_id = $1",
+            "SELECT count(*) FROM odometrix.rivian_charge_payloads WHERE vehicle_id = $1",
         )
         .bind(vehicle_id)
         .fetch_one(pool)
@@ -3033,7 +3033,7 @@ mod tests {
 
     async fn seed_charge_session(pool: &PgPool, vehicle_id: uuid::Uuid) -> uuid::Uuid {
         sqlx::query_scalar(
-            "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at)
+            "INSERT INTO odometrix.charge_sessions (vehicle_id, started_at)
              VALUES ($1, now()) RETURNING id",
         )
         .bind(vehicle_id)
@@ -3048,9 +3048,9 @@ mod tests {
         rivian_vehicle_id: &str,
     ) -> uuid::Uuid {
         sqlx::query_scalar(
-            "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+            "INSERT INTO odometrix.vehicles (user_id, rivian_vehicle_id, model, name)
              SELECT user_id, $2, 'test', 'Charge test sibling'
-             FROM riviamigo.vehicles WHERE id = $1
+             FROM odometrix.vehicles WHERE id = $1
              RETURNING id",
         )
         .bind(vehicle_id)
@@ -3061,7 +3061,7 @@ mod tests {
     }
 
     async fn vehicle_rivian_id(pool: &PgPool, vehicle_id: uuid::Uuid) -> String {
-        sqlx::query_scalar("SELECT rivian_vehicle_id FROM riviamigo.vehicles WHERE id = $1")
+        sqlx::query_scalar("SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id = $1")
             .bind(vehicle_id)
             .fetch_one(pool)
             .await
@@ -3079,7 +3079,7 @@ mod tests {
         ended_at: &str,
     ) -> uuid::Uuid {
         let session_id: uuid::Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.charge_sessions
+            "INSERT INTO odometrix.charge_sessions
                  (vehicle_id, started_at, ended_at, api_started_at, api_ended_at,
                   source, data_confidence, rivian_session_id, rivian_vehicle_id)
              VALUES ($1, $2::timestamptz, $3::timestamptz,
@@ -3116,7 +3116,7 @@ mod tests {
     }
 
     async fn session_exists(pool: &PgPool, session_id: uuid::Uuid) -> bool {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM riviamigo.charge_sessions WHERE id = $1)")
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM odometrix.charge_sessions WHERE id = $1)")
             .bind(session_id)
             .fetch_one(pool)
             .await
@@ -3124,7 +3124,7 @@ mod tests {
     }
 
     async fn session_vehicle(pool: &PgPool, session_id: uuid::Uuid) -> uuid::Uuid {
-        sqlx::query_scalar("SELECT vehicle_id FROM riviamigo.charge_sessions WHERE id = $1")
+        sqlx::query_scalar("SELECT vehicle_id FROM odometrix.charge_sessions WHERE id = $1")
             .bind(session_id)
             .fetch_one(pool)
             .await
@@ -3227,7 +3227,7 @@ mod tests {
             };
             assert_eq!(linked, expected.len() as u64, "{case}");
             let sessions: Vec<String> = sqlx::query_scalar(
-                "SELECT rivian_session_id FROM riviamigo.charge_sessions
+                "SELECT rivian_session_id FROM odometrix.charge_sessions
                  WHERE vehicle_id = $1 ORDER BY started_at",
             )
             .bind(vehicle_id)
@@ -3236,7 +3236,7 @@ mod tests {
             .unwrap();
             assert_eq!(sessions, expected, "{case}");
             let linked_transactions: Vec<String> = sqlx::query_scalar(
-                "SELECT rivian_transaction_id FROM riviamigo.rivian_charge_payloads
+                "SELECT rivian_transaction_id FROM odometrix.rivian_charge_payloads
                  WHERE vehicle_id = $1 AND charge_session_id IS NOT NULL
                  ORDER BY rivian_transaction_id",
             )
@@ -3350,7 +3350,7 @@ mod tests {
         )
         .await;
         sqlx::query(
-            "INSERT INTO riviamigo.rivian_charge_curve_points (vehicle_id, charge_session_id, ts, power_kw)
+            "INSERT INTO odometrix.rivian_charge_curve_points (vehicle_id, charge_session_id, ts, power_kw)
              VALUES ($1, $2, '2026-07-06T10:30:00Z', 11)",
         )
         .bind(vehicle_a)
@@ -3425,7 +3425,7 @@ mod tests {
         // The moved row merged into B's telemetry session in the same run.
         assert_eq!(stats.duplicate_rows_deleted, 1);
         let b_sessions: Vec<(uuid::Uuid, Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT id, rivian_session_id, source FROM riviamigo.charge_sessions
+            "SELECT id, rivian_session_id, source FROM odometrix.charge_sessions
              WHERE vehicle_id = $1",
         )
         .bind(vehicle_b)
@@ -3442,7 +3442,7 @@ mod tests {
         );
         assert!(!session_exists(&db.pool, foreign_api).await);
         let b_payload_session: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT charge_session_id FROM riviamigo.rivian_charge_payloads WHERE vehicle_id = $1",
+            "SELECT charge_session_id FROM odometrix.rivian_charge_payloads WHERE vehicle_id = $1",
         )
         .bind(vehicle_b)
         .fetch_one(&db.pool)
@@ -3564,7 +3564,7 @@ mod tests {
                 &ended_at,
             )
             .await;
-            sqlx::query("UPDATE riviamigo.charge_sessions SET rivian_meta = $2 WHERE id = $1")
+            sqlx::query("UPDATE odometrix.charge_sessions SET rivian_meta = $2 WHERE id = $1")
                 .bind(session_id)
                 .bind(wall_charger_summary(transaction_id, upstream_vehicle, day))
                 .execute(pool)
@@ -3592,7 +3592,7 @@ mod tests {
             .await
             .expect("retain summary payload");
             sqlx::query(
-                "UPDATE riviamigo.rivian_charge_payloads SET charge_session_id = $2
+                "UPDATE odometrix.rivian_charge_payloads SET charge_session_id = $2
                  WHERE vehicle_id = $1 AND rivian_transaction_id = $3",
             )
             .bind(vehicle_id)
@@ -3644,7 +3644,7 @@ mod tests {
         )
         .await;
         sqlx::query(
-            "UPDATE riviamigo.charge_sessions
+            "UPDATE odometrix.charge_sessions
              SET cost_override_mode = 'free', location_override_mode = 'none'
              WHERE id = $1",
         )
@@ -3685,7 +3685,7 @@ mod tests {
         )
         .await;
         sqlx::query(
-            "UPDATE riviamigo.charge_sessions SET rivian_meta = rivian_meta - 'vehicleId' WHERE id = $1",
+            "UPDATE odometrix.charge_sessions SET rivian_meta = rivian_meta - 'vehicleId' WHERE id = $1",
         )
         .bind(keyless)
         .execute(&db.pool)
@@ -3760,7 +3760,7 @@ mod tests {
         )
         .await;
         sqlx::query(
-            "INSERT INTO riviamigo.rivian_charge_curve_points (vehicle_id, charge_session_id, ts, power_kw)
+            "INSERT INTO odometrix.rivian_charge_curve_points (vehicle_id, charge_session_id, ts, power_kw)
              VALUES ($1, $2, '2026-08-11T22:30:00Z', 11)",
         )
         .bind(vehicle_id)
@@ -3810,7 +3810,7 @@ mod tests {
         )
         .await;
         sqlx::query(
-            "UPDATE riviamigo.charge_sessions
+            "UPDATE odometrix.charge_sessions
              SET rivian_meta = rivian_meta - 'chargerType' - 'isHomeCharger'
                  || '{\"isPublic\": true, \"meta\": {\"dataSources\": [\"CDRS:cdr-public\", \"TXN:txn-public\"]}}'::jsonb
              WHERE id = $1",
@@ -3829,7 +3829,7 @@ mod tests {
         )
         .await;
         sqlx::query(
-            "UPDATE riviamigo.charge_sessions
+            "UPDATE odometrix.charge_sessions
              SET rivian_meta = jsonb_set(
                  rivian_meta, '{meta,dataSources}',
                  '[\"TXN:txn-reported-wallbox\", \"VTXN:vtxn-reported-wallbox\"]'::jsonb)
@@ -3935,7 +3935,7 @@ mod tests {
         .expect("own session re-created");
         assert_ne!(recreated, absorbed_expired);
         let recreated_vehicle: Option<String> = sqlx::query_scalar(
-            "SELECT rivian_vehicle_id FROM riviamigo.charge_sessions WHERE id = $1",
+            "SELECT rivian_vehicle_id FROM odometrix.charge_sessions WHERE id = $1",
         )
         .bind(recreated)
         .fetch_one(&db.pool)
@@ -3964,7 +3964,7 @@ mod tests {
         // The removed row's aliases go with it; its payload stays, unlinked,
         // and replay does not attribute it again.
         let wallbox_aliases: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.charge_session_external_aliases
+            "SELECT count(*) FROM odometrix.charge_session_external_aliases
              WHERE external_id = 'txn-wallbox'",
         )
         .fetch_one(&db.pool)
@@ -3972,7 +3972,7 @@ mod tests {
         .unwrap();
         assert_eq!(wallbox_aliases, 0);
         let wallbox_payload: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT charge_session_id FROM riviamigo.rivian_charge_payloads
+            "SELECT charge_session_id FROM odometrix.rivian_charge_payloads
              WHERE vehicle_id = $1 AND rivian_transaction_id = 'txn-wallbox'",
         )
         .bind(vehicle_id)
@@ -3992,7 +3992,7 @@ mod tests {
         assert_eq!(after.misattributed_sessions, 1);
         // Replay applied the confirming summary to its row.
         let confirmed_vehicle: Option<String> = sqlx::query_scalar(
-            "SELECT rivian_vehicle_id FROM riviamigo.charge_sessions WHERE id = $1",
+            "SELECT rivian_vehicle_id FROM odometrix.charge_sessions WHERE id = $1",
         )
         .bind(confirmed)
         .fetch_one(&db.pool)
@@ -4003,7 +4003,7 @@ mod tests {
             Some(rivian_vehicle_id.as_str())
         );
         let remaining: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.charge_sessions WHERE vehicle_id = $1",
+            "SELECT count(*) FROM odometrix.charge_sessions WHERE vehicle_id = $1",
         )
         .bind(vehicle_id)
         .fetch_one(&db.pool)
@@ -4031,7 +4031,7 @@ mod tests {
             let local_id = format!("local-{vehicle_id}");
             let preferred_id = format!("preferred-{vehicle_id}");
             sqlx::query(
-                "UPDATE riviamigo.charge_sessions
+                "UPDATE odometrix.charge_sessions
                  SET source = 'telemetry', rivian_session_id = $2,
                      ended_at = started_at + interval '1 hour'
                  WHERE id = $1",
@@ -4041,7 +4041,7 @@ mod tests {
             .execute(&db.pool)
             .await
             .unwrap();
-            sqlx::query("UPDATE riviamigo.charge_sessions SET source = 'rivian_api' WHERE id = $1")
+            sqlx::query("UPDATE odometrix.charge_sessions SET source = 'rivian_api' WHERE id = $1")
                 .bind(duplicate)
                 .execute(&db.pool)
                 .await
@@ -4053,7 +4053,7 @@ mod tests {
                 duplicate
             };
             sqlx::query(
-                "UPDATE riviamigo.charge_sessions SET rivian_session_id = $2 WHERE id = $1",
+                "UPDATE odometrix.charge_sessions SET rivian_session_id = $2 WHERE id = $1",
             )
             .bind(owner)
             .bind(&preferred_id)
@@ -4079,7 +4079,7 @@ mod tests {
             assert_eq!(stats.clusters_merged, 1);
             assert_eq!(stats.duplicate_rows_deleted, 1);
             let sessions: Vec<(uuid::Uuid, String)> = sqlx::query_as(
-                "SELECT id, rivian_session_id FROM riviamigo.charge_sessions WHERE vehicle_id = $1",
+                "SELECT id, rivian_session_id FROM odometrix.charge_sessions WHERE vehicle_id = $1",
             )
             .bind(vehicle_id)
             .fetch_all(&db.pool)
@@ -4097,7 +4097,7 @@ mod tests {
                 )]
             );
             let alias_owner: uuid::Uuid = sqlx::query_scalar(
-                "SELECT charge_session_id FROM riviamigo.charge_session_external_aliases
+                "SELECT charge_session_id FROM odometrix.charge_session_external_aliases
                  WHERE external_id = $1",
             )
             .bind(&preferred_id)
@@ -4107,7 +4107,7 @@ mod tests {
             assert_eq!(alias_owner, canonical);
             if foreign_owner {
                 let unchanged_owner: uuid::Uuid = sqlx::query_scalar(
-                    "SELECT id FROM riviamigo.charge_sessions WHERE rivian_session_id = $1",
+                    "SELECT id FROM odometrix.charge_sessions WHERE rivian_session_id = $1",
                 )
                 .bind(&preferred_id)
                 .fetch_one(&db.pool)
@@ -4141,7 +4141,7 @@ mod tests {
         };
         let encrypted = encrypt_tokens(&rejected, &identity).unwrap();
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_credentials(vehicle_id,encrypted_tokens,token_created_at) VALUES($1,$2,$3)",
+            "INSERT INTO odometrix.vehicle_credentials(vehicle_id,encrypted_tokens,token_created_at) VALUES($1,$2,$3)",
         )
         .bind(vehicle_id)
         .bind(encrypted)
@@ -4182,7 +4182,7 @@ mod tests {
         assert_eq!(right.csrf_token, "fresh-csrf");
 
         let persisted = sqlx::query_scalar::<_, Vec<u8>>(
-            "SELECT encrypted_tokens FROM riviamigo.vehicle_credentials WHERE vehicle_id=$1",
+            "SELECT encrypted_tokens FROM odometrix.vehicle_credentials WHERE vehicle_id=$1",
         )
         .bind(vehicle_id)
         .fetch_one(&db.pool)
@@ -4255,11 +4255,11 @@ mod tests {
         )
         .0;
         let survivor = uuid::Uuid::new_v4();
-        sqlx::query("INSERT INTO riviamigo.rivian_charge_payloads (id, vehicle_id, operation, rivian_transaction_id, rivian_vehicle_id, payload) VALUES ($1,$2,'history','tx-orphan','rv-1',$3)")
+        sqlx::query("INSERT INTO odometrix.rivian_charge_payloads (id, vehicle_id, operation, rivian_transaction_id, rivian_vehicle_id, payload) VALUES ($1,$2,'history','tx-orphan','rv-1',$3)")
             .bind(survivor).bind(vehicle_id).bind(&payload).execute(&db.pool).await.unwrap();
         let alias_session_id = seed_charge_session(&db.pool, vehicle_id).await;
         sqlx::query(
-            "INSERT INTO riviamigo.charge_session_external_aliases
+            "INSERT INTO odometrix.charge_session_external_aliases
              (charge_session_id, external_id, alias_kind, latest_payload_id, latest_payload_captured_at)
              VALUES ($1, 'orphan-alias', 'test', $2, now())",
         )
@@ -4268,7 +4268,7 @@ mod tests {
         .execute(&db.pool)
         .await
         .unwrap();
-        sqlx::query("DELETE FROM riviamigo.rivian_charge_payloads WHERE id = $1")
+        sqlx::query("DELETE FROM odometrix.rivian_charge_payloads WHERE id = $1")
             .bind(orphaned.payload_id)
             .execute(&db.pool)
             .await
@@ -4289,14 +4289,14 @@ mod tests {
         assert_eq!(result.0.payload_id, survivor);
         assert_eq!(payload_count(&db.pool, vehicle_id).await, 1);
         let canonical: uuid::Uuid = sqlx::query_scalar(
-            "SELECT canonical_payload_id FROM riviamigo.rivian_charge_payload_identities",
+            "SELECT canonical_payload_id FROM odometrix.rivian_charge_payload_identities",
         )
         .fetch_one(&db.pool)
         .await
         .unwrap();
         assert_eq!(canonical, survivor);
         let alias_payload_id: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT latest_payload_id FROM riviamigo.charge_session_external_aliases
+            "SELECT latest_payload_id FROM odometrix.charge_session_external_aliases
              WHERE charge_session_id = $1 AND external_id = 'orphan-alias'",
         )
         .bind(alias_session_id)
@@ -4326,7 +4326,7 @@ mod tests {
             .unwrap(),
         )
         .0;
-        sqlx::query("DELETE FROM riviamigo.rivian_charge_payloads WHERE id = $1")
+        sqlx::query("DELETE FROM odometrix.rivian_charge_payloads WHERE id = $1")
             .bind(first.payload_id)
             .execute(&db.pool)
             .await
@@ -4347,7 +4347,7 @@ mod tests {
         ));
         assert_eq!(payload_count(&db.pool, vehicle_id).await, 0);
         let canonical: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT canonical_payload_id FROM riviamigo.rivian_charge_payload_identities",
+            "SELECT canonical_payload_id FROM odometrix.rivian_charge_payload_identities",
         )
         .fetch_one(&db.pool)
         .await
@@ -4401,7 +4401,7 @@ mod tests {
             .unwrap(),
         )
         .0;
-        sqlx::query("DELETE FROM riviamigo.rivian_charge_payloads WHERE id = $1")
+        sqlx::query("DELETE FROM odometrix.rivian_charge_payloads WHERE id = $1")
             .bind(original.payload_id)
             .execute(&db.pool)
             .await
@@ -4446,7 +4446,7 @@ mod tests {
         .0;
         let session_id = seed_charge_session(&db.pool, vehicle_id).await;
         sqlx::query(
-            "INSERT INTO riviamigo.charge_session_external_aliases
+            "INSERT INTO odometrix.charge_session_external_aliases
              (charge_session_id, external_id, alias_kind, latest_payload_id, latest_payload_captured_at)
              VALUES ($1, 'retention-orphan', 'test', $2, now())",
         )
@@ -4455,7 +4455,7 @@ mod tests {
         .execute(&db.pool)
         .await
         .unwrap();
-        sqlx::query("DELETE FROM riviamigo.rivian_charge_payloads WHERE id = $1")
+        sqlx::query("DELETE FROM odometrix.rivian_charge_payloads WHERE id = $1")
             .bind(recorded.payload_id)
             .execute(&db.pool)
             .await
@@ -4468,14 +4468,14 @@ mod tests {
             (1, 1)
         );
         let canonical: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT canonical_payload_id FROM riviamigo.rivian_charge_payload_identities",
+            "SELECT canonical_payload_id FROM odometrix.rivian_charge_payload_identities",
         )
         .fetch_one(&db.pool)
         .await
         .unwrap();
         let alias: (Option<uuid::Uuid>, Option<chrono::DateTime<Utc>>) = sqlx::query_as(
             "SELECT latest_payload_id, latest_payload_captured_at
-             FROM riviamigo.charge_session_external_aliases
+             FROM odometrix.charge_session_external_aliases
              WHERE charge_session_id = $1 AND external_id = 'retention-orphan'",
         )
         .bind(session_id)
@@ -4507,7 +4507,7 @@ mod tests {
         .0;
         let victim = uuid::Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO riviamigo.rivian_charge_payloads
+            "INSERT INTO odometrix.rivian_charge_payloads
              (id, vehicle_id, operation, payload)
              VALUES ($1, $2, 'compaction-victim', '{\"state\":\"victim\"}'::jsonb)",
         )
@@ -4518,7 +4518,7 @@ mod tests {
         .unwrap();
         let session_id = seed_charge_session(&db.pool, vehicle_id).await;
         sqlx::query(
-            "INSERT INTO riviamigo.charge_session_external_aliases
+            "INSERT INTO odometrix.charge_session_external_aliases
              (charge_session_id, external_id, alias_kind, latest_payload_id, latest_payload_captured_at)
              VALUES ($1, 'compactor-race', 'test', $2, now())",
         )
@@ -4527,7 +4527,7 @@ mod tests {
         .execute(&db.pool)
         .await
         .unwrap();
-        sqlx::query("DELETE FROM riviamigo.rivian_charge_payloads WHERE id = $1")
+        sqlx::query("DELETE FROM odometrix.rivian_charge_payloads WHERE id = $1")
             .bind(victim)
             .execute(&db.pool)
             .await
@@ -4540,14 +4540,14 @@ mod tests {
             (0, 1)
         );
         let canonical: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT canonical_payload_id FROM riviamigo.rivian_charge_payload_identities",
+            "SELECT canonical_payload_id FROM odometrix.rivian_charge_payload_identities",
         )
         .fetch_one(&db.pool)
         .await
         .unwrap();
         let alias: (Option<uuid::Uuid>, Option<chrono::DateTime<Utc>>) = sqlx::query_as(
             "SELECT latest_payload_id, latest_payload_captured_at
-             FROM riviamigo.charge_session_external_aliases
+             FROM odometrix.charge_session_external_aliases
              WHERE charge_session_id = $1 AND external_id = 'compactor-race'",
         )
         .bind(session_id)

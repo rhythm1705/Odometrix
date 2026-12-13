@@ -62,7 +62,7 @@ fn valid_jwt_returns_correct_claims() {
     let claims = extract_jwt_from_headers(&headers_with_proto(&format!("bearer.{token}")), &keys)
         .expect("valid JWT should succeed");
     assert_eq!(claims.sub, user_id);
-    assert_eq!(claims.iss, "riviamigo.app");
+    assert_eq!(claims.iss, "odometrix.app");
     assert_eq!(claims.default_vehicle_id, Some(vid));
 }
 

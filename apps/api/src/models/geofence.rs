@@ -54,7 +54,7 @@ pub async fn match_geofence(
             ll_to_earth($2, $3),
             ll_to_earth(latitude, longitude)
           ) AS distance_m
-        FROM riviamigo.geofences
+        FROM odometrix.geofences
         WHERE user_id = $1
           AND earth_box(ll_to_earth(latitude, longitude), radius_m)
               @> ll_to_earth($2, $3)

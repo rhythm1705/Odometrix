@@ -55,7 +55,7 @@ pub(in crate::routes::vehicles) async fn try_claim_vehicle_artwork_repair<'e>(
     // Claiming marks the repair active immediately so concurrent listings
     // cannot start a second repair before the first pass begins.
     let claimed = sqlx::query_scalar::<_, Uuid>(
-        r#"INSERT INTO riviamigo.vehicle_artwork_cache_state AS s
+        r#"INSERT INTO odometrix.vehicle_artwork_cache_state AS s
               (vehicle_id, status, last_repair_attempt_at, updated_at)
            VALUES ($1, 'repairing', now(), now())
            ON CONFLICT (vehicle_id) DO UPDATE SET
@@ -94,7 +94,7 @@ pub(in crate::routes::vehicles) enum ArtworkRepairBlocked {
     Demo,
     /// A manager paused data collection for this vehicle.
     Paused,
-    /// `RIVIAMIGO_RIVIAN_WORKERS_ENABLED` turned the Rivian connection off for
+    /// `ODOMETRIX_RIVIAN_WORKERS_ENABLED` turned the Rivian connection off for
     /// this server.
     RivianConnectionOff,
 }
@@ -123,7 +123,7 @@ async fn vehicle_artwork_repair_blocked(
     vehicle_id: Uuid,
 ) -> Option<ArtworkRepairBlocked> {
     let row = sqlx::query_as::<_, (String, bool)>(
-        "SELECT rivian_vehicle_id, collection_paused FROM riviamigo.vehicles WHERE id = $1",
+        "SELECT rivian_vehicle_id, collection_paused FROM odometrix.vehicles WHERE id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
@@ -232,8 +232,8 @@ pub fn start_vehicle_artwork_repair_worker(
 ) {
     tokio::spawn(async move {
         let vehicle_ids = sqlx::query_scalar::<_, Uuid>(
-            "SELECT v.id FROM riviamigo.vehicles v
-             JOIN riviamigo.vehicle_credentials c ON c.vehicle_id = v.id
+            "SELECT v.id FROM odometrix.vehicles v
+             JOIN odometrix.vehicle_credentials c ON c.vehicle_id = v.id
              WHERE v.rivian_vehicle_id NOT LIKE 'demo-%'
                AND NOT v.collection_paused",
         )

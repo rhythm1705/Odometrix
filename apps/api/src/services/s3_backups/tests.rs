@@ -20,16 +20,16 @@ fn normalizes_keys_and_locators() {
 #[ignore = "requires a disposable Garage instance"]
 async fn garage_upload_list_download_delete_round_trip() {
     let settings = S3Settings {
-        endpoint: std::env::var("RIVIAMIGO_TEST_S3_ENDPOINT").expect("test endpoint"),
-        region: std::env::var("RIVIAMIGO_TEST_S3_REGION").unwrap_or_else(|_| "garage".into()),
-        bucket: std::env::var("RIVIAMIGO_TEST_S3_BUCKET").expect("test bucket"),
+        endpoint: std::env::var("ODOMETRIX_TEST_S3_ENDPOINT").expect("test endpoint"),
+        region: std::env::var("ODOMETRIX_TEST_S3_REGION").unwrap_or_else(|_| "garage".into()),
+        bucket: std::env::var("ODOMETRIX_TEST_S3_BUCKET").expect("test bucket"),
         prefix: format!("integration/{}", Uuid::new_v4()),
-        access_key: std::env::var("RIVIAMIGO_TEST_S3_ACCESS_KEY").expect("test access key"),
-        secret_key: std::env::var("RIVIAMIGO_TEST_S3_SECRET_KEY").expect("test secret key"),
+        access_key: std::env::var("ODOMETRIX_TEST_S3_ACCESS_KEY").expect("test access key"),
+        secret_key: std::env::var("ODOMETRIX_TEST_S3_SECRET_KEY").expect("test secret key"),
         policy: crate::services::s3_transport::S3Policy {
             development_origin: Some(
                 url::Url::parse(
-                    &std::env::var("RIVIAMIGO_TEST_S3_ENDPOINT").expect("test endpoint"),
+                    &std::env::var("ODOMETRIX_TEST_S3_ENDPOINT").expect("test endpoint"),
                 )
                 .unwrap(),
             ),

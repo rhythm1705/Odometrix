@@ -161,7 +161,7 @@ async fn store_fuel_prices(
     let grades: Vec<&str> = rows.iter().map(|row| row.1).collect();
     let prices: Vec<f64> = rows.iter().map(|row| row.2).collect();
     sqlx::query(
-        "INSERT INTO riviamigo.fuel_price_months (month, grade, price_usd_per_gallon, fetched_at)
+        "INSERT INTO odometrix.fuel_price_months (month, grade, price_usd_per_gallon, fetched_at)
          SELECT month, grade, price, now()
          FROM UNNEST($1::date[], $2::text[], $3::float8[]) AS incoming(month, grade, price)
          ON CONFLICT (month, grade) DO UPDATE SET
@@ -219,7 +219,7 @@ pub(super) async fn claim_fuel_price_refresh<'e>(
     observed_last_attempt_at: Option<DateTime<Utc>>,
 ) -> Result<bool, AppError> {
     let claimed = sqlx::query_scalar::<_, String>(
-        r#"INSERT INTO riviamigo.external_connection_activity AS activity
+        r#"INSERT INTO odometrix.external_connection_activity AS activity
              (connection_id, last_attempt_at, usage_date, request_count)
            VALUES ($1, now(), CURRENT_DATE, 1)
            ON CONFLICT (connection_id) DO UPDATE SET
@@ -257,7 +257,7 @@ async fn refresh_fuel_prices_if_stale(
     let (last_attempt_at, last_success_at, last_error) =
         sqlx::query_as::<_, (Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<String>)>(
             "SELECT last_attempt_at, last_success_at, last_error
-         FROM riviamigo.external_connection_activity
+         FROM odometrix.external_connection_activity
          WHERE connection_id = $1",
         )
         .bind(connections::FUEL_PRICES)
@@ -265,7 +265,7 @@ async fn refresh_fuel_prices_if_stale(
         .await?
         .unwrap_or((None, None, None));
     let last_stored_at = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
-        "SELECT MAX(fetched_at) FROM riviamigo.fuel_price_months",
+        "SELECT MAX(fetched_at) FROM odometrix.fuel_price_months",
     )
     .fetch_one(pool)
     .await?;
@@ -361,7 +361,7 @@ pub async fn fuel_prices(pool: &PgPool, age_key: &str) -> Result<FuelPrices, App
                 MAX(price_usd_per_gallon) FILTER (WHERE grade = 'regular') AS regular_usd,
                 MAX(price_usd_per_gallon) FILTER (WHERE grade = 'premium') AS premium_usd,
                 MAX(fetched_at) AS fetched_at
-         FROM riviamigo.fuel_price_months
+         FROM odometrix.fuel_price_months
          GROUP BY month
          ORDER BY month",
     )

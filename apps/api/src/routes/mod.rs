@@ -79,7 +79,7 @@ async fn log_server_errors(
 
     if path.starts_with("/v1/") || path.starts_with("/v2/") {
         response.headers_mut().insert(
-            "x-riviamigo-ratelimit-class",
+            "x-odometrix-ratelimit-class",
             HeaderValue::from_static(limiter_class),
         );
 
@@ -91,11 +91,11 @@ async fn log_server_errors(
             }
             if !response
                 .headers()
-                .contains_key("x-riviamigo-ratelimit-reset")
+                .contains_key("x-odometrix-ratelimit-reset")
             {
                 response
                     .headers_mut()
-                    .insert("x-riviamigo-ratelimit-reset", after);
+                    .insert("x-odometrix-ratelimit-reset", after);
             }
         }
     }
@@ -104,10 +104,10 @@ async fn log_server_errors(
         // Mark API-originated throttles so clients can differentiate from edge (nginx) limits.
         if !response
             .headers()
-            .contains_key("x-riviamigo-ratelimit-source")
+            .contains_key("x-odometrix-ratelimit-source")
         {
             response.headers_mut().insert(
-                "x-riviamigo-ratelimit-source",
+                "x-odometrix-ratelimit-source",
                 HeaderValue::from_static("api"),
             );
         }
@@ -171,7 +171,7 @@ pub fn build_router(state: AppState) -> Router {
             http::header::ACCEPT,
             http::header::IF_MATCH,
             http::HeaderName::from_static("x-theme-preferences-if-match"),
-            http::HeaderName::from_static("x-riviamigo-auth-mode"),
+            http::HeaderName::from_static("x-odometrix-auth-mode"),
         ]))
         .expose_headers([http::header::ETAG])
         .allow_credentials(true);

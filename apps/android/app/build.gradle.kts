@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.android"
+    namespace = "app.odometrix.android"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.riviamigo.android"
+        applicationId = "app.odometrix.android"
         minSdk = 29
         targetSdk = 37
         versionCode = 1

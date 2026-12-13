@@ -112,7 +112,7 @@ async fn dispatch_cloud_worker(
 ) -> WorkerExit {
     let row = match sqlx::query_as::<_, VehicleDispatchRow>(
         "SELECT provider, connection_mode, provider_vehicle_id, vin, capabilities
-         FROM riviamigo.vehicles
+         FROM odometrix.vehicles
          WHERE id = $1",
     )
     .bind(vehicle_id)
@@ -148,7 +148,7 @@ async fn dispatch_cloud_worker(
         return WorkerExit::NeedsAction;
     };
     let blob: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT encrypted_credentials FROM riviamigo.vehicle_connections WHERE vehicle_id = $1",
+        "SELECT encrypted_credentials FROM odometrix.vehicle_connections WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(&pool)
@@ -208,7 +208,7 @@ async fn dispatch_cloud_worker(
 async fn collection_paused(pool: sqlx::PgPool, vehicle_id: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>(
         "SELECT COALESCE(
-             (SELECT collection_paused FROM riviamigo.vehicles WHERE id = $1),
+             (SELECT collection_paused FROM odometrix.vehicles WHERE id = $1),
              FALSE
          )",
     )

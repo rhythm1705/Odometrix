@@ -33,7 +33,7 @@ fn resolved_image_url_keeps_a_first_party_path_when_local_file_is_missing() {
         rivian_raw_event_retention_days: 7,
         rivian_persist_raw_events: true,
         rivian_suppress_duplicate_telemetry: true,
-        riviamigo_env: None,
+        odometrix_env: None,
         cookie_insecure: None,
         allow_insecure_lan_http_auth: false,
         rate_limit: crate::config::RateLimitConfig::default(),

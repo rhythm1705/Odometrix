@@ -267,9 +267,9 @@ pub fn validate_return_to(value: Option<&str>) -> Result<String, AppError> {
             "return_to must be a relative application path".into(),
         ));
     }
-    let parsed = Url::parse(&format!("http://riviamigo.invalid{value}"))
+    let parsed = Url::parse(&format!("http://odometrix.invalid{value}"))
         .map_err(|_| AppError::Validation("invalid return_to".into()))?;
-    if parsed.host_str() != Some("riviamigo.invalid") {
+    if parsed.host_str() != Some("odometrix.invalid") {
         return Err(AppError::Validation("return_to must be internal".into()));
     }
     // Canonicalize dot segments while keeping valid in-app query and fragment
@@ -932,7 +932,7 @@ mod tests {
             oidc_enabled: true,
             password_login_enabled: true,
             issuer_url: Some("https://issuer.example".into()),
-            public_base_url: Some("https://riviamigo.example".into()),
+            public_base_url: Some("https://odometrix.example".into()),
             client_id: Some("client".into()),
             client_secret: Some("secret".into()),
             button_label: "Sign in with SSO".into(),

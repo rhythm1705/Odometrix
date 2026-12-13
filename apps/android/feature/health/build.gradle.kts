@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.feature.health"
+    namespace = "app.odometrix.feature.health"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

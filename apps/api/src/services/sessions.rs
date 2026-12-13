@@ -10,7 +10,7 @@ pub async fn require_enabled_session(pool: &PgPool, claims: &Claims) -> Result<(
         return Err(AppError::Unauthorized);
     }
     let enabled =
-        sqlx::query_scalar::<_, bool>("SELECT NOT is_disabled FROM riviamigo.users WHERE id = $1")
+        sqlx::query_scalar::<_, bool>("SELECT NOT is_disabled FROM odometrix.users WHERE id = $1")
             .bind(claims.sub)
             .fetch_optional(pool)
             .await?
@@ -25,9 +25,9 @@ pub async fn require_enabled_session(pool: &PgPool, claims: &Claims) -> Result<(
     // Old JWTs have no sid and expire within the existing 15-minute lifetime.
     if let Some(sid) = claims.sid {
         let active: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM riviamigo.session_families f
+            "SELECT EXISTS(SELECT 1 FROM odometrix.session_families f
              WHERE f.id=$1 AND f.user_id=$2 AND f.revoked_at IS NULL
-               AND EXISTS(SELECT 1 FROM riviamigo.refresh_tokens t
+               AND EXISTS(SELECT 1 FROM odometrix.refresh_tokens t
                  WHERE t.family_id=f.id AND t.revoked_at IS NULL AND t.expires_at > now()))",
         )
         .bind(sid)
@@ -47,12 +47,12 @@ pub async fn revoke_family(
     family_id: Uuid,
 ) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE riviamigo.session_families SET revoked_at=COALESCE(revoked_at, now()) WHERE id=$1",
+        "UPDATE odometrix.session_families SET revoked_at=COALESCE(revoked_at, now()) WHERE id=$1",
     )
     .bind(family_id)
     .execute(&mut **tx)
     .await?;
-    sqlx::query("UPDATE riviamigo.refresh_tokens SET revoked_at=COALESCE(revoked_at, now()) WHERE family_id=$1")
+    sqlx::query("UPDATE odometrix.refresh_tokens SET revoked_at=COALESCE(revoked_at, now()) WHERE family_id=$1")
         .bind(family_id).execute(&mut **tx).await?;
     Ok(())
 }
@@ -64,7 +64,7 @@ pub async fn revoke_user_sessions(
     // Match refresh's family-before-token lock order. A rotation which wins the
     // lock finishes first, then its new descendant is revoked in this snapshot.
     let families: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM riviamigo.session_families WHERE user_id=$1 ORDER BY id FOR UPDATE",
+        "SELECT id FROM odometrix.session_families WHERE user_id=$1 ORDER BY id FOR UPDATE",
     )
     .bind(user_id)
     .fetch_all(&mut **tx)

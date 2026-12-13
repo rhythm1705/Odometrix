@@ -20,7 +20,7 @@ async fn run() -> Result<()> {
 async fn backfill_trip_odometer_endpoints(pool: &PgPool) -> Result<()> {
     let trips = sqlx::query!(
         r#"SELECT id, vehicle_id
-           FROM riviamigo.trips
+           FROM odometrix.trips
            ORDER BY started_at"#
     )
     .fetch_all(pool)
@@ -54,7 +54,7 @@ async fn backfill_trip_odometer_endpoints(pool: &PgPool) -> Result<()> {
         .await?;
 
         sqlx::query!(
-            r#"UPDATE riviamigo.trips
+            r#"UPDATE odometrix.trips
                SET start_odometer_mi = COALESCE($2, start_odometer_mi),
                    end_odometer_mi = COALESCE($3, end_odometer_mi),
                    start_position_ts = COALESCE($4, start_position_ts),

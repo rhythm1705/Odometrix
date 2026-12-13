@@ -101,7 +101,7 @@ async fn update_session_from_summary(
 
     sqlx::query(
         r#"
-        UPDATE riviamigo.charge_sessions
+        UPDATE odometrix.charge_sessions
         SET
             api_started_at = CASE
                 WHEN $2::timestamptz IS NULL THEN api_started_at
@@ -241,7 +241,7 @@ async fn insert_api_only_session(
 
     let inserted = sqlx::query_scalar::<_, Uuid>(
         r#"
-        INSERT INTO riviamigo.charge_sessions
+        INSERT INTO odometrix.charge_sessions
             (
                 vehicle_id,
                 started_at,
@@ -331,7 +331,7 @@ pub async fn upsert_external_aliases(
     for alias in aliases {
         let result = sqlx::query(
             r#"
-            INSERT INTO riviamigo.charge_session_external_aliases (
+            INSERT INTO odometrix.charge_session_external_aliases (
                 charge_session_id,
                 external_id,
                 alias_kind,
@@ -344,35 +344,35 @@ pub async fn upsert_external_aliases(
             VALUES ($1,$2,$3,$4,now(),now(),$5,$6)
             ON CONFLICT (charge_session_id, external_id) DO UPDATE
             SET alias_kind = CASE
-                    WHEN riviamigo.charge_session_external_aliases.alias_kind = 'legacy'
+                    WHEN odometrix.charge_session_external_aliases.alias_kind = 'legacy'
                          AND EXCLUDED.alias_kind <> 'legacy'
                     THEN EXCLUDED.alias_kind
-                    ELSE riviamigo.charge_session_external_aliases.alias_kind
+                    ELSE odometrix.charge_session_external_aliases.alias_kind
                 END,
                 transaction_id_grouping_key = COALESCE(
                     EXCLUDED.transaction_id_grouping_key,
-                    riviamigo.charge_session_external_aliases.transaction_id_grouping_key
+                    odometrix.charge_session_external_aliases.transaction_id_grouping_key
                 ),
                 last_seen_at = GREATEST(
-                    riviamigo.charge_session_external_aliases.last_seen_at,
+                    odometrix.charge_session_external_aliases.last_seen_at,
                     EXCLUDED.last_seen_at
                 ),
-                latest_payload_id = COALESCE(EXCLUDED.latest_payload_id, riviamigo.charge_session_external_aliases.latest_payload_id),
+                latest_payload_id = COALESCE(EXCLUDED.latest_payload_id, odometrix.charge_session_external_aliases.latest_payload_id),
                 latest_payload_captured_at = COALESCE(
                     EXCLUDED.latest_payload_captured_at,
-                    riviamigo.charge_session_external_aliases.latest_payload_captured_at
+                    odometrix.charge_session_external_aliases.latest_payload_captured_at
                 )
             WHERE (
-                (riviamigo.charge_session_external_aliases.alias_kind = 'legacy'
+                (odometrix.charge_session_external_aliases.alias_kind = 'legacy'
                     AND EXCLUDED.alias_kind <> 'legacy')
                 OR (EXCLUDED.transaction_id_grouping_key IS NOT NULL
-                    AND riviamigo.charge_session_external_aliases.transaction_id_grouping_key
+                    AND odometrix.charge_session_external_aliases.transaction_id_grouping_key
                         IS DISTINCT FROM EXCLUDED.transaction_id_grouping_key)
                 OR (EXCLUDED.latest_payload_id IS NOT NULL
-                    AND riviamigo.charge_session_external_aliases.latest_payload_id
+                    AND odometrix.charge_session_external_aliases.latest_payload_id
                         IS DISTINCT FROM EXCLUDED.latest_payload_id)
                 OR (EXCLUDED.latest_payload_captured_at IS NOT NULL
-                    AND riviamigo.charge_session_external_aliases.latest_payload_captured_at
+                    AND odometrix.charge_session_external_aliases.latest_payload_captured_at
                         IS DISTINCT FROM EXCLUDED.latest_payload_captured_at)
             )
             "#,
@@ -396,7 +396,7 @@ pub async fn finalize_charge_session_aliases(pool: &PgPool, charge_session_id: U
     let alias_rows = sqlx::query_as::<_, AliasRow>(
         r#"
         SELECT external_id, alias_kind
-        FROM riviamigo.charge_session_external_aliases
+        FROM odometrix.charge_session_external_aliases
         WHERE charge_session_id = $1
         "#,
     )
@@ -419,13 +419,13 @@ pub async fn finalize_charge_session_aliases(pool: &PgPool, charge_session_id: U
     // failure.  Canonicalization will merge the rows and can promote the
     // preferred ID once the duplicate row is gone.
     sqlx::query(
-        "UPDATE riviamigo.charge_sessions
+        "UPDATE odometrix.charge_sessions
          SET rivian_session_id = $2
          WHERE id = $1
            AND rivian_session_id IS DISTINCT FROM $2
            AND NOT EXISTS (
                    SELECT 1
-                   FROM riviamigo.charge_sessions existing
+                   FROM odometrix.charge_sessions existing
                    WHERE existing.rivian_session_id = $2
                      AND existing.id <> $1
                )",
@@ -455,7 +455,7 @@ pub async fn backfill_charge_session_sources(
 ) -> Result<u64> {
     let result = sqlx::query(
         r#"
-        UPDATE riviamigo.charge_sessions
+        UPDATE odometrix.charge_sessions
         SET source = COALESCE(source, 'telemetry'),
             data_confidence = CASE
                 WHEN COALESCE(source, 'telemetry') = 'telemetry+rivian_api' THEN 'telemetry_enriched'
@@ -497,7 +497,7 @@ pub async fn backfill_charge_session_aliases_from_rows(
     let rows = sqlx::query_as::<_, BackfillAliasSeedRow>(
         r#"
         SELECT id, rivian_session_id, rivian_meta
-        FROM riviamigo.charge_sessions
+        FROM odometrix.charge_sessions
         WHERE ($1::uuid IS NULL OR vehicle_id = $1)
           AND (rivian_session_id IS NOT NULL OR rivian_meta IS NOT NULL)
         "#,
@@ -811,8 +811,8 @@ pub async fn replay_charge_payload_summaries(
     let payloads = sqlx::query_as::<_, PayloadReplayRow>(
         r#"
         SELECT p.id, p.vehicle_id, v.rivian_vehicle_id, p.captured_at, p.payload
-        FROM riviamigo.rivian_charge_payloads p
-        JOIN riviamigo.vehicles v ON v.id = p.vehicle_id
+        FROM odometrix.rivian_charge_payloads p
+        JOIN odometrix.vehicles v ON v.id = p.vehicle_id
         WHERE p.operation = 'getCompletedSessionSummaries'
           AND ($1::uuid IS NULL OR p.vehicle_id = $1)
         ORDER BY p.captured_at ASC, p.id ASC
@@ -861,7 +861,7 @@ pub async fn replay_charge_payload_summaries(
         .await?
         {
             sqlx::query(
-                "UPDATE riviamigo.rivian_charge_payloads
+                "UPDATE odometrix.rivian_charge_payloads
                  SET charge_session_id = $2
                  WHERE id = $1",
             )
@@ -924,9 +924,9 @@ pub async fn reassign_misattributed_api_sessions(
     let candidates = sqlx::query_as::<_, ReassignmentCandidateRow>(
         r#"
         SELECT cs.id, owner.id AS owner_vehicle_id
-        FROM riviamigo.charge_sessions cs
-        JOIN riviamigo.vehicles current_vehicle ON current_vehicle.id = cs.vehicle_id
-        JOIN riviamigo.vehicles owner
+        FROM odometrix.charge_sessions cs
+        JOIN odometrix.vehicles current_vehicle ON current_vehicle.id = cs.vehicle_id
+        JOIN odometrix.vehicles owner
           ON owner.user_id = current_vehicle.user_id
          AND owner.rivian_vehicle_id = cs.rivian_vehicle_id
         WHERE cs.source = $2
@@ -950,7 +950,7 @@ pub async fn reassign_misattributed_api_sessions(
         // session ID, is skipped instead of failing the whole repair.
         let moved = sqlx::query(
             r#"
-            UPDATE riviamigo.charge_sessions cs
+            UPDATE odometrix.charge_sessions cs
             SET vehicle_id = $2
             WHERE cs.id = $1
               AND cs.source = $3
@@ -958,7 +958,7 @@ pub async fn reassign_misattributed_api_sessions(
                   SELECT 1 FROM timeseries.telemetry t WHERE t.charge_session_id = cs.id
               )
               AND NOT EXISTS (
-                  SELECT 1 FROM riviamigo.rivian_charge_curve_points p
+                  SELECT 1 FROM odometrix.rivian_charge_curve_points p
                   WHERE p.charge_session_id = cs.id
               )
               AND NOT EXISTS (
@@ -969,7 +969,7 @@ pub async fn reassign_misattributed_api_sessions(
                   cs.rivian_session_id IS NOT NULL
                   OR NOT EXISTS (
                       SELECT 1
-                      FROM riviamigo.charge_sessions existing
+                      FROM odometrix.charge_sessions existing
                       WHERE existing.vehicle_id = $2
                         AND existing.started_at = cs.started_at
                         AND existing.rivian_session_id IS NULL
@@ -1016,10 +1016,10 @@ pub async fn diagnose_charge_sessions(
         SELECT COUNT(*)::int8
         FROM (
             SELECT transaction_id_grouping_key
-            FROM riviamigo.charge_session_external_aliases
+            FROM odometrix.charge_session_external_aliases
             WHERE transaction_id_grouping_key IS NOT NULL
               AND ($1::uuid IS NULL OR charge_session_id IN (
-                    SELECT id FROM riviamigo.charge_sessions WHERE vehicle_id = $1
+                    SELECT id FROM odometrix.charge_sessions WHERE vehicle_id = $1
               ))
             GROUP BY transaction_id_grouping_key
             HAVING COUNT(DISTINCT charge_session_id) > 1
@@ -1033,8 +1033,8 @@ pub async fn diagnose_charge_sessions(
     let api_telemetry_overlap_pairs = sqlx::query_scalar::<_, i64>(
         r#"
         SELECT COUNT(*)::int8
-        FROM riviamigo.charge_sessions api
-        JOIN riviamigo.charge_sessions live
+        FROM odometrix.charge_sessions api
+        JOIN odometrix.charge_sessions live
           ON api.vehicle_id = live.vehicle_id
          AND api.id < live.id
          AND api.started_at <= COALESCE(live.ended_at, live.started_at)
@@ -1085,7 +1085,7 @@ pub async fn diagnose_charge_sessions(
             GROUP BY vehicle_id
         )
         SELECT COUNT(DISTINCT COALESCE(payload.rivian_transaction_id, payload.payload ->> 'transactionId'))::int8
-        FROM riviamigo.rivian_charge_payloads payload
+        FROM odometrix.rivian_charge_payloads payload
         JOIN telemetry_window tw ON tw.vehicle_id = payload.vehicle_id
         WHERE payload.operation = 'getCompletedSessionSummaries'
           AND payload.charge_session_id IS NULL
@@ -1105,7 +1105,7 @@ pub async fn diagnose_charge_sessions(
             GROUP BY vehicle_id
         )
         SELECT COUNT(DISTINCT COALESCE(payload.rivian_transaction_id, payload.payload ->> 'transactionId'))::int8
-        FROM riviamigo.rivian_charge_payloads payload
+        FROM odometrix.rivian_charge_payloads payload
         LEFT JOIN telemetry_window tw ON tw.vehicle_id = payload.vehicle_id
         WHERE payload.operation = 'getCompletedSessionSummaries'
           AND payload.charge_session_id IS NULL
@@ -1124,8 +1124,8 @@ pub async fn diagnose_charge_sessions(
     let canonical_overlap_pairs = sqlx::query_scalar::<_, i64>(
         r#"
         SELECT COUNT(*)::int8
-        FROM riviamigo.charge_sessions a
-        JOIN riviamigo.charge_sessions b
+        FROM odometrix.charge_sessions a
+        JOIN odometrix.charge_sessions b
           ON a.vehicle_id = b.vehicle_id
          AND a.id < b.id
          AND a.started_at <= COALESCE(b.ended_at, b.started_at)
@@ -1138,7 +1138,7 @@ pub async fn diagnose_charge_sessions(
     .await?;
 
     let null_source_rows = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*)::int8 FROM riviamigo.charge_sessions WHERE ($1::uuid IS NULL OR vehicle_id = $1) AND source IS NULL",
+        "SELECT COUNT(*)::int8 FROM odometrix.charge_sessions WHERE ($1::uuid IS NULL OR vehicle_id = $1) AND source IS NULL",
     )
     .bind(vehicle_id)
     .fetch_one(pool)
@@ -1147,8 +1147,8 @@ pub async fn diagnose_charge_sessions(
     let misattributed_sessions = sqlx::query_scalar::<_, i64>(
         r#"
         SELECT COUNT(*)::int8
-        FROM riviamigo.charge_sessions cs
-        JOIN riviamigo.vehicles v ON v.id = cs.vehicle_id
+        FROM odometrix.charge_sessions cs
+        JOIN odometrix.vehicles v ON v.id = cs.vehicle_id
         WHERE ($1::uuid IS NULL OR cs.vehicle_id = $1)
           AND cs.rivian_vehicle_id IS NOT NULL
           AND cs.rivian_vehicle_id <> v.rivian_vehicle_id
@@ -1161,8 +1161,8 @@ pub async fn diagnose_charge_sessions(
     let other_vehicle_api_sessions = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
         r#"
             SELECT COUNT(*)::int8
-            FROM riviamigo.charge_sessions cs
-            JOIN riviamigo.vehicles v ON v.id = cs.vehicle_id
+            FROM odometrix.charge_sessions cs
+            JOIN odometrix.vehicles v ON v.id = cs.vehicle_id
             WHERE ($1::uuid IS NULL OR cs.vehicle_id = $1)
               AND {OTHER_VEHICLE_API_SESSION_CONDITION}
             "#
@@ -1201,7 +1201,7 @@ pub async fn canonicalize_charge_sessions(
         vec![vehicle_id]
     } else {
         sqlx::query_scalar::<_, Uuid>(
-            "SELECT DISTINCT vehicle_id FROM riviamigo.charge_sessions ORDER BY vehicle_id",
+            "SELECT DISTINCT vehicle_id FROM odometrix.charge_sessions ORDER BY vehicle_id",
         )
         .fetch_all(pool)
         .await?
@@ -1217,7 +1217,7 @@ pub async fn canonicalize_charge_sessions(
                 api_started_at,
                 api_ended_at,
                 source
-            FROM riviamigo.charge_sessions
+            FROM odometrix.charge_sessions
             WHERE vehicle_id = $1
             ORDER BY started_at, id
             "#,
@@ -1232,9 +1232,9 @@ pub async fn canonicalize_charge_sessions(
         let aliases = sqlx::query_as::<_, CanonicalAliasRow>(
             r#"
             SELECT charge_session_id, external_id, alias_kind, transaction_id_grouping_key
-            FROM riviamigo.charge_session_external_aliases
+            FROM odometrix.charge_session_external_aliases
             WHERE charge_session_id IN (
-                SELECT id FROM riviamigo.charge_sessions WHERE vehicle_id = $1
+                SELECT id FROM odometrix.charge_sessions WHERE vehicle_id = $1
             )
             "#,
         )
@@ -1408,7 +1408,7 @@ pub async fn canonicalize_charge_sessions(
                 .rows_affected();
 
                 stats.curve_point_restamps += sqlx::query(
-                    "UPDATE riviamigo.rivian_charge_curve_points SET charge_session_id = $1 WHERE charge_session_id = $2",
+                    "UPDATE odometrix.rivian_charge_curve_points SET charge_session_id = $1 WHERE charge_session_id = $2",
                 )
                 .bind(canonical.id)
                 .bind(duplicate.id)
@@ -1417,7 +1417,7 @@ pub async fn canonicalize_charge_sessions(
                 .rows_affected();
 
                 stats.payload_restamps += sqlx::query(
-                    "UPDATE riviamigo.rivian_charge_payloads SET charge_session_id = $1 WHERE charge_session_id = $2",
+                    "UPDATE odometrix.rivian_charge_payloads SET charge_session_id = $1 WHERE charge_session_id = $2",
                 )
                 .bind(canonical.id)
                 .bind(duplicate.id)
@@ -1427,7 +1427,7 @@ pub async fn canonicalize_charge_sessions(
 
                 stats.annotation_restamps += sqlx::query(
                     r#"
-                    INSERT INTO riviamigo.charge_session_user_annotations (
+                    INSERT INTO odometrix.charge_session_user_annotations (
                         charge_session_id,
                         user_id,
                         geofence_id,
@@ -1450,17 +1450,17 @@ pub async fn canonicalize_charge_sessions(
                         cost_usd,
                         currency_code,
                         computed_at
-                    FROM riviamigo.charge_session_user_annotations
+                    FROM odometrix.charge_session_user_annotations
                     WHERE charge_session_id = $2
                     ON CONFLICT (charge_session_id, user_id) DO UPDATE
-                    SET geofence_id = COALESCE(riviamigo.charge_session_user_annotations.geofence_id, EXCLUDED.geofence_id),
-                        address_id = COALESCE(riviamigo.charge_session_user_annotations.address_id, EXCLUDED.address_id),
-                        is_home = COALESCE(riviamigo.charge_session_user_annotations.is_home, EXCLUDED.is_home),
-                        cost_profile_id = COALESCE(riviamigo.charge_session_user_annotations.cost_profile_id, EXCLUDED.cost_profile_id),
-                        cost_method = COALESCE(riviamigo.charge_session_user_annotations.cost_method, EXCLUDED.cost_method),
-                        cost_usd = COALESCE(riviamigo.charge_session_user_annotations.cost_usd, EXCLUDED.cost_usd),
-                        currency_code = COALESCE(riviamigo.charge_session_user_annotations.currency_code, EXCLUDED.currency_code),
-                        computed_at = COALESCE(riviamigo.charge_session_user_annotations.computed_at, EXCLUDED.computed_at),
+                    SET geofence_id = COALESCE(odometrix.charge_session_user_annotations.geofence_id, EXCLUDED.geofence_id),
+                        address_id = COALESCE(odometrix.charge_session_user_annotations.address_id, EXCLUDED.address_id),
+                        is_home = COALESCE(odometrix.charge_session_user_annotations.is_home, EXCLUDED.is_home),
+                        cost_profile_id = COALESCE(odometrix.charge_session_user_annotations.cost_profile_id, EXCLUDED.cost_profile_id),
+                        cost_method = COALESCE(odometrix.charge_session_user_annotations.cost_method, EXCLUDED.cost_method),
+                        cost_usd = COALESCE(odometrix.charge_session_user_annotations.cost_usd, EXCLUDED.cost_usd),
+                        currency_code = COALESCE(odometrix.charge_session_user_annotations.currency_code, EXCLUDED.currency_code),
+                        computed_at = COALESCE(odometrix.charge_session_user_annotations.computed_at, EXCLUDED.computed_at),
                         updated_at = now()
                     "#,
                 )
@@ -1472,7 +1472,7 @@ pub async fn canonicalize_charge_sessions(
 
                 stats.alias_rows_rehomed += sqlx::query(
                     r#"
-                    INSERT INTO riviamigo.charge_session_external_aliases (
+                    INSERT INTO odometrix.charge_session_external_aliases (
                         charge_session_id,
                         external_id,
                         alias_kind,
@@ -1491,31 +1491,31 @@ pub async fn canonicalize_charge_sessions(
                         last_seen_at,
                         latest_payload_id,
                         latest_payload_captured_at
-                    FROM riviamigo.charge_session_external_aliases
+                    FROM odometrix.charge_session_external_aliases
                     WHERE charge_session_id = $2
                     ON CONFLICT (charge_session_id, external_id) DO UPDATE
                     SET alias_kind = CASE
-                            WHEN riviamigo.charge_session_external_aliases.alias_kind = 'legacy'
+                            WHEN odometrix.charge_session_external_aliases.alias_kind = 'legacy'
                                  AND EXCLUDED.alias_kind <> 'legacy'
                             THEN EXCLUDED.alias_kind
-                            ELSE riviamigo.charge_session_external_aliases.alias_kind
+                            ELSE odometrix.charge_session_external_aliases.alias_kind
                         END,
                         transaction_id_grouping_key = COALESCE(
                             EXCLUDED.transaction_id_grouping_key,
-                            riviamigo.charge_session_external_aliases.transaction_id_grouping_key
+                            odometrix.charge_session_external_aliases.transaction_id_grouping_key
                         ),
                         first_seen_at = LEAST(
-                            riviamigo.charge_session_external_aliases.first_seen_at,
+                            odometrix.charge_session_external_aliases.first_seen_at,
                             EXCLUDED.first_seen_at
                         ),
                         last_seen_at = GREATEST(
-                            riviamigo.charge_session_external_aliases.last_seen_at,
+                            odometrix.charge_session_external_aliases.last_seen_at,
                             EXCLUDED.last_seen_at
                         ),
-                        latest_payload_id = COALESCE(EXCLUDED.latest_payload_id, riviamigo.charge_session_external_aliases.latest_payload_id),
+                        latest_payload_id = COALESCE(EXCLUDED.latest_payload_id, odometrix.charge_session_external_aliases.latest_payload_id),
                         latest_payload_captured_at = COALESCE(
                             EXCLUDED.latest_payload_captured_at,
-                            riviamigo.charge_session_external_aliases.latest_payload_captured_at
+                            odometrix.charge_session_external_aliases.latest_payload_captured_at
                         ),
                         updated_at = now()
                     "#,
@@ -1527,7 +1527,7 @@ pub async fn canonicalize_charge_sessions(
                 .rows_affected();
 
                 sqlx::query(
-                    "DELETE FROM riviamigo.charge_session_external_aliases WHERE charge_session_id = $1",
+                    "DELETE FROM odometrix.charge_session_external_aliases WHERE charge_session_id = $1",
                 )
                 .bind(duplicate.id)
                 .execute(pool)
@@ -1535,7 +1535,7 @@ pub async fn canonicalize_charge_sessions(
 
                 sqlx::query(
                     r#"
-                    UPDATE riviamigo.charge_sessions canonical
+                    UPDATE odometrix.charge_sessions canonical
                     SET
                         source_location_lat = COALESCE(canonical.source_location_lat, duplicate.source_location_lat, canonical.location_lat, duplicate.location_lat),
                         source_location_lng = COALESCE(canonical.source_location_lng, duplicate.source_location_lng, canonical.location_lng, duplicate.location_lng),
@@ -1639,7 +1639,7 @@ pub async fn canonicalize_charge_sessions(
                         live_range_added_km = COALESCE(canonical.live_range_added_km, duplicate.live_range_added_km),
                         live_power_kw = COALESCE(canonical.live_power_kw, duplicate.live_power_kw),
                         live_charge_rate_kph = COALESCE(canonical.live_charge_rate_kph, duplicate.live_charge_rate_kph)
-                    FROM riviamigo.charge_sessions duplicate
+                    FROM odometrix.charge_sessions duplicate
                     WHERE canonical.id = $1
                       AND duplicate.id = $2
                     "#,
@@ -1649,7 +1649,7 @@ pub async fn canonicalize_charge_sessions(
                 .execute(pool)
                 .await?;
 
-                sqlx::query("DELETE FROM riviamigo.charge_sessions WHERE id = $1")
+                sqlx::query("DELETE FROM odometrix.charge_sessions WHERE id = $1")
                     .bind(duplicate.id)
                     .execute(pool)
                     .await?;
@@ -1658,7 +1658,7 @@ pub async fn canonicalize_charge_sessions(
 
             sqlx::query(
                 r#"
-                UPDATE riviamigo.charge_sessions
+                UPDATE odometrix.charge_sessions
                 SET started_at = $2,
                     ended_at = $3,
                     api_started_at = $4,

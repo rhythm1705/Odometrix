@@ -25,7 +25,7 @@ async fn resolve_usable_new_wh(
     vehicle_id: uuid::Uuid,
 ) -> Result<Option<f64>, crate::errors::AppError> {
     let stored: Option<f64> =
-        sqlx::query_scalar("SELECT battery_capacity_wh FROM riviamigo.vehicles WHERE id = $1")
+        sqlx::query_scalar("SELECT battery_capacity_wh FROM odometrix.vehicles WHERE id = $1")
             .bind(vehicle_id)
             .fetch_optional(pool)
             .await?
@@ -270,7 +270,7 @@ async fn get_health(
         "SELECT COUNT(*) AS charge_count,
                 SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)) AS total_added_kwh,
                 SUM(GREATEST(COALESCE(kwh_added, energy_added_wh / 1000.0), COALESCE(energy_used_wh / 1000.0, 0))) AS total_used_kwh
-         FROM riviamigo.charge_sessions
+         FROM odometrix.charge_sessions
          WHERE vehicle_id=$1 AND COALESCE(kwh_added, energy_added_wh / 1000.0) > 0.01",
         vid
     )
@@ -321,7 +321,7 @@ async fn get_mileage(
     let (from, to) = resolve_time_bounds(p.from, p.to, p.lifetime.unwrap_or(false), 730);
     let usable_new_wh = resolve_usable_new_wh(&state.pool, vid).await?;
     let vehicle_model: Option<String> =
-        sqlx::query_scalar("SELECT model FROM riviamigo.vehicles WHERE id = $1")
+        sqlx::query_scalar("SELECT model FROM odometrix.vehicles WHERE id = $1")
             .bind(vid)
             .fetch_optional(&state.pool)
             .await?;
@@ -488,7 +488,7 @@ mod tests {
             rivian_raw_event_retention_days: 7,
             rivian_persist_raw_events: true,
             rivian_suppress_duplicate_telemetry: true,
-            riviamigo_env: None,
+            odometrix_env: None,
             cookie_insecure: None,
             allow_insecure_lan_http_auth: false,
             rate_limit: crate::config::RateLimitConfig::default(),

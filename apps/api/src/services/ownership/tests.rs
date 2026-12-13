@@ -343,7 +343,7 @@ async fn fuel_price_refresh_claim_admits_one_refresh_per_observed_attempt() {
     let connection_id = format!("test-fuel-claim-{}", uuid::Uuid::new_v4());
     let last_attempt = || {
         sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
-            "SELECT last_attempt_at FROM riviamigo.external_connection_activity
+            "SELECT last_attempt_at FROM odometrix.external_connection_activity
              WHERE connection_id = $1",
         )
         .bind(&connection_id)
@@ -363,7 +363,7 @@ async fn fuel_price_refresh_claim_admits_one_refresh_per_observed_attempt() {
     let observed = last_attempt().fetch_one(&mut *tx).await.unwrap();
     assert!(observed.is_some());
     sqlx::query(
-        "UPDATE riviamigo.external_connection_activity
+        "UPDATE odometrix.external_connection_activity
          SET last_attempt_at = last_attempt_at - interval '1 day'
          WHERE connection_id = $1",
     )

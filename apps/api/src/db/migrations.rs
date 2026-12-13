@@ -149,11 +149,12 @@ async fn run_current_migrations_locked(
     set_public_search_path(connection).await?;
     let public_exists = ledger_exists(connection, "public").await?;
     let legacy_exists = ledger_exists(connection, "riviamigo").await?;
-    let schema_has_users: bool =
-        sqlx::query_scalar("SELECT to_regclass('riviamigo.users') IS NOT NULL")
-            .fetch_one(&mut *connection)
-            .await
-            .context("inspect Riviamigo schema state")?;
+    let schema_has_users: bool = sqlx::query_scalar(
+        "SELECT to_regclass('odometrix.users') IS NOT NULL OR to_regclass('riviamigo.users') IS NOT NULL",
+    )
+    .fetch_one(&mut *connection)
+    .await
+    .context("inspect Odometrix schema state")?;
 
     let ledger_action = match (public_exists, legacy_exists) {
         (false, false) if !schema_has_users && database_is_empty(connection).await? => {
@@ -264,6 +265,10 @@ async fn run_current_migrations_locked(
     if ledger_exists(connection, "riviamigo").await? {
         bail!("legacy riviamigo._sqlx_migrations still exists after migration");
     }
+    sqlx::query("SET search_path = public, odometrix, timeseries")
+        .execute(&mut *connection)
+        .await
+        .context("restore runtime search_path after migrations")?;
     Ok(MigrationRunSummary {
         ledger_action,
         latest_version: latest_migration_version(),
@@ -734,11 +739,12 @@ mod tests {
             .to_string()
             .contains("before fresh baseline ledger insertion"));
 
-        let users_after_failure: bool =
-            sqlx::query_scalar("SELECT to_regclass('riviamigo.users') IS NOT NULL")
-                .fetch_one(&database.pool)
-                .await
-                .expect("inspect rolled-back baseline users table");
+        let users_after_failure: bool = sqlx::query_scalar(
+            "SELECT to_regclass('odometrix.users') IS NOT NULL OR to_regclass('riviamigo.users') IS NOT NULL",
+        )
+        .fetch_one(&database.pool)
+        .await
+        .expect("inspect rolled-back baseline users table");
         let ledger_after_failure: bool =
             sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
                 .fetch_one(&database.pool)
@@ -805,6 +811,10 @@ mod tests {
         run_current_migrations(&database.pool)
             .await
             .expect("initialize disposable database");
+        sqlx::query("CREATE SCHEMA IF NOT EXISTS riviamigo")
+            .execute(&database.pool)
+            .await
+            .expect("create legacy schema for test");
         sqlx::query(
             r#"
             CREATE TABLE riviamigo._sqlx_migrations (

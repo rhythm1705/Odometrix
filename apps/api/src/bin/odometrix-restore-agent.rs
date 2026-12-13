@@ -218,7 +218,7 @@ async fn host_restore_inner(
     .await?;
     let current_pool = odometrix_api::db::pool::create_pool(&config.database_url).await?;
     let mut users_table: bool =
-        sqlx::query_scalar("SELECT to_regclass('riviamigo.users') IS NOT NULL")
+        sqlx::query_scalar("SELECT to_regclass('odometrix.users') IS NOT NULL")
             .fetch_one(&current_pool)
             .await?;
     if !users_table {
@@ -233,7 +233,7 @@ async fn host_restore_inner(
         users_table = true;
     }
     if users_table {
-        let has_users: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM riviamigo.users)")
+        let has_users: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM odometrix.users)")
             .fetch_one(&current_pool)
             .await?;
         if has_users && !force {
@@ -492,7 +492,7 @@ async fn record_host_restore_history(
     let pool = odometrix_api::db::pool::create_pool(&config.database_url).await?;
     sqlx::query(
         r#"
-        INSERT INTO riviamigo.backup_runs
+        INSERT INTO odometrix.backup_runs
           (id, trigger, status, phase, progress_percent, requested_by, artifact_key, started_at, completed_at, error_message, created_at, updated_at)
         VALUES ($1, 'restore', $2, $5, $6, NULL, $3, now(), now(), $4, now(), now())
         ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status,
@@ -510,7 +510,7 @@ async fn record_host_restore_history(
     .await?;
     sqlx::query(
         r#"
-        INSERT INTO riviamigo.backup_artifacts
+        INSERT INTO odometrix.backup_artifacts
           (id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at)
         VALUES ($1, $2, 'uploaded', 'host-restore-package.rma.tar.gz', $3, 0, $4, $5, now())
         ON CONFLICT (id) DO NOTHING
@@ -530,7 +530,7 @@ async fn record_host_restore_history(
     .await?;
     sqlx::query(
         r#"
-        INSERT INTO riviamigo.backup_restore_requests
+        INSERT INTO odometrix.backup_restore_requests
           (id, artifact_id, requested_by, status, confirmation_phrase, notes, error_message, requested_at, updated_at)
         VALUES ($1, $2, NULL, $3, 'RESTORE', 'Host restore command', $4, now(), now())
         ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status,
@@ -673,7 +673,7 @@ async fn get_job(
     headers: HeaderMap,
 ) -> Result<Json<restore_jobs::RestoreJobPublic>, StatusCode> {
     let token = headers
-        .get("x-riviamigo-restore-token")
+        .get("x-odometrix-restore-token")
         .and_then(|value| value.to_str().ok())
         .ok_or(StatusCode::UNAUTHORIZED)?;
     if token.is_empty() || token.len() > MAX_AUTH_HEADER_BYTES {
@@ -694,7 +694,7 @@ async fn execute_job(
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<serde_json::Value>), StatusCode> {
     let supplied = headers
-        .get("x-riviamigo-agent-key")
+        .get("x-odometrix-agent-key")
         .and_then(|value| value.to_str().ok())
         .ok_or(StatusCode::UNAUTHORIZED)?;
     if supplied.is_empty()
@@ -946,7 +946,7 @@ async fn perform_restore_inner(config: &Config, job_id: Uuid) -> anyhow::Result<
     inject_restore_fault("safety_backup")?;
     backups::reconcile_local_catalog(&live_pool, config).await?;
     let (safety_artifact_id, safety_path): (Uuid, String) = sqlx::query_as(
-        "SELECT id, storage_path FROM riviamigo.backup_artifacts WHERE run_id = $1 AND storage_type = 'safety' ORDER BY created_at DESC LIMIT 1",
+        "SELECT id, storage_path FROM odometrix.backup_artifacts WHERE run_id = $1 AND storage_type = 'safety' ORDER BY created_at DESC LIMIT 1",
     )
     .bind(safety.run_id)
     .fetch_one(&live_pool)
@@ -1173,7 +1173,7 @@ async fn rollback_activated_candidate(
 }
 
 fn inject_restore_fault(phase: &str) -> anyhow::Result<()> {
-    if std::env::var("RIVIAMIGO_RESTORE_FAULT_PHASE").as_deref() == Ok(phase) {
+    if std::env::var("ODOMETRIX_RESTORE_FAULT_PHASE").as_deref() == Ok(phase) {
         anyhow::bail!("restore fault injection triggered at {phase}");
     }
     Ok(())
@@ -1198,7 +1198,7 @@ fn api_pid_path() -> PathBuf {
 }
 
 fn restore_marker_path() -> PathBuf {
-    std::env::var("RIVIAMIGO_RESTORE_MARKER_FILE")
+    std::env::var("ODOMETRIX_RESTORE_MARKER_FILE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("/tmp/riviamigo-restore-in-progress"))
 }
@@ -1777,10 +1777,10 @@ async fn restore_backup_settings(config: &Config, path: &Path) -> anyhow::Result
     let json_literal = serde_json::to_string(&value)?.replace('\'', "''");
     let sql = format!(
         r#"
-        ALTER TABLE riviamigo.backup_settings
+        ALTER TABLE odometrix.backup_settings
           ADD COLUMN IF NOT EXISTS local_enabled boolean NOT NULL DEFAULT true,
           ADD COLUMN IF NOT EXISTS s3_enabled boolean NOT NULL DEFAULT false;
-        INSERT INTO riviamigo.backup_settings (
+        INSERT INTO odometrix.backup_settings (
           id, enabled, frequency, run_at, timezone, day_of_week, day_of_month,
           retention_count, local_enabled, s3_enabled, target_type, endpoint, region, bucket, prefix, access_key,
           secret_key_encrypted, updated_at, updated_by
@@ -1802,7 +1802,7 @@ async fn restore_backup_settings(config: &Config, path: &Path) -> anyhow::Result
           region = EXCLUDED.region, bucket = EXCLUDED.bucket, prefix = EXCLUDED.prefix,
           access_key = EXCLUDED.access_key, secret_key_encrypted = NULL,
           updated_at = now(), updated_by = NULL;
-        INSERT INTO riviamigo.system_config (key, value)
+        INSERT INTO odometrix.system_config (key, value)
         SELECT 'app_timezone', timezone
         FROM jsonb_to_record('{json_literal}'::jsonb) AS settings(timezone text)
         WHERE timezone IS NOT NULL AND btrim(timezone) <> ''
@@ -1942,7 +1942,7 @@ mod security_tests {
         let source_config = config_with_database(&config, &source).unwrap();
         // pg_dump records the slow replacement function and index definition;
         // pg_restore must execute the index expression against the copied row.
-        run_psql(&source_config, "CREATE SCHEMA riviamigo; CREATE FUNCTION public.slow_restore_index(integer) RETURNS integer LANGUAGE SQL IMMUTABLE AS 'SELECT $1'; CREATE TABLE riviamigo.timeout_probe(id integer); INSERT INTO riviamigo.timeout_probe VALUES (1); CREATE INDEX timeout_probe_idx ON riviamigo.timeout_probe(public.slow_restore_index(id)); CREATE OR REPLACE FUNCTION public.slow_restore_index(integer) RETURNS integer LANGUAGE SQL IMMUTABLE AS 'SELECT $1 FROM pg_sleep(30)';").await.unwrap();
+        run_psql(&source_config, "CREATE SCHEMA riviamigo; CREATE FUNCTION public.slow_restore_index(integer) RETURNS integer LANGUAGE SQL IMMUTABLE AS 'SELECT $1'; CREATE TABLE odometrix.timeout_probe(id integer); INSERT INTO odometrix.timeout_probe VALUES (1); CREATE INDEX timeout_probe_idx ON odometrix.timeout_probe(public.slow_restore_index(id)); CREATE OR REPLACE FUNCTION public.slow_restore_index(integer) RETURNS integer LANGUAGE SQL IMMUTABLE AS 'SELECT $1 FROM pg_sleep(30)';").await.unwrap();
         let dump = files.path().join("database.dump");
         let dumped = postgres_command("pg_dump", &source_config)
             .unwrap()
@@ -2012,10 +2012,10 @@ mod security_tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires a disposable Timescale server and RIVIAMIGO_TEST_RESTORE_PACKAGE"]
+    #[ignore = "requires a disposable Timescale server and ODOMETRIX_TEST_RESTORE_PACKAGE"]
     async fn historical_restore_uses_an_unprivileged_nonlogin_object_owner() {
         let package = PathBuf::from(
-            std::env::var("RIVIAMIGO_TEST_RESTORE_PACKAGE").expect("fixture package"),
+            std::env::var("ODOMETRIX_TEST_RESTORE_PACKAGE").expect("fixture package"),
         );
         let mut config = Config::from_env().expect("isolated fixture configuration");
         let temp = tempfile::tempdir().unwrap();
@@ -2024,7 +2024,7 @@ mod security_tests {
         let package = backups::validate_recovery_package_with_limits(&package, &config.recovery)
             .await
             .unwrap();
-        let path = PathBuf::from(std::env::var("RIVIAMIGO_TEST_RESTORE_PACKAGE").unwrap());
+        let path = PathBuf::from(std::env::var("ODOMETRIX_TEST_RESTORE_PACKAGE").unwrap());
         extract_package(&config, &path, &staging).await.unwrap();
         let id = Uuid::new_v4();
         let prepared = prepare_restore_database(
@@ -2059,14 +2059,14 @@ mod security_tests {
                 continue;
             }
             let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT count(*) FROM riviamigo.\"{table}\""
+                "SELECT count(*) FROM odometrix.\"{table}\""
             )))
             .fetch_one(&pool)
             .await
             .unwrap();
             assert_eq!(count, 0, "protected table {table}");
         }
-        let auth: (bool, bool, Option<Vec<u8>>) = sqlx::query_as("SELECT oidc_enabled, password_login_enabled, client_secret_encrypted FROM riviamigo.authentication_settings").fetch_one(&pool).await.unwrap();
+        let auth: (bool, bool, Option<Vec<u8>>) = sqlx::query_as("SELECT oidc_enabled, password_login_enabled, client_secret_encrypted FROM odometrix.authentication_settings").fetch_one(&pool).await.unwrap();
         assert_eq!(auth, (false, true, None));
         pool.close().await;
         // Re-enable only this fixture's owner to test actual server permission
@@ -2119,7 +2119,7 @@ mod security_tests {
         assert!(!exists, "orphan restore role removed");
         admin.close().await;
         let failed_id = Uuid::new_v4();
-        std::env::set_var("RIVIAMIGO_RESTORE_FAULT_PHASE", "dump_restored");
+        std::env::set_var("ODOMETRIX_RESTORE_FAULT_PHASE", "dump_restored");
         let failed = prepare_restore_database(
             &config,
             failed_id,
@@ -2130,7 +2130,7 @@ mod security_tests {
             None,
         )
         .await;
-        std::env::remove_var("RIVIAMIGO_RESTORE_FAULT_PHASE");
+        std::env::remove_var("ODOMETRIX_RESTORE_FAULT_PHASE");
         assert!(failed.is_err(), "injected candidate failure");
         assert!(!database_exists(
             &config,

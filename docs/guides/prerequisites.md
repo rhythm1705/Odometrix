@@ -28,9 +28,9 @@ The release stack pins PostgreSQL 18.7 with TimescaleDB 2.32.2, Redis 8.12, and 
 - A UPS for a home server or NAS.
 
 The database and Redis remain inside the Compose network. Standard Compose uses
-normal host publication for the web origin; set `RIVIAMIGO_HOST_BIND_ADDRESS`
+normal host publication for the web origin; set `ODOMETRIX_HOST_BIND_ADDRESS`
 when it must be limited to one host interface. The application's internal
-listener is a separate `RIVIAMIGO_BIND_ADDRESS` setting. In all cases, use an
+listener is a separate `ODOMETRIX_BIND_ADDRESS` setting. In all cases, use an
 authenticated HTTPS gateway and host firewall rather than exposing the origin
 directly.
 

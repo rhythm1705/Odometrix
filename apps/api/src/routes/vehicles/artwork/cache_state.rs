@@ -12,7 +12,7 @@ pub(super) async fn mark_vehicle_artwork_repair_attempt(pool: &sqlx::PgPool, veh
     // `attempts` counts consecutive failed repairs for backoff, so a pass
     // inside a repair only refreshes the active-repair lease.
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_artwork_cache_state
+        r#"INSERT INTO odometrix.vehicle_artwork_cache_state
               (vehicle_id, status, last_repair_attempt_at, updated_at)
            VALUES ($1, 'repairing', now(), now())
            ON CONFLICT (vehicle_id) DO UPDATE SET
@@ -98,7 +98,7 @@ pub(in crate::routes::vehicles) async fn write_vehicle_artwork_cache_state<'e>(
     // off as base * 2^attempts (before this failure), capped; an empty
     // provider manifest waits a fixed interval because it rarely changes soon.
     sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_artwork_cache_state AS s
+        r#"INSERT INTO odometrix.vehicle_artwork_cache_state AS s
               (vehicle_id, status, asset_count, ready_asset_count, attempts, next_attempt_at,
                last_repair_success_at, last_error, updated_at)
            VALUES ($1, $2, $3, $4,
@@ -154,7 +154,7 @@ pub(super) async fn vehicle_artwork_cache_state_json(
     let state = sqlx::query_as::<_, VehicleArtworkCacheStateRow>(
         "SELECT status, asset_count, ready_asset_count, attempts, last_repair_attempt_at,
                 last_repair_success_at, last_error
-         FROM riviamigo.vehicle_artwork_cache_state WHERE vehicle_id = $1",
+         FROM odometrix.vehicle_artwork_cache_state WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)

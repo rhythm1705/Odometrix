@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE odometrix.charge_sessions\n               SET geofence_id = COALESCE(geofence_id, $2),\n                   address_id  = COALESCE(address_id,  $3),\n                   is_home     = COALESCE(is_home,     $4)\n               WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "983eead1d86275a440b62fe04ccf7ecaa5aaff9f0742ab42055daeb4b053b58d"
+}

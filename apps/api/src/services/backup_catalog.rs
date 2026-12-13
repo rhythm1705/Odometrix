@@ -45,7 +45,7 @@ pub async fn reconcile_local_catalog(pool: &PgPool, config: &Config) -> Result<u
     for path in paths {
         if let Some(run_id) = backup_run_id_from_artifact_path(&path) {
             let active_run: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM riviamigo.backup_runs WHERE id = $1 AND status IN ('pending', 'running'))",
+                "SELECT EXISTS (SELECT 1 FROM odometrix.backup_runs WHERE id = $1 AND status IN ('pending', 'running'))",
             )
             .bind(run_id)
             .fetch_one(pool)
@@ -58,14 +58,14 @@ pub async fn reconcile_local_catalog(pool: &PgPool, config: &Config) -> Result<u
 
         let storage_path = path.to_string_lossy().into_owned();
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM riviamigo.backup_artifacts WHERE storage_type <> 's3' AND storage_path = $1)",
+            "SELECT EXISTS (SELECT 1 FROM odometrix.backup_artifacts WHERE storage_type <> 's3' AND storage_path = $1)",
         )
         .bind(&storage_path)
         .fetch_one(pool)
         .await?;
 
         if exists {
-            let needs_verification: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM riviamigo.backup_artifacts WHERE storage_type <> 's3' AND storage_path=$1 AND manifest->>'restore_availability'='unavailable')").bind(&storage_path).fetch_one(pool).await?;
+            let needs_verification: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM odometrix.backup_artifacts WHERE storage_type <> 's3' AND storage_path=$1 AND manifest->>'restore_availability'='unavailable')").bind(&storage_path).fetch_one(pool).await?;
             if !needs_verification {
                 tracing::trace!(path = %path.display(), "backup catalog entry already known");
                 continue;
@@ -89,7 +89,7 @@ pub async fn reconcile_local_catalog(pool: &PgPool, config: &Config) -> Result<u
             }
         };
         if exists {
-            sqlx::query("UPDATE riviamigo.backup_artifacts SET checksum_sha256=$2, size_bytes=$3, manifest=CASE WHEN jsonb_typeof(manifest)='object' THEN manifest ELSE '{}'::jsonb END || jsonb_build_object('restore_availability','available','package',$4::jsonb) WHERE storage_type <> 's3' AND storage_path=$1")
+            sqlx::query("UPDATE odometrix.backup_artifacts SET checksum_sha256=$2, size_bytes=$3, manifest=CASE WHEN jsonb_typeof(manifest)='object' THEN manifest ELSE '{}'::jsonb END || jsonb_build_object('restore_availability','available','package',$4::jsonb) WHERE storage_type <> 's3' AND storage_path=$1")
                 .bind(&storage_path).bind(&validated.checksum_sha256).bind(validated.size_bytes).bind(&validated.manifest).execute(pool).await?;
             tracing::info!(path = %path.display(), "backup package available again");
             continue;
@@ -118,11 +118,11 @@ pub async fn reconcile_local_catalog(pool: &PgPool, config: &Config) -> Result<u
             .unwrap_or_else(Utc::now);
         let result = sqlx::query(
             r#"
-            INSERT INTO riviamigo.backup_artifacts
+            INSERT INTO odometrix.backup_artifacts
               (run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at)
             SELECT NULL, $1, $2, $3, $4, $5, $6, $7
             WHERE NOT EXISTS (
-              SELECT 1 FROM riviamigo.backup_artifacts
+              SELECT 1 FROM odometrix.backup_artifacts
               WHERE storage_type <> 's3' AND storage_path = $3
             )
             "#,

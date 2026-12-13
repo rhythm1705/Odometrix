@@ -259,10 +259,10 @@ function resetTestData(plan) {
 }
 
 function imageEnvLines(image) {
-  const lines = [`RIVIAMIGO_IMAGE_REF=${image.ref}`];
+  const lines = [`ODOMETRIX_IMAGE_REF=${image.ref}`];
   const match = image.ref.match(/^(.*)\/([^/:]+):([^@]+)@sha256:([a-f0-9]{64})$/i);
   if (match) {
-    lines.push(`RIVIAMIGO_IMAGE_REGISTRY=${match[1]}`);
+    lines.push(`ODOMETRIX_IMAGE_REGISTRY=${match[1]}`);
     lines.push(`IMAGE_TAG=${match[3]}@sha256:${match[4]}`);
   }
   return lines;
@@ -270,18 +270,18 @@ function imageEnvLines(image) {
 
 export function writeHarnessEnv(source, destination, image, plan) {
   const sourceLines = readFileSync(source, 'utf8').split(/\r?\n/);
-  const isDevelopment = sourceLines.some((line) => /^\s*RIVIAMIGO_ENV\s*=\s*development\s*$/i.test(line));
+  const isDevelopment = sourceLines.some((line) => /^\s*ODOMETRIX_ENV\s*=\s*development\s*$/i.test(line));
   const overrideKeys = new Set([
-    'RIVIAMIGO_IMAGE_REF', 'RIVIAMIGO_IMAGE_REGISTRY', 'IMAGE_TAG', 'RIVIAMIGO_DATA_DIR',
-    'RIVIAMIGO_ORIGIN_PORT', 'RIVIAMIGO_HOST_BIND_ADDRESS', 'COMPOSE_PROJECT_NAME', 'RIVIAMIGO_ENV_FILE',
-    'RIVIAMIGO_HEALTH_HOST',
+    'ODOMETRIX_IMAGE_REF', 'ODOMETRIX_IMAGE_REGISTRY', 'IMAGE_TAG', 'ODOMETRIX_DATA_DIR',
+    'ODOMETRIX_ORIGIN_PORT', 'ODOMETRIX_HOST_BIND_ADDRESS', 'COMPOSE_PROJECT_NAME', 'ODOMETRIX_ENV_FILE',
+    'ODOMETRIX_HEALTH_HOST',
   ]);
   const retained = sourceLines.filter((line) => {
     const key = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/)?.[1];
     return !key || (!overrideKeys.has(key) && !(isDevelopment && key === 'COOKIE_INSECURE'));
   });
   if (isDevelopment) retained.push('COOKIE_INSECURE=true');
-  retained.push(...imageEnvLines(image), `RIVIAMIGO_DATA_DIR=${plan.target.root}`, `RIVIAMIGO_ORIGIN_PORT=${plan.target.port}`, `RIVIAMIGO_HOST_BIND_ADDRESS=${plan.target.healthHost}`, `RIVIAMIGO_HEALTH_HOST=${plan.target.healthHost}`, `COMPOSE_PROJECT_NAME=${plan.target.project}`, `RIVIAMIGO_ENV_FILE=${destination}`);
+  retained.push(...imageEnvLines(image), `ODOMETRIX_DATA_DIR=${plan.target.root}`, `ODOMETRIX_ORIGIN_PORT=${plan.target.port}`, `ODOMETRIX_HOST_BIND_ADDRESS=${plan.target.healthHost}`, `ODOMETRIX_HEALTH_HOST=${plan.target.healthHost}`, `COMPOSE_PROJECT_NAME=${plan.target.project}`, `ODOMETRIX_ENV_FILE=${destination}`);
   mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
   writeFileSync(destination, `${retained.filter((line, index, all) => line || index < all.length - 1).join('\n')}\n`, { mode: 0o600 });
 }
@@ -294,7 +294,7 @@ function runCompose(plan, envFile, extra) {
   return execFileSync('docker', composeArgs(plan, envFile, extra), {
     cwd: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
     stdio: 'inherit',
-    env: { ...process.env, RIVIAMIGO_ENV_FILE: envFile },
+    env: { ...process.env, ODOMETRIX_ENV_FILE: envFile },
   });
 }
 
@@ -302,7 +302,7 @@ function captureCompose(plan, envFile, extra) {
   return execFileSync('docker', composeArgs(plan, envFile, extra), {
     cwd: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
     encoding: 'utf8',
-    env: { ...process.env, RIVIAMIGO_ENV_FILE: envFile },
+    env: { ...process.env, ODOMETRIX_ENV_FILE: envFile },
   }).trim();
 }
 
@@ -356,7 +356,7 @@ export async function main(args = process.argv.slice(2)) {
     writeHarnessEnv(raw.envFile, devEnv, plan.images.dev, plan);
     writeJson(statePath, { ...plan, phase: 'restore-with-baseline-image', stagedPackage, startedAt: new Date().toISOString() });
     const restore = join(dirname(fileURLToPath(import.meta.url)), 'restore-backup.mjs');
-    execFileSync(process.execPath, [restore, '--package', stagedPackage, '--env-file', baselineEnv, '--compose-file', plan.target.composeFile, '--project', plan.target.project, '--skip-build'], { cwd: dirname(dirname(restore)), stdio: 'inherit', env: { ...process.env, RIVIAMIGO_ENV_FILE: baselineEnv } });
+    execFileSync(process.execPath, [restore, '--package', stagedPackage, '--env-file', baselineEnv, '--compose-file', plan.target.composeFile, '--project', plan.target.project, '--skip-build'], { cwd: dirname(dirname(restore)), stdio: 'inherit', env: { ...process.env, ODOMETRIX_ENV_FILE: baselineEnv } });
     const baselineData = verifyData(plan, baselineEnv);
     writeJson(plan.target.lock, lockValue(plan, 'baseline-verified', { stagedPackage, baselineData }));
     writeJson(statePath, { ...plan, phase: 'upgrade-to-dev-image', stagedPackage, baselineData, baselineVerifiedAt: new Date().toISOString() });

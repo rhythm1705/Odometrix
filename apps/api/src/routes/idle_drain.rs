@@ -205,7 +205,7 @@ pub(crate) async fn fetch_idle_drain_periods(
         r#"
         WITH canonical_anchors AS (
             SELECT vehicle_id, started_at, ended_at
-            FROM riviamigo.trips
+            FROM odometrix.trips
             WHERE vehicle_id = $1
               AND ended_at IS NOT NULL
               AND started_at < $3 + ($5 * INTERVAL '1 hour')
@@ -214,7 +214,7 @@ pub(crate) async fn fetch_idle_drain_periods(
             UNION ALL
 
             SELECT vehicle_id, started_at, ended_at
-            FROM riviamigo.charge_sessions
+            FROM odometrix.charge_sessions
             WHERE vehicle_id = $1
               AND ended_at IS NOT NULL
               AND started_at < $3 + ($5 * INTERVAL '1 hour')
@@ -395,14 +395,14 @@ pub(crate) async fn fetch_idle_drain_periods(
         ) telemetry_window ON TRUE
         LEFT JOIN LATERAL (
             SELECT COUNT(*)::bigint AS trip_overlap_count
-            FROM riviamigo.trips trip
+            FROM odometrix.trips trip
             WHERE trip.vehicle_id = $1
               AND trip.started_at < c.period_end
               AND COALESCE(trip.ended_at, c.period_end) > c.period_start
         ) trip_overlap ON TRUE
         LEFT JOIN LATERAL (
             SELECT COUNT(*)::bigint AS charge_overlap_count
-            FROM riviamigo.charge_sessions charge
+            FROM odometrix.charge_sessions charge
             WHERE charge.vehicle_id = $1
               AND charge.started_at < c.period_end
               AND COALESCE(charge.ended_at, c.period_end) > c.period_start
@@ -427,7 +427,7 @@ pub(crate) async fn fetch_idle_drain_periods(
                         )
                     )
                 ))::float8 AS covered_state_seconds
-            FROM riviamigo.vehicle_state_periods v
+            FROM odometrix.vehicle_state_periods v
             WHERE v.vehicle_id = $1
               AND v.started_at < c.period_end
               AND COALESCE(v.ended_at, c.period_end) > c.period_start
@@ -820,7 +820,7 @@ mod tests {
             rivian_raw_event_retention_days: 7,
             rivian_persist_raw_events: true,
             rivian_suppress_duplicate_telemetry: true,
-            riviamigo_env: None,
+            odometrix_env: None,
             cookie_insecure: None,
             allow_insecure_lan_http_auth: false,
             rate_limit: crate::config::RateLimitConfig::default(),

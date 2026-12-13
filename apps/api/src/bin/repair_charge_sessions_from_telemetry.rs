@@ -109,7 +109,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
                 c.*,
                 cs.id AS existing_id
             FROM candidates c
-            JOIN riviamigo.charge_sessions cs
+            JOIN odometrix.charge_sessions cs
               ON cs.vehicle_id = c.vehicle_id
              AND cs.started_at <= c.ended_at
              AND COALESCE(cs.ended_at, cs.started_at) >= c.started_at
@@ -119,7 +119,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
                      cs.started_at
         ),
         updated AS (
-            UPDATE riviamigo.charge_sessions cs
+            UPDATE odometrix.charge_sessions cs
             SET
                 started_at = CASE
                     WHEN cs.source = 'rivian_api' THEN cs.started_at
@@ -205,7 +205,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
             RETURNING cs.id, cs.vehicle_id, cs.started_at, cs.ended_at
         ),
         inserted AS (
-            INSERT INTO riviamigo.charge_sessions (
+            INSERT INTO odometrix.charge_sessions (
                 id, vehicle_id, started_at, ended_at,
                 location_lat, location_lng, source_location_lat, source_location_lng,
                 soc_start, soc_end, charge_limit, duration_minutes,
@@ -243,7 +243,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
               )
               AND NOT EXISTS (
                   SELECT 1
-                  FROM riviamigo.charge_sessions cs
+                  FROM odometrix.charge_sessions cs
                   WHERE cs.vehicle_id = candidates.vehicle_id
                     AND cs.started_at <= candidates.ended_at
                     AND COALESCE(cs.ended_at, cs.started_at) >= candidates.started_at
@@ -257,7 +257,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
             SELECT * FROM updated
         ),
         merged_duplicates AS (
-            DELETE FROM riviamigo.charge_sessions duplicate
+            DELETE FROM odometrix.charge_sessions duplicate
             USING repaired
             WHERE duplicate.vehicle_id = repaired.vehicle_id
               AND duplicate.id <> repaired.id
@@ -277,7 +277,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
                   t.charge_session_id IS NULL
                   OR NOT EXISTS (
                       SELECT 1
-                      FROM riviamigo.charge_sessions existing
+                      FROM odometrix.charge_sessions existing
                       WHERE existing.id = t.charge_session_id
                   )
               )
@@ -296,7 +296,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
 async fn repair_charge_session_locations(pool: &sqlx::PgPool) -> Result<u64> {
     let sessions = sqlx::query!(
         r#"SELECT id, vehicle_id, location_lat, location_lng
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE geofence_id IS NULL
              AND location_lat IS NOT NULL
              AND location_lng IS NOT NULL"#
@@ -320,7 +320,7 @@ async fn repair_charge_session_locations(pool: &sqlx::PgPool) -> Result<u64> {
         };
 
         let result = sqlx::query!(
-            r#"UPDATE riviamigo.charge_sessions
+            r#"UPDATE odometrix.charge_sessions
                SET geofence_id = COALESCE(geofence_id, $2),
                    address_id  = COALESCE(address_id,  $3),
                    is_home     = COALESCE(is_home,     $4)
@@ -342,12 +342,12 @@ async fn repair_charge_session_locations(pool: &sqlx::PgPool) -> Result<u64> {
 async fn estimate_api_session_soc_from_energy(pool: &sqlx::PgPool) -> Result<u64> {
     let repaired = sqlx::query!(
         r#"
-        UPDATE riviamigo.charge_sessions cs
+        UPDATE odometrix.charge_sessions cs
         SET soc_start = GREATEST(
                 0.0,
                 cs.soc_end - (cs.kwh_added / (v.battery_capacity_wh / 1000.0) * 100.0)
             )
-        FROM riviamigo.vehicles v
+        FROM odometrix.vehicles v
         WHERE cs.vehicle_id = v.id
           AND cs.source = 'rivian_api'
           AND cs.kwh_added IS NOT NULL
@@ -370,7 +370,7 @@ async fn estimate_api_session_soc_from_energy(pool: &sqlx::PgPool) -> Result<u64
 async fn repair_api_summary_metadata(pool: &sqlx::PgPool) -> Result<u64> {
     let repaired = sqlx::query!(
         r#"
-        UPDATE riviamigo.charge_sessions
+        UPDATE odometrix.charge_sessions
         SET duration_minutes = COALESCE(
                 duration_minutes,
                 CASE
@@ -401,7 +401,7 @@ async fn repair_api_summary_metadata(pool: &sqlx::PgPool) -> Result<u64> {
 
 async fn repair_charge_session_costs(pool: &sqlx::PgPool) -> Result<u64> {
     let session_ids =
-        sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM riviamigo.charge_sessions")
+        sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM odometrix.charge_sessions")
             .fetch_all(pool)
             .await?;
 

@@ -43,7 +43,7 @@ describe('theme client', () => {
         status: 429,
         headers: {
           'Content-Type': 'application/json',
-          'x-riviamigo-ratelimit-source': 'api',
+          'x-odometrix-ratelimit-source': 'api',
           'retry-after': '2',
         },
       }

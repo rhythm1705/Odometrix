@@ -94,7 +94,7 @@ cargo fmt --all --check
 
 ```bash
 pnpm db:migrate
-$env:RIVIAMIGO_ALLOW_DATABASE_RESET='local-development'
+$env:ODOMETRIX_ALLOW_DATABASE_RESET='local-development'
 pnpm db:reset -- --yes
 pnpm db:rebaseline
 pnpm db:drop-test-databases

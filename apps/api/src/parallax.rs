@@ -325,7 +325,7 @@ async fn record_collector_state(
 }
 
 async fn record_reconnect(pool: &PgPool, vehicle_id: Uuid) {
-    if let Err(error) = sqlx::query("UPDATE riviamigo.parallax_collector_state SET reconnect_count=reconnect_count+1 WHERE vehicle_id=$1")
+    if let Err(error) = sqlx::query("UPDATE odometrix.parallax_collector_state SET reconnect_count=reconnect_count+1 WHERE vehicle_id=$1")
         .bind(vehicle_id).execute(pool).await
     {
         tracing::debug!(vehicle_id = %vehicle_id, error = %error, "parallax reconnect count update failed");
@@ -334,15 +334,15 @@ async fn record_reconnect(pool: &PgPool, vehicle_id: Uuid) {
 
 async fn acquire_in_process_lease(pool: &PgPool, vehicle_id: Uuid, owner_id: Uuid) -> Result<bool> {
     let acquired = sqlx::query_scalar::<_, bool>(
-        r#"INSERT INTO riviamigo.parallax_collector_state
+        r#"INSERT INTO odometrix.parallax_collector_state
                (vehicle_id,status,schema_version,owner_kind,owner_instance_id,last_error)
            VALUES ($1,'starting',$2,'in_process',$3,NULL)
            ON CONFLICT (vehicle_id) DO UPDATE SET
                status='starting', owner_kind='in_process', owner_instance_id=$3,
                last_error=NULL, updated_at=now()
-           WHERE riviamigo.parallax_collector_state.owner_instance_id=$3
-              OR riviamigo.parallax_collector_state.updated_at < now()-interval '2 minutes'
-              OR riviamigo.parallax_collector_state.status='disconnected'
+           WHERE odometrix.parallax_collector_state.owner_instance_id=$3
+              OR odometrix.parallax_collector_state.updated_at < now()-interval '2 minutes'
+              OR odometrix.parallax_collector_state.status='disconnected'
            RETURNING true"#,
     )
     .bind(vehicle_id)
@@ -360,7 +360,7 @@ pub(crate) async fn release_in_process_lease(
     owner_id: Uuid,
 ) -> Result<()> {
     sqlx::query(
-        r#"UPDATE riviamigo.parallax_collector_state
+        r#"UPDATE odometrix.parallax_collector_state
            SET status='disconnected',owner_instance_id=NULL,last_error='shutdown',updated_at=now()
            WHERE vehicle_id=$1 AND owner_kind='in_process' AND owner_instance_id=$2"#,
     )
@@ -378,7 +378,7 @@ pub(crate) async fn update_parallax_power(
     power_kw: f64,
     observed_at: DateTime<Utc>,
 ) -> Result<u64> {
-    Ok(sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_live_power_kw=$1,parallax_power_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_power_observed_at IS NULL OR $4>=parallax_power_observed_at)")
+    Ok(sqlx::query("UPDATE odometrix.charge_sessions SET parallax_live_power_kw=$1,parallax_power_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_power_observed_at IS NULL OR $4>=parallax_power_observed_at)")
         .bind(power_kw).bind(session_id).bind(vehicle_id).bind(observed_at).execute(pool).await?.rows_affected())
 }
 
@@ -1445,9 +1445,9 @@ pub async fn run(database_url: &str) -> Result<()> {
 async fn load_sessions(pool: &PgPool) -> Result<Vec<CollectorSession>> {
     let rows = sqlx::query_as::<_, (Uuid, String, Vec<u8>, String)>(
         r#"SELECT v.id, v.rivian_vehicle_id, c.encrypted_tokens,
-                  (SELECT value FROM riviamigo.system_config WHERE key = 'age_key')
-           FROM riviamigo.vehicles v
-           JOIN riviamigo.vehicle_credentials c ON c.vehicle_id = v.id
+                  (SELECT value FROM odometrix.system_config WHERE key = 'age_key')
+           FROM odometrix.vehicles v
+           JOIN odometrix.vehicle_credentials c ON c.vehicle_id = v.id
            WHERE v.rivian_vehicle_id IS NOT NULL
            ORDER BY v.display_priority, v.created_at"#,
     )
@@ -1804,7 +1804,7 @@ async fn collect_connection_with_context(
                                         // Per-frame detail; the decode error counter records the total.
                                         tracing::trace!(vehicle_id = %session.vehicle_id, error = ?error, "parallax frame rejected");
                                     }
-                                    if let Err(error) = sqlx::query("UPDATE riviamigo.parallax_collector_state SET decode_error_count=decode_error_count+1,last_frame_at=now(),updated_at=now() WHERE vehicle_id=$1")
+                                    if let Err(error) = sqlx::query("UPDATE odometrix.parallax_collector_state SET decode_error_count=decode_error_count+1,last_frame_at=now(),updated_at=now() WHERE vehicle_id=$1")
                                         .bind(session.vehicle_id).execute(pool).await
                                     {
                                         tracing::debug!(vehicle_id = %session.vehicle_id, error = %error, "parallax decode error count update failed");
@@ -1891,7 +1891,7 @@ async fn collect_connection_with_context(
                                     .into(),
                             ))
                             .await?;
-                        if let Err(error) = sqlx::query("UPDATE riviamigo.parallax_collector_state SET resubscribe_count=resubscribe_count+1 WHERE vehicle_id=$1")
+                        if let Err(error) = sqlx::query("UPDATE odometrix.parallax_collector_state SET resubscribe_count=resubscribe_count+1 WHERE vehicle_id=$1")
                             .bind(session.vehicle_id).execute(pool).await
                         {
                             tracing::debug!(vehicle_id = %session.vehicle_id, error = %error, "parallax resubscribe count update failed");
@@ -1939,7 +1939,7 @@ async fn touch_collector_heartbeat(
     failures: &mut FailureStreak,
 ) -> Result<()> {
     let result = match sqlx::query(
-        r#"UPDATE riviamigo.parallax_collector_state
+        r#"UPDATE odometrix.parallax_collector_state
            SET updated_at = now()
            WHERE vehicle_id = $1 AND status = 'connected'"#,
     )
@@ -2284,7 +2284,7 @@ async fn record_vehicle_reported(
         return;
     }
     if let Err(error) = sqlx::query(
-        r#"UPDATE riviamigo.parallax_collector_state
+        r#"UPDATE odometrix.parallax_collector_state
            SET last_vehicle_reported_at = GREATEST(COALESCE(last_vehicle_reported_at, $2), $2)
            WHERE vehicle_id = $1"#,
     )
@@ -2856,7 +2856,7 @@ async fn persist_allowlisted_envelope(
             .await?;
             if let Some(session_id) = associated_session {
                 if let Some(total_kwh) = total_kwh {
-                    sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_total_charged_kwh=$1,parallax_total_energy_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_total_energy_observed_at IS NULL OR $4>=parallax_total_energy_observed_at)")
+                    sqlx::query("UPDATE odometrix.charge_sessions SET parallax_total_charged_kwh=$1,parallax_total_energy_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_total_energy_observed_at IS NULL OR $4>=parallax_total_energy_observed_at)")
                         .bind(total_kwh).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
                 }
                 if let Some(power_kw) = current_power_kw {
@@ -2883,7 +2883,7 @@ async fn persist_allowlisted_envelope(
                 return Ok(EnvelopeOutcome::Empty);
             };
             if let Some(session_id) = associated_session {
-                sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_pack_energy_kwh=$1,parallax_pack_energy_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_pack_energy_observed_at IS NULL OR $4>=parallax_pack_energy_observed_at)")
+                sqlx::query("UPDATE odometrix.charge_sessions SET parallax_pack_energy_kwh=$1,parallax_pack_energy_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_pack_energy_observed_at IS NULL OR $4>=parallax_pack_energy_observed_at)")
                     .bind(pack).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
             }
         }
@@ -2962,7 +2962,7 @@ async fn persist_allowlisted_envelope(
                 return Ok(EnvelopeOutcome::Empty);
             };
             if let Some(session_id) = associated_session {
-                sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_time_remaining_minutes=$1,parallax_time_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_time_observed_at IS NULL OR $4>=parallax_time_observed_at)")
+                sqlx::query("UPDATE odometrix.charge_sessions SET parallax_time_remaining_minutes=$1,parallax_time_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_time_observed_at IS NULL OR $4>=parallax_time_observed_at)")
                     .bind(minutes).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
             }
         }
@@ -3014,7 +3014,7 @@ async fn persist_allowlisted_envelope(
                         .evse_type
                         .map_or_else(|| "unknown".into(), |v| v.to_string()),
                 );
-                sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_charger_status=$1,parallax_status_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_status_observed_at IS NULL OR $4>=parallax_status_observed_at)")
+                sqlx::query("UPDATE odometrix.charge_sessions SET parallax_charger_status=$1,parallax_status_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_status_observed_at IS NULL OR $4>=parallax_status_observed_at)")
                     .bind(state).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
             }
         }
@@ -3076,7 +3076,7 @@ async fn persist_allowlisted_envelope(
     }
 
     sqlx::query(
-        r#"UPDATE riviamigo.parallax_collector_state
+        r#"UPDATE odometrix.parallax_collector_state
            SET last_event_at = $2, last_frame_at=$2, last_meaningful_frame_at=$2,
                status = 'connected', last_error = NULL, updated_at = now()
            WHERE vehicle_id = $1"#,
@@ -3089,13 +3089,13 @@ async fn persist_allowlisted_envelope(
 }
 
 async fn record_decode_error(pool: &PgPool, vehicle_id: Uuid) -> Result<()> {
-    sqlx::query("UPDATE riviamigo.parallax_collector_state SET decode_error_count=decode_error_count+1, last_error='unsupported or malformed charging schema', updated_at=now() WHERE vehicle_id=$1")
+    sqlx::query("UPDATE odometrix.parallax_collector_state SET decode_error_count=decode_error_count+1, last_error='unsupported or malformed charging schema', updated_at=now() WHERE vehicle_id=$1")
         .bind(vehicle_id).execute(pool).await?;
     Ok(())
 }
 
 async fn record_empty_frame(pool: &PgPool, vehicle_id: Uuid) -> Result<()> {
-    sqlx::query("UPDATE riviamigo.parallax_collector_state SET empty_frame_count=empty_frame_count+1,last_frame_at=now(),updated_at=now() WHERE vehicle_id=$1")
+    sqlx::query("UPDATE odometrix.parallax_collector_state SET empty_frame_count=empty_frame_count+1,last_frame_at=now(),updated_at=now() WHERE vehicle_id=$1")
         .bind(vehicle_id).execute(pool).await?;
     Ok(())
 }
@@ -3169,14 +3169,14 @@ async fn set_collector_state(
     error: Option<&str>,
 ) -> Result<()> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.parallax_collector_state
+        r#"INSERT INTO odometrix.parallax_collector_state
            (vehicle_id, status, connected_at, last_error, schema_version)
            VALUES ($1,$2,CASE WHEN $2 = 'connected' THEN now() END,$3,$4)
            ON CONFLICT (vehicle_id) DO UPDATE SET
              status = EXCLUDED.status,
              connected_at = CASE WHEN EXCLUDED.status = 'connected'
-                THEN COALESCE(riviamigo.parallax_collector_state.connected_at, now())
-                ELSE riviamigo.parallax_collector_state.connected_at END,
+                THEN COALESCE(odometrix.parallax_collector_state.connected_at, now())
+                ELSE odometrix.parallax_collector_state.connected_at END,
              last_error = EXCLUDED.last_error,
              schema_version = EXCLUDED.schema_version,
              updated_at = now()"#,

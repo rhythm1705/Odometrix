@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cost_profile_id FROM odometrix.geofences WHERE id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cost_profile_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "geofences",
+            "name": "cost_profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c9e9c01e2989e10f0c1e91d3cb240cec99d8701b1dcd23b285590e8882f27a50"
+}

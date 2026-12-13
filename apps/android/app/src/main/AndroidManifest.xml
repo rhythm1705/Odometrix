@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <application
-        android:name=".RiviamigoApplication"
+        android:name=".OdometrixApplication"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
@@ -17,14 +17,14 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Riviamigo"
+        android:theme="@style/Theme.Odometrix"
         tools:targetApi="tiramisu">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.Riviamigo.Splash"
+            android:theme="@style/Theme.Odometrix.Splash"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -66,7 +66,7 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Disable default WorkManager initializer so RiviamigoApplication provides HiltWorkerFactory -->
+        <!-- Disable default WorkManager initializer so OdometrixApplication provides HiltWorkerFactory -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
@@ -85,7 +85,7 @@
 
         <!-- Jetpack Glance 2x2 Compact Vehicle Status Widget -->
         <receiver
-            android:name=".widgets.RiviamigoVehicleStatusWidgetReceiver"
+            android:name=".widgets.OdometrixVehicleStatusWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_vehicle_status_label">
             <intent-filter>
@@ -98,7 +98,7 @@
 
         <!-- Jetpack Glance 4x2 Battery & Recent Activity Widget -->
         <receiver
-            android:name=".widgets.RiviamigoBatteryActivityWidgetReceiver"
+            android:name=".widgets.OdometrixBatteryActivityWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_battery_activity_label">
             <intent-filter>
@@ -111,9 +111,9 @@
 
         <!-- Quick Settings Tile -->
         <service
-            android:name=".tile.RiviamigoQsTileService"
+            android:name=".tile.OdometrixQsTileService"
             android:exported="true"
-            android:icon="@drawable/ic_stat_riviamigo_drive"
+            android:icon="@drawable/ic_stat_odometrix_drive"
             android:label="@string/qs_tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

@@ -104,7 +104,7 @@ fn decode_jwt_sub(token: &str, decoding_key: &DecodingKey) -> Option<uuid::Uuid>
         return None;
     }
     let mut validation = Validation::new(Algorithm::RS256);
-    validation.set_issuer(&["riviamigo.app"]);
+    validation.set_issuer(&["odometrix.app"]);
     validation.leeway = 0;
 
     decode::<Claims>(token, decoding_key, &validation)

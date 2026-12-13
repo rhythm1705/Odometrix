@@ -118,7 +118,7 @@ async fn summarize(pool: &sqlx::PgPool, scope: &RepairScope) -> Result<RepairSum
                 CASE WHEN upper(trim(v.model)) = 'R2' THEN $5::float8 ELSE $4::float8 END
                     AS max_mi_per_kwh
             FROM timeseries.telemetry t
-            JOIN riviamigo.vehicles v ON v.id = t.vehicle_id
+            JOIN odometrix.vehicles v ON v.id = t.vehicle_id
             WHERE t.distance_to_empty_mi IS NOT NULL
               AND t.battery_level IS NOT NULL
               AND t.battery_level > 0
@@ -182,7 +182,7 @@ async fn apply_repairs(pool: &sqlx::PgPool, scope: &RepairScope) -> Result<u64> 
                 CASE WHEN upper(trim(v.model)) = 'R2' THEN $5::float8 ELSE $4::float8 END
                     AS max_mi_per_kwh
             FROM timeseries.telemetry t
-            JOIN riviamigo.vehicles v ON v.id = t.vehicle_id
+            JOIN odometrix.vehicles v ON v.id = t.vehicle_id
             WHERE t.distance_to_empty_mi IS NOT NULL
               AND t.battery_level IS NOT NULL
               AND t.battery_level > 0

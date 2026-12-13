@@ -153,7 +153,7 @@ async fn create(
 
     validate_name(&body.name)?;
     validate_config(&body.slug, &body.config)?;
-    let row = sqlx::query_as::<_, ChartRecord>("INSERT INTO riviamigo.charts (owner_id, slug, name, description, is_default, is_locked, is_enabled, config) VALUES ($1,$2,$3,$4,FALSE,FALSE,COALESCE($5,TRUE),$6) RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
+    let row = sqlx::query_as::<_, ChartRecord>("INSERT INTO odometrix.charts (owner_id, slug, name, description, is_default, is_locked, is_enabled, config) VALUES ($1,$2,$3,$4,FALSE,FALSE,COALESCE($5,TRUE),$6) RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
         .bind(auth.user_id).bind(body.slug).bind(body.name).bind(body.description).bind(body.is_enabled).bind(body.config).fetch_one(&state.pool).await.map_err(map_conflict)?;
     tracing::info!(chart_id = %row.id, user_id = %auth.user_id, "chart created");
     Ok((StatusCode::CREATED, Json(row)))
@@ -170,7 +170,7 @@ async fn update(
     if let Some(config) = &body.config {
         validate_config(&existing.slug, config)?;
     }
-    let row = sqlx::query_as::<_, ChartRecord>("UPDATE riviamigo.charts SET name=COALESCE($1,name),description=COALESCE($2,description),is_enabled=COALESCE($3,is_enabled),config=COALESCE($4,config),updated_at=NOW() WHERE id=$5 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
+    let row = sqlx::query_as::<_, ChartRecord>("UPDATE odometrix.charts SET name=COALESCE($1,name),description=COALESCE($2,description),is_enabled=COALESCE($3,is_enabled),config=COALESCE($4,config),updated_at=NOW() WHERE id=$5 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
         .bind(body.name).bind(body.description).bind(body.is_enabled).bind(body.config).bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
     tracing::debug!(chart_id = %row.id, user_id = %auth.user_id, "chart updated");
     Ok(Json(row))
@@ -183,7 +183,7 @@ async fn remove(
 ) -> Result<StatusCode, AppError> {
     let row = get_chart(&state, id).await?;
     check_write(&row, auth.user_id, false)?;
-    sqlx::query("DELETE FROM riviamigo.charts WHERE id=$1")
+    sqlx::query("DELETE FROM odometrix.charts WHERE id=$1")
         .bind(id)
         .execute(&state.pool)
         .await?;
@@ -207,7 +207,7 @@ async fn clone_chart(
         .name
         .unwrap_or_else(|| format!("{} (copy)", source.name));
     validate_name(&name)?;
-    let row = sqlx::query_as::<_, ChartRecord>("INSERT INTO riviamigo.charts (owner_id,slug,name,description,is_default,is_locked,is_enabled,config) VALUES ($1,$2,$3,$4,FALSE,FALSE,$5,$6) RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
+    let row = sqlx::query_as::<_, ChartRecord>("INSERT INTO odometrix.charts (owner_id,slug,name,description,is_default,is_locked,is_enabled,config) VALUES ($1,$2,$3,$4,FALSE,FALSE,$5,$6) RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
         .bind(auth.user_id).bind(slug).bind(name).bind(source.description).bind(source.is_enabled).bind(source.config).fetch_one(&state.pool).await.map_err(map_conflict)?;
     tracing::info!(chart_id = %row.id, source_chart_id = %id, user_id = %auth.user_id, "chart cloned");
     Ok((StatusCode::CREATED, Json(row)))
@@ -223,8 +223,8 @@ async fn reset(
     if existing.owner_id != Some(auth.user_id) {
         return Err(AppError::Forbidden);
     }
-    let system = sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM riviamigo.charts WHERE owner_id IS NULL AND slug=$1").bind(&existing.slug).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
-    sqlx::query("DELETE FROM riviamigo.charts WHERE id=$1")
+    let system = sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM odometrix.charts WHERE owner_id IS NULL AND slug=$1").bind(&existing.slug).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
+    sqlx::query("DELETE FROM odometrix.charts WHERE id=$1")
         .bind(id)
         .execute(&state.pool)
         .await?;
@@ -262,7 +262,7 @@ async fn set_placements(
             .map_err(|_| AppError::Validation("placements could not be encoded".into()))?,
     );
     validate_config(&existing_slug, &config)?;
-    let row = sqlx::query_as::<_, ChartRecord>("UPDATE riviamigo.charts SET config=$1,updated_at=NOW() WHERE id=$2 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
+    let row = sqlx::query_as::<_, ChartRecord>("UPDATE odometrix.charts SET config=$1,updated_at=NOW() WHERE id=$2 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
 
         .bind(config)
         .bind(id)
@@ -284,7 +284,7 @@ async fn admin_update(
     if let Some(config) = &body.config {
         validate_config(&existing.slug, config)?;
     }
-    let row=sqlx::query_as::<_,ChartRecord>("UPDATE riviamigo.charts SET name=COALESCE($1,name),description=COALESCE($2,description),is_enabled=COALESCE($3,is_enabled),config=COALESCE($4,config),updated_at=NOW() WHERE id=$5 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at").bind(body.name).bind(body.description).bind(body.is_enabled).bind(body.config).bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
+    let row=sqlx::query_as::<_,ChartRecord>("UPDATE odometrix.charts SET name=COALESCE($1,name),description=COALESCE($2,description),is_enabled=COALESCE($3,is_enabled),config=COALESCE($4,config),updated_at=NOW() WHERE id=$5 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at").bind(body.name).bind(body.description).bind(body.is_enabled).bind(body.config).bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
     tracing::info!(chart_id = %row.id, user_id = %auth.user_id, "chart updated by administrator");
     Ok(Json(row))
 }
@@ -296,7 +296,7 @@ async fn admin_lock(
     Json(body): Json<LockInput>,
 ) -> Result<Json<ChartRecord>, AppError> {
     require_admin(&state, auth.user_id).await?;
-    let row=sqlx::query_as::<_,ChartRecord>("UPDATE riviamigo.charts SET is_locked=$1,updated_at=NOW() WHERE id=$2 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at").bind(body.locked).bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
+    let row=sqlx::query_as::<_,ChartRecord>("UPDATE odometrix.charts SET is_locked=$1,updated_at=NOW() WHERE id=$2 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at").bind(body.locked).bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
     tracing::info!(chart_id = %row.id, locked = row.is_locked, user_id = %auth.user_id, "chart lock changed by administrator");
     Ok(Json(row))
 }
@@ -308,9 +308,9 @@ async fn admin_restore(
     require_admin(&state, auth.user_id).await?;
     let row = get_chart(&state, id).await?;
     if row.owner_id == Some(auth.user_id) || row.owner_id.is_some() {
-        let system=sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM riviamigo.charts WHERE owner_id IS NULL AND slug=$1").bind(&row.slug).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
+        let system=sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM odometrix.charts WHERE owner_id IS NULL AND slug=$1").bind(&row.slug).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)?;
 
-        sqlx::query("DELETE FROM riviamigo.charts WHERE id=$1")
+        sqlx::query("DELETE FROM odometrix.charts WHERE id=$1")
             .bind(id)
             .execute(&state.pool)
             .await?;
@@ -324,7 +324,7 @@ async fn admin_restore(
     let enabled = bundled["enabled"].as_bool().unwrap_or(true);
     let config = bundled["definition"].clone();
     validate_config(&row.slug, &config)?;
-    let restored = sqlx::query_as::<_, ChartRecord>("UPDATE riviamigo.charts SET name=$1,description=$2,is_enabled=$3,config=$4,baseline_revision=$6,updated_at=NOW() WHERE id=$5 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
+    let restored = sqlx::query_as::<_, ChartRecord>("UPDATE odometrix.charts SET name=$1,description=$2,is_enabled=$3,config=$4,baseline_revision=$6,updated_at=NOW() WHERE id=$5 RETURNING id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at")
         .bind(name)
         .bind(description)
         .bind(enabled)
@@ -353,10 +353,10 @@ fn bundled_default(slug: &str) -> Option<Value> {
 }
 
 async fn visible_rows(state: &AppState, user_id: Uuid) -> Result<Vec<ChartRecord>, AppError> {
-    Ok(sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM riviamigo.charts WHERE owner_id IS NULL OR owner_id=$1 ORDER BY slug,owner_id NULLS FIRST").bind(user_id).fetch_all(&state.pool).await?)
+    Ok(sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM odometrix.charts WHERE owner_id IS NULL OR owner_id=$1 ORDER BY slug,owner_id NULLS FIRST").bind(user_id).fetch_all(&state.pool).await?)
 }
 async fn get_chart(state: &AppState, id: Uuid) -> Result<ChartRecord, AppError> {
-    sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM riviamigo.charts WHERE id=$1").bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)
+    sqlx::query_as::<_,ChartRecord>("SELECT id,owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision,created_at,updated_at FROM odometrix.charts WHERE id=$1").bind(id).fetch_optional(&state.pool).await?.ok_or(AppError::NotFound)
 }
 fn check_read(row: &ChartRecord, user_id: Uuid) -> Result<(), AppError> {
     if row.owner_id.is_none() || row.owner_id == Some(user_id) {
@@ -374,7 +374,7 @@ fn check_write(row: &ChartRecord, user_id: Uuid, admin: bool) -> Result<(), AppE
 }
 async fn is_admin(state: &AppState, user_id: Uuid) -> Result<bool, AppError> {
     Ok(
-        sqlx::query_scalar::<_, Option<String>>("SELECT role FROM riviamigo.users WHERE id=$1")
+        sqlx::query_scalar::<_, Option<String>>("SELECT role FROM odometrix.users WHERE id=$1")
             .bind(user_id)
             .fetch_optional(&state.pool)
             .await?

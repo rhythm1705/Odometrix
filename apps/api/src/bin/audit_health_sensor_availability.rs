@@ -76,7 +76,7 @@ async fn audit_sensor(
           COUNT(*) FILTER (WHERE {predicate})::BIGINT AS sample_count,
           MIN(t.ts) FILTER (WHERE {predicate}) AS first_seen,
           MAX(t.ts) FILTER (WHERE {predicate}) AS last_seen
-        FROM riviamigo.vehicles v
+        FROM odometrix.vehicles v
         LEFT JOIN timeseries.telemetry t ON t.vehicle_id = v.id
         WHERE ($1::uuid IS NULL OR v.id = $1)
         GROUP BY v.model

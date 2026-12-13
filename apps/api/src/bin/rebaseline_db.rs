@@ -94,17 +94,17 @@ async fn adopt(
             .await?;
     if !public_ledger_exists {
         let historical_ledger_exists: bool =
-            sqlx::query_scalar("SELECT to_regclass('riviamigo._sqlx_migrations') IS NOT NULL")
+            sqlx::query_scalar("SELECT to_regclass('odometrix._sqlx_migrations') IS NOT NULL")
                 .fetch_one(&mut *transaction)
                 .await?;
         if !historical_ledger_exists {
             bail!("the current SQLx migration ledger is missing");
         }
-        sqlx::query("ALTER TABLE riviamigo._sqlx_migrations SET SCHEMA public")
+        sqlx::query("ALTER TABLE odometrix._sqlx_migrations SET SCHEMA public")
             .execute(&mut *transaction)
             .await?;
     }
-    sqlx::query("DROP TABLE IF EXISTS riviamigo._sqlx_migrations")
+    sqlx::query("DROP TABLE IF EXISTS odometrix._sqlx_migrations")
         .execute(&mut *transaction)
         .await?;
     sqlx::query("DELETE FROM public._sqlx_migrations")
@@ -176,12 +176,12 @@ async fn verify_existing_ledger(pool: &sqlx::PgPool) -> anyhow::Result<()> {
             .fetch_one(pool)
             .await?;
     let historical_exists: bool =
-        sqlx::query_scalar("SELECT to_regclass('riviamigo._sqlx_migrations') IS NOT NULL")
+        sqlx::query_scalar("SELECT to_regclass('odometrix._sqlx_migrations') IS NOT NULL")
             .fetch_one(pool)
             .await?;
     let table = match (public_exists, historical_exists) {
         (true, false) => "public._sqlx_migrations",
-        (false, true) => "riviamigo._sqlx_migrations",
+        (false, true) => "odometrix._sqlx_migrations",
         (false, false) => bail!("the current SQLx migration ledger is missing"),
         (true, true) => {
             bail!("both public and historical SQLx ledgers exist; adoption is ambiguous")
@@ -195,7 +195,7 @@ async fn verify_existing_ledger(pool: &sqlx::PgPool) -> anyhow::Result<()> {
         .await?
     } else {
         sqlx::query_as::<_, (i64, bool)>(
-            "SELECT version, success FROM riviamigo._sqlx_migrations ORDER BY version",
+            "SELECT version, success FROM odometrix._sqlx_migrations ORDER BY version",
         )
         .fetch_all(pool)
         .await?

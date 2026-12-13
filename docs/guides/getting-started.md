@@ -30,7 +30,7 @@ You will need Docker Compose v2, Git, and a trusted host. Read the [prerequisite
 
 3. Replace every `CHANGE_ME` value before starting the stack. In particular,
    set a random 32-byte-or-longer first-owner proof in
-   `RIVIAMIGO_SETUP_TOKEN` (or configure `RIVIAMIGO_SETUP_TOKEN_FILE`), strong
+   `ODOMETRIX_SETUP_TOKEN` (or configure `ODOMETRIX_SETUP_TOKEN_FILE`), strong
    database and Redis passwords, and your exact public HTTPS origin.
 
 4. Start the stack:
@@ -49,7 +49,7 @@ You will need Docker Compose v2, Git, and a trusted host. Read the [prerequisite
    requirement as you type.
 
 The standard stack defaults to production mode and publishes port `8080` only
-using the normal Docker host publication. Set `RIVIAMIGO_HOST_BIND_ADDRESS`
+using the normal Docker host publication. Set `ODOMETRIX_HOST_BIND_ADDRESS`
 when a specific host interface is required, and follow [secure deployment](./secure-deployment.md)
 before making it available outside your local network.
 

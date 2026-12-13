@@ -154,11 +154,11 @@ pub fn start_worker(pool: PgPool, age_key: String) -> tokio::task::JoinHandle<()
 
 pub async fn enqueue(pool: &PgPool, trip_id: Uuid) -> Result<()> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.weather_enrichment_jobs
+        r#"INSERT INTO odometrix.weather_enrichment_jobs
              (trip_id, status, attempts, next_attempt_at, last_error, updated_at, completed_at)
            VALUES ($1, 'pending', 0, now(), NULL, now(), NULL)
            ON CONFLICT (trip_id) DO UPDATE SET
-             status = CASE WHEN riviamigo.weather_enrichment_jobs.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
+             status = CASE WHEN odometrix.weather_enrichment_jobs.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
              next_attempt_at = now(), last_error = NULL, updated_at = now()"#,
     )
     .bind(trip_id)
@@ -183,7 +183,7 @@ async fn process_next_job(pool: &PgPool, client: &reqwest::Client, age_key: &str
 
     let request_count: i32 = sqlx::query_scalar(
         r#"SELECT CASE WHEN usage_date = CURRENT_DATE THEN request_count ELSE 0 END
-           FROM riviamigo.external_connection_activity WHERE connection_id = $1"#,
+           FROM odometrix.external_connection_activity WHERE connection_id = $1"#,
     )
     .bind(connections::OPEN_METEO)
     .fetch_optional(pool)
@@ -198,10 +198,10 @@ async fn process_next_job(pool: &PgPool, client: &reqwest::Client, age_key: &str
     }
 
     let trip_id = sqlx::query_scalar::<_, Uuid>(
-        r#"UPDATE riviamigo.weather_enrichment_jobs SET
+        r#"UPDATE odometrix.weather_enrichment_jobs SET
              status = 'running', attempts = attempts + 1, updated_at = now()
            WHERE trip_id = (
-             SELECT trip_id FROM riviamigo.weather_enrichment_jobs
+             SELECT trip_id FROM odometrix.weather_enrichment_jobs
              WHERE status IN ('pending', 'failed') AND attempts < 5 AND next_attempt_at <= now()
              ORDER BY next_attempt_at, created_at
              FOR UPDATE SKIP LOCKED LIMIT 1
@@ -217,7 +217,7 @@ async fn process_next_job(pool: &PgPool, client: &reqwest::Client, age_key: &str
     let started = std::time::Instant::now();
     match enrich_trip(pool, client, age_key, &settings, trip_id).await {
         Ok(EnrichTripOutcome::Complete { provider_called }) => {
-            sqlx::query("UPDATE riviamigo.weather_enrichment_jobs SET status='succeeded', last_error=NULL, completed_at=now(), updated_at=now() WHERE trip_id=$1")
+            sqlx::query("UPDATE odometrix.weather_enrichment_jobs SET status='succeeded', last_error=NULL, completed_at=now(), updated_at=now() WHERE trip_id=$1")
                 .bind(trip_id).execute(pool).await?;
             if provider_called {
                 connections::record_success(pool, connections::OPEN_METEO).await;
@@ -229,7 +229,7 @@ async fn process_next_job(pool: &PgPool, client: &reqwest::Client, age_key: &str
                 reason = "no_route_or_start",
                 "weather enrichment skipped"
             );
-            sqlx::query("UPDATE riviamigo.weather_enrichment_jobs SET status='unavailable', last_error=NULL, completed_at=now(), updated_at=now() WHERE trip_id=$1")
+            sqlx::query("UPDATE odometrix.weather_enrichment_jobs SET status='unavailable', last_error=NULL, completed_at=now(), updated_at=now() WHERE trip_id=$1")
                 .bind(trip_id).execute(pool).await?;
         }
         Err(error) => {
@@ -239,7 +239,7 @@ async fn process_next_job(pool: &PgPool, client: &reqwest::Client, age_key: &str
                     reason = "connection_disabled",
                     "weather enrichment paused"
                 );
-                sqlx::query("UPDATE riviamigo.weather_enrichment_jobs SET status='pending', attempts=GREATEST(attempts-1, 0), next_attempt_at=now(), last_error=NULL, updated_at=now() WHERE trip_id=$1")
+                sqlx::query("UPDATE odometrix.weather_enrichment_jobs SET status='pending', attempts=GREATEST(attempts-1, 0), next_attempt_at=now(), last_error=NULL, updated_at=now() WHERE trip_id=$1")
                     .bind(trip_id).execute(pool).await?;
                 return Ok(true);
             }
@@ -249,13 +249,13 @@ async fn process_next_job(pool: &PgPool, client: &reqwest::Client, age_key: &str
                     provider = connections::OPEN_METEO,
                     "weather request budget reached, retrying after the daily reset"
                 );
-                sqlx::query("UPDATE riviamigo.weather_enrichment_jobs SET status='failed', attempts=GREATEST(attempts-1, 0), next_attempt_at=date_trunc('day', now()) + interval '1 day', last_error='Daily weather request budget reached', updated_at=now() WHERE trip_id=$1")
+                sqlx::query("UPDATE odometrix.weather_enrichment_jobs SET status='failed', attempts=GREATEST(attempts-1, 0), next_attempt_at=date_trunc('day', now()) + interval '1 day', last_error='Daily weather request budget reached', updated_at=now() WHERE trip_id=$1")
                     .bind(trip_id).execute(pool).await?;
                 return Ok(true);
             }
             connections::record_failure(pool, connections::OPEN_METEO, &error.to_string()).await;
             let attempts: i32 = sqlx::query_scalar(
-                "SELECT attempts FROM riviamigo.weather_enrichment_jobs WHERE trip_id=$1",
+                "SELECT attempts FROM odometrix.weather_enrichment_jobs WHERE trip_id=$1",
             )
             .bind(trip_id)
             .fetch_one(pool)
@@ -268,7 +268,7 @@ async fn process_next_job(pool: &PgPool, client: &reqwest::Client, age_key: &str
                 .and_then(|error| error.retry_after_seconds)
                 .unwrap_or(0);
             let backoff_seconds = exponential_backoff.max(retry_after).min(86_400);
-            sqlx::query("UPDATE riviamigo.weather_enrichment_jobs SET status='failed', next_attempt_at=now()+make_interval(secs=>$2), last_error='Weather provider request failed', updated_at=now() WHERE trip_id=$1")
+            sqlx::query("UPDATE odometrix.weather_enrichment_jobs SET status='failed', next_attempt_at=now()+make_interval(secs=>$2), last_error='Weather provider request failed', updated_at=now() WHERE trip_id=$1")
                 .bind(trip_id).bind(backoff_seconds as f64).execute(pool).await?;
             // The first attempt of a job warns; retries of the same job are detail.
             let status = error
@@ -308,7 +308,7 @@ async fn enrich_trip(
     trip_id: Uuid,
 ) -> Result<EnrichTripOutcome> {
     let trip = sqlx::query_as::<_, TripInfo>(
-        "SELECT id, vehicle_id, started_at, ended_at, start_lat, start_lng FROM riviamigo.trips WHERE id=$1",
+        "SELECT id, vehicle_id, started_at, ended_at, start_lat, start_lng FROM odometrix.trips WHERE id=$1",
     )
     .bind(trip_id)
     .fetch_optional(pool)
@@ -369,7 +369,7 @@ async fn enrich_trip(
             Err(error) => return Err(error.into()),
         }
         let request_count: i32 = sqlx::query_scalar(
-            "SELECT CASE WHEN usage_date = CURRENT_DATE THEN request_count ELSE 0 END FROM riviamigo.external_connection_activity WHERE connection_id=$1",
+            "SELECT CASE WHEN usage_date = CURRENT_DATE THEN request_count ELSE 0 END FROM odometrix.external_connection_activity WHERE connection_id=$1",
         )
         .bind(connections::OPEN_METEO)
         .fetch_optional(pool)
@@ -436,13 +436,13 @@ async fn enrich_trip(
     let summary = time_weighted_average(&summary_values).context("weather summary unavailable")?;
 
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM riviamigo.trip_weather_samples WHERE trip_id=$1")
+    sqlx::query("DELETE FROM odometrix.trip_weather_samples WHERE trip_id=$1")
         .bind(trip.id)
         .execute(&mut *tx)
         .await?;
     for (target, temp) in enriched {
         sqlx::query(
-            r#"INSERT INTO riviamigo.trip_weather_samples
+            r#"INSERT INTO odometrix.trip_weather_samples
                  (trip_id, sampled_at, elapsed_seconds, provider_latitude, provider_longitude, temperature_c)
                VALUES ($1,$2,$3,$4,$5,$6)"#,
         )
@@ -450,7 +450,7 @@ async fn enrich_trip(
         .bind(target.provider_lat).bind(target.provider_lng).bind(temp)
         .execute(&mut *tx).await?;
     }
-    sqlx::query("UPDATE riviamigo.trips SET outside_temp_c=$2, outside_temp_source=$3 WHERE id=$1")
+    sqlx::query("UPDATE odometrix.trips SET outside_temp_c=$2, outside_temp_source=$3 WHERE id=$1")
         .bind(trip.id)
         .bind(summary)
         .bind(source)

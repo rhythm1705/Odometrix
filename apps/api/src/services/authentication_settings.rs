@@ -297,7 +297,7 @@ pub async fn update(
         Some(None) => None,
         None => current.client_secret_encrypted,
     };
-    sqlx::query("UPDATE riviamigo.authentication_settings SET oidc_enabled=$1,password_login_enabled=$2,issuer_url=$3,public_base_url=$4,client_id=$5,client_secret_encrypted=$6,button_label=$7,scopes=$8,token_auth_method=$9,auto_signup=$10,auto_link_verified_email=$11,oidc_auto_login=$12,allowed_email_domains=$13,required_claim_name=$14,required_claim_value=$15,last_validation_at=CASE WHEN $17 THEN NULL ELSE last_validation_at END,last_validation_fingerprint=CASE WHEN $17 THEN NULL ELSE last_validation_fingerprint END,updated_at=now(),updated_by=$16 WHERE id=TRUE")
+    sqlx::query("UPDATE odometrix.authentication_settings SET oidc_enabled=$1,password_login_enabled=$2,issuer_url=$3,public_base_url=$4,client_id=$5,client_secret_encrypted=$6,button_label=$7,scopes=$8,token_auth_method=$9,auto_signup=$10,auto_link_verified_email=$11,oidc_auto_login=$12,allowed_email_domains=$13,required_claim_name=$14,required_claim_value=$15,last_validation_at=CASE WHEN $17 THEN NULL ELSE last_validation_at END,last_validation_fingerprint=CASE WHEN $17 THEN NULL ELSE last_validation_fingerprint END,updated_at=now(),updated_by=$16 WHERE id=TRUE")
         .bind(body.oidc_enabled.unwrap_or(current.oidc_enabled)).bind(body.password_login_enabled.unwrap_or(current.password_login_enabled))
         .bind(body.issuer_url.unwrap_or(current.issuer_url)).bind(body.public_base_url.unwrap_or(current.public_base_url)).bind(body.client_id.unwrap_or(current.client_id)).bind(secret)
         .bind(body.button_label.unwrap_or(current.button_label)).bind(body.scopes.unwrap_or(current.scopes)).bind(body.token_auth_method.unwrap_or(current.token_auth_method))
@@ -315,7 +315,7 @@ pub async fn update(
 
 async fn has_linked_super_user_for_issuer(pool: &PgPool, issuer: &str) -> Result<bool, AppError> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM riviamigo.user_oidc_identities i JOIN riviamigo.users u ON u.id=i.user_id WHERE u.role='super_user' AND NOT u.is_disabled AND rtrim(i.issuer, '/')=rtrim($1, '/'))",
+        "SELECT EXISTS(SELECT 1 FROM odometrix.user_oidc_identities i JOIN odometrix.users u ON u.id=i.user_id WHERE u.role='super_user' AND NOT u.is_disabled AND rtrim(i.issuer, '/')=rtrim($1, '/'))",
     )
     .bind(canonicalize_issuer(issuer))
     .fetch_one(pool)
@@ -386,7 +386,7 @@ pub async fn record_validation(
     age_key: &str,
 ) -> Result<(), AppError> {
     let fingerprint = validation_fingerprint(settings, age_key);
-    sqlx::query("UPDATE riviamigo.authentication_settings SET last_validation_at=now(),last_validation_fingerprint=$1 WHERE id=TRUE")
+    sqlx::query("UPDATE odometrix.authentication_settings SET last_validation_at=now(),last_validation_fingerprint=$1 WHERE id=TRUE")
         .bind(fingerprint).execute(pool).await?;
     Ok(())
 }
@@ -569,7 +569,7 @@ async fn load_stored<'e, E>(executor: E) -> Result<StoredSettings, AppError>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
-    let row = sqlx::query("SELECT oidc_enabled,password_login_enabled,issuer_url,public_base_url,client_id,client_secret_encrypted,button_label,scopes,token_auth_method,auto_signup,auto_link_verified_email,oidc_auto_login,allowed_email_domains,required_claim_name,required_claim_value,last_validation_at,last_validation_fingerprint FROM riviamigo.authentication_settings WHERE id=TRUE")
+    let row = sqlx::query("SELECT oidc_enabled,password_login_enabled,issuer_url,public_base_url,client_id,client_secret_encrypted,button_label,scopes,token_auth_method,auto_signup,auto_link_verified_email,oidc_auto_login,allowed_email_domains,required_claim_name,required_claim_value,last_validation_at,last_validation_fingerprint FROM odometrix.authentication_settings WHERE id=TRUE")
         .fetch_optional(executor).await?.ok_or_else(|| AppError::Internal(anyhow::anyhow!("authentication settings row is missing")))?;
     Ok(StoredSettings {
         oidc_enabled: row.try_get("oidc_enabled")?,
@@ -735,7 +735,7 @@ mod tests {
         };
         assert!(validate_effective(&s).is_err());
         s.issuer_url.value = Some("https://issuer.example".into());
-        s.public_base_url.value = Some("https://riviamigo.example".into());
+        s.public_base_url.value = Some("https://odometrix.example".into());
         s.client_id.value = Some("client".into());
         s.client_secret.configured = true;
         assert!(validate_effective(&s).is_ok());
@@ -821,15 +821,15 @@ mod tests {
     #[test]
     fn oidc_callback_url_requires_a_safe_https_base() {
         assert_eq!(
-            oidc_callback_url(Some("https://riviamigo.example/")).unwrap(),
-            "https://riviamigo.example/v1/auth/oidc/callback"
+            oidc_callback_url(Some("https://odometrix.example/")).unwrap(),
+            "https://odometrix.example/v1/auth/oidc/callback"
         );
         for invalid in [
             None,
-            Some("http://riviamigo.example"),
-            Some("https://user:password@riviamigo.example"),
-            Some("https://riviamigo.example?tenant=fleet"),
-            Some("https://riviamigo.example#fragment"),
+            Some("http://odometrix.example"),
+            Some("https://user:password@odometrix.example"),
+            Some("https://odometrix.example?tenant=fleet"),
+            Some("https://odometrix.example#fragment"),
             Some("not a URL"),
         ] {
             assert!(oidc_callback_url(invalid).is_err(), "accepted {invalid:?}");
@@ -842,7 +842,7 @@ mod tests {
             oidc_enabled: true,
             password_login_enabled: true,
             issuer_url: Some("https://issuer.example".into()),
-            public_base_url: Some("https://riviamigo.example".into()),
+            public_base_url: Some("https://odometrix.example".into()),
             client_id: Some("client".into()),
             client_secret: Some("first-secret".into()),
             button_label: "Sign in with SSO".into(),
@@ -877,7 +877,7 @@ mod tests {
         let email = format!("oidc_issuer_{}@example.com", user_id);
         let issuer = format!("https://issuer-{}.example", Uuid::new_v4());
         sqlx::query(
-            "INSERT INTO riviamigo.users(id,email,password_hash,role) VALUES($1,$2,NULL,'super_user')",
+            "INSERT INTO odometrix.users(id,email,password_hash,role) VALUES($1,$2,NULL,'super_user')",
         )
         .bind(user_id)
         .bind(&email)
@@ -885,7 +885,7 @@ mod tests {
         .await
         .expect("seed super user");
         sqlx::query(
-            "INSERT INTO riviamigo.user_oidc_identities(user_id,issuer,subject,email) VALUES($1,$2,$3,$4)",
+            "INSERT INTO odometrix.user_oidc_identities(user_id,issuer,subject,email) VALUES($1,$2,$3,$4)",
         )
         .bind(user_id)
         .bind(&issuer)
@@ -901,7 +901,7 @@ mod tests {
                 .expect("lookup linked super user")
         );
 
-        sqlx::query("DELETE FROM riviamigo.users WHERE id=$1")
+        sqlx::query("DELETE FROM odometrix.users WHERE id=$1")
             .bind(user_id)
             .execute(&pool)
             .await

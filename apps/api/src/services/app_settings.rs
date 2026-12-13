@@ -7,7 +7,7 @@ pub const APP_TIMEZONE_KEY: &str = "app_timezone";
 
 pub async fn load_app_timezone_name(pool: &PgPool) -> Result<String, AppError> {
     let value =
-        sqlx::query_scalar::<_, String>("SELECT value FROM riviamigo.system_config WHERE key = $1")
+        sqlx::query_scalar::<_, String>("SELECT value FROM odometrix.system_config WHERE key = $1")
             .bind(APP_TIMEZONE_KEY)
             .fetch_optional(pool)
             .await?;
@@ -15,7 +15,7 @@ pub async fn load_app_timezone_name(pool: &PgPool) -> Result<String, AppError> {
     let value = match value {
         Some(value) if !value.trim().is_empty() => value,
         _ => sqlx::query_scalar::<_, String>(
-            "SELECT timezone FROM riviamigo.backup_settings WHERE id = TRUE",
+            "SELECT timezone FROM odometrix.backup_settings WHERE id = TRUE",
         )
         .fetch_optional(pool)
         .await?
@@ -50,7 +50,7 @@ pub async fn set_app_timezone_tx(
 ) -> Result<(), AppError> {
     let timezone_name = timezone.name();
     sqlx::query(
-        "INSERT INTO riviamigo.system_config (key, value) VALUES ($1, $2)
+        "INSERT INTO odometrix.system_config (key, value) VALUES ($1, $2)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
     )
     .bind(APP_TIMEZONE_KEY)
@@ -58,7 +58,7 @@ pub async fn set_app_timezone_tx(
     .execute(&mut **transaction)
     .await?;
     sqlx::query(
-        "UPDATE riviamigo.backup_settings SET timezone = $1, updated_at = now() WHERE id = TRUE",
+        "UPDATE odometrix.backup_settings SET timezone = $1, updated_at = now() WHERE id = TRUE",
     )
     .bind(timezone_name)
     .execute(&mut **transaction)

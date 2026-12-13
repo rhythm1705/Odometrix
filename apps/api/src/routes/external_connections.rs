@@ -35,7 +35,7 @@ const OPENFREEMAP_CACHE_FORMAT: &str = "v3";
 // MapLibre requires style sprite URLs to be absolute before transformRequest
 // runs. The browser rewrites this reserved origin to its current Riviamigo
 // origin and attaches authentication, so it is never contacted directly.
-const OPENFREEMAP_PROXY_ORIGIN: &str = "https://riviamigo.invalid";
+const OPENFREEMAP_PROXY_ORIGIN: &str = "https://odometrix.invalid";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -166,7 +166,7 @@ async fn build_response(
 ) -> Result<ExternalConnectionsResponse, AppError> {
     let rows = connections::list(&state.pool).await?;
     let backup = sqlx::query_as::<_, (bool, Option<String>)>(
-        "SELECT s3_enabled, NULLIF(endpoint, '') FROM riviamigo.backup_settings WHERE id = TRUE",
+        "SELECT s3_enabled, NULLIF(endpoint, '') FROM odometrix.backup_settings WHERE id = TRUE",
     )
     .fetch_optional(&state.pool)
     .await?
@@ -298,7 +298,7 @@ async fn cache_summary(state: &AppState, id: &str) -> Option<ConnectionCacheResp
             let (search_entries, search_bytes) =
                 redis_cache_metrics(state, "external:nominatim:search:*").await;
             let (address_entries, address_bytes) = match sqlx::query_as::<_, (i64, i64)>(
-                "SELECT COUNT(*), pg_total_relation_size('riviamigo.addresses')",
+                "SELECT COUNT(*), pg_total_relation_size('odometrix.addresses')",
             )
             .fetch_one(&state.pool)
             .await
@@ -386,12 +386,12 @@ async fn purge_connection_cache(
             let search_entries = purge_redis_cache(&state, "external:nominatim:search:*").await;
             state.nominatim_cache.write().await.clear();
             let address_entries: i64 = sqlx::query_scalar::<_, i64>(
-                r#"DELETE FROM riviamigo.addresses a
-                   WHERE NOT EXISTS (SELECT 1 FROM riviamigo.geofences g WHERE g.address_id = a.id)
-                     AND NOT EXISTS (SELECT 1 FROM riviamigo.trips t WHERE t.start_address_id = a.id OR t.end_address_id = a.id)
-                     AND NOT EXISTS (SELECT 1 FROM riviamigo.trip_user_annotations tua WHERE tua.start_address_id = a.id OR tua.end_address_id = a.id)
-                     AND NOT EXISTS (SELECT 1 FROM riviamigo.charge_sessions cs WHERE cs.address_id = a.id)
-                     AND NOT EXISTS (SELECT 1 FROM riviamigo.charge_session_user_annotations csua WHERE csua.address_id = a.id)
+                r#"DELETE FROM odometrix.addresses a
+                   WHERE NOT EXISTS (SELECT 1 FROM odometrix.geofences g WHERE g.address_id = a.id)
+                     AND NOT EXISTS (SELECT 1 FROM odometrix.trips t WHERE t.start_address_id = a.id OR t.end_address_id = a.id)
+                     AND NOT EXISTS (SELECT 1 FROM odometrix.trip_user_annotations tua WHERE tua.start_address_id = a.id OR tua.end_address_id = a.id)
+                     AND NOT EXISTS (SELECT 1 FROM odometrix.charge_sessions cs WHERE cs.address_id = a.id)
+                     AND NOT EXISTS (SELECT 1 FROM odometrix.charge_session_user_annotations csua WHERE csua.address_id = a.id)
                    RETURNING 1"#,
             )
             .fetch_all(&state.pool)
@@ -565,7 +565,7 @@ async fn update_connection(
     }
 
     sqlx::query(
-        r#"UPDATE riviamigo.external_connection_settings SET
+        r#"UPDATE odometrix.external_connection_settings SET
              enabled = $2, mode = $3, weather_precision = COALESCE($4, weather_precision),
              forecast_url = COALESCE($5, forecast_url), archive_url = COALESCE($6, archive_url),
              base_url = COALESCE($7, base_url), light_url_template = COALESCE($8, light_url_template),
@@ -646,7 +646,7 @@ async fn disable_optional(
 ) -> Result<Json<ExternalConnectionsResponse>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
     let result = sqlx::query(
-        "UPDATE riviamigo.external_connection_settings SET enabled = FALSE, mode = 'disabled', updated_at = now(), updated_by = $1 WHERE id = ANY($2)",
+        "UPDATE odometrix.external_connection_settings SET enabled = FALSE, mode = 'disabled', updated_at = now(), updated_by = $1 WHERE id = ANY($2)",
     )
     .bind(auth.user_id)
     .bind(connections::OPTIONAL_CONNECTIONS)
@@ -2137,7 +2137,7 @@ mod tests {
         .expect("valid JSON");
         assert_eq!(
             String::from_utf8(rewritten).unwrap(),
-            r#"{"sources":{"labels":{"url":"https://riviamigo.invalid/v1/external/basemap/openfreemap/fonts?cf=v3"},"planet":{"url":"https://riviamigo.invalid/v1/external/basemap/openfreemap/planet?cf=v3"}},"sprite":"https://riviamigo.invalid/v1/external/basemap/openfreemap/sprites/ofm_f384/ofm?cf=v3"}"#
+            r#"{"sources":{"labels":{"url":"https://odometrix.invalid/v1/external/basemap/openfreemap/fonts?cf=v3"},"planet":{"url":"https://odometrix.invalid/v1/external/basemap/openfreemap/planet?cf=v3"}},"sprite":"https://odometrix.invalid/v1/external/basemap/openfreemap/sprites/ofm_f384/ofm?cf=v3"}"#
         );
         assert_eq!(
             openfreemap_cache_key(123, "styles/positron"),

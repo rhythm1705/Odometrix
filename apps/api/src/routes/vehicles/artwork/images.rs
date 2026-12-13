@@ -93,8 +93,8 @@ pub(in crate::routes::vehicles) async fn fetch_vehicle_image_rows<'e>(
     sqlx::query_as::<_, VehicleImageRow>(
         r#"
         SELECT i.placement, i.design, i.size, i.resolution, i.url, i.overlays, i.metadata
-        FROM riviamigo.vehicle_images i
-        JOIN riviamigo.vehicles v ON v.id = i.vehicle_id
+        FROM odometrix.vehicle_images i
+        JOIN odometrix.vehicles v ON v.id = i.vehicle_id
         WHERE i.vehicle_id = $1
           AND i.metadata->>'rivian_vehicle_id' = v.rivian_vehicle_id
         ORDER BY

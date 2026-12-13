@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.core.network"
+    namespace = "app.odometrix.core.network"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

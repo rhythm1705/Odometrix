@@ -701,7 +701,7 @@ describe('api client dashboard contracts', () => {
           status: 429,
           headers: {
             'Content-Type': 'application/json',
-            'x-riviamigo-ratelimit-source': 'nginx',
+            'x-odometrix-ratelimit-source': 'nginx',
             'retry-after': '2',
           },
         }
@@ -718,8 +718,8 @@ describe('api client dashboard contracts', () => {
           status: 429,
           headers: {
             'Content-Type': 'application/json',
-            'x-riviamigo-ratelimit-source': 'api',
-            'x-riviamigo-ratelimit-class': 'auth_metadata',
+            'x-odometrix-ratelimit-source': 'api',
+            'x-odometrix-ratelimit-class': 'auth_metadata',
             'retry-after': '2',
           },
         }
@@ -749,8 +749,8 @@ describe('api client dashboard contracts', () => {
           status: 429,
           headers: {
             'Content-Type': 'application/json',
-            'x-riviamigo-ratelimit-source': 'api',
-            'x-riviamigo-ratelimit-class': 'auth_write',
+            'x-odometrix-ratelimit-source': 'api',
+            'x-odometrix-ratelimit-class': 'auth_write',
             'retry-after': '2',
           },
         }

@@ -438,7 +438,7 @@ async fn reconcile_s3_catalog(state: &AppState) -> Result<(), AppError> {
     .map_err(|error| AppError::DependencyUnavailable(format!("{error:#}")))?;
     sqlx::query(
         r#"
-        UPDATE riviamigo.backup_artifacts
+        UPDATE odometrix.backup_artifacts
         SET manifest = jsonb_set(manifest, '{restore_availability}', '"unavailable"'::jsonb, true)
         WHERE storage_type = 's3'
         "#,
@@ -456,7 +456,7 @@ async fn reconcile_s3_catalog(state: &AppState) -> Result<(), AppError> {
             "restore_availability": "available",
         });
         sqlx::query(
-            r#"INSERT INTO riviamigo.backup_artifacts
+            r#"INSERT INTO odometrix.backup_artifacts
                (run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at)
                VALUES (NULL, 's3', $1, $2, $3, $4, $5, $6)
                ON CONFLICT (storage_path) WHERE storage_type = 's3'
@@ -498,7 +498,7 @@ async fn upload_backup_artifact_admitted(
         ));
     }
     let original_name = headers
-        .get("x-riviamigo-file-name")
+        .get("x-odometrix-file-name")
         .and_then(|value| value.to_str().ok())
         .map(sanitize_upload_name)
         .filter(|value| !value.is_empty())
@@ -518,14 +518,14 @@ async fn upload_backup_artifact_admitted(
     tracing::info!(run_id = %run_id, user_id = %auth.user_id, "backup package import started");
     let upload_result = async {
         sqlx::query(
-            "INSERT INTO riviamigo.backup_runs (id, trigger, status, phase, progress_percent, requested_by, started_at, updated_at) VALUES ($1, 'upload', 'running', 'queued', 0, $2, now(), now())",
+            "INSERT INTO odometrix.backup_runs (id, trigger, status, phase, progress_percent, requested_by, started_at, updated_at) VALUES ($1, 'upload', 'running', 'queued', 0, $2, now(), now())",
         )
         .bind(run_id)
         .bind(auth.user_id)
         .execute(&state.pool)
         .await?;
         sqlx::query(
-            "UPDATE riviamigo.backup_runs SET phase = 'uploading', progress_percent = 10, updated_at = now() WHERE id = $1 AND status = 'running'",
+            "UPDATE odometrix.backup_runs SET phase = 'uploading', progress_percent = 10, updated_at = now() WHERE id = $1 AND status = 'running'",
         )
         .bind(run_id)
         .execute(&state.pool)
@@ -560,7 +560,7 @@ async fn upload_backup_artifact_admitted(
         drop(output);
 
         sqlx::query(
-            "UPDATE riviamigo.backup_runs SET phase = 'validating', progress_percent = 90, updated_at = now() WHERE id = $1 AND status = 'running'",
+            "UPDATE odometrix.backup_runs SET phase = 'validating', progress_percent = 90, updated_at = now() WHERE id = $1 AND status = 'running'",
         )
         .bind(run_id)
         .execute(&state.pool)
@@ -578,7 +578,7 @@ async fn upload_backup_artifact_admitted(
         });
         let artifact_id: Uuid = sqlx::query_scalar(
             r#"
-            INSERT INTO riviamigo.backup_artifacts (
+            INSERT INTO odometrix.backup_artifacts (
                 run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest
             ) VALUES ($1, 'uploaded', $2, $3, $4, $5, $6)
             RETURNING id
@@ -593,7 +593,7 @@ async fn upload_backup_artifact_admitted(
         .fetch_one(&state.pool)
         .await?;
         sqlx::query(
-            "UPDATE riviamigo.backup_runs SET status = 'succeeded', phase = 'completed', progress_percent = 100, artifact_key = $2, completed_at = now(), updated_at = now() WHERE id = $1 AND status = 'running'",
+            "UPDATE odometrix.backup_runs SET status = 'succeeded', phase = 'completed', progress_percent = 100, artifact_key = $2, completed_at = now(), updated_at = now() WHERE id = $1 AND status = 'running'",
         )
         .bind(run_id)
         .bind(&storage_path)
@@ -624,7 +624,7 @@ async fn upload_backup_artifact_admitted(
                 }
             }
             if let Err(update_error) = sqlx::query(
-                "UPDATE riviamigo.backup_runs SET status = 'failed', phase = 'failed', completed_at = now(), updated_at = now(), error_message = $2 WHERE id = $1 AND status = 'running'",
+                "UPDATE odometrix.backup_runs SET status = 'failed', phase = 'failed', completed_at = now(), updated_at = now(), error_message = $2 WHERE id = $1 AND status = 'running'",
             )
             .bind(run_id)
             .bind(error.to_string())
@@ -663,7 +663,7 @@ async fn delete_uploaded_artifact(
         ));
     }
     let active: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM riviamigo.backup_restore_requests WHERE artifact_id = $1 AND status IN ('pending', 'approved', 'running') LIMIT 1",
+        "SELECT id FROM odometrix.backup_restore_requests WHERE artifact_id = $1 AND status IN ('pending', 'approved', 'running') LIMIT 1",
     )
     .bind(artifact_id)
     .fetch_optional(&state.pool)
@@ -677,7 +677,7 @@ async fn delete_uploaded_artifact(
         std::path::Path::new(&state.config.backup_artifact_dir),
         std::path::Path::new(&artifact.storage_path),
     )?;
-    sqlx::query("DELETE FROM riviamigo.backup_runs WHERE id = $1")
+    sqlx::query("DELETE FROM odometrix.backup_runs WHERE id = $1")
         .bind(artifact.run_id)
         .execute(&state.pool)
         .await?;
@@ -789,7 +789,7 @@ async fn start_restore_admitted(
                 tracing::error!(job_id = %job_id, error = %fail_error, "restore job failure could not be recorded");
             }
             if let Err(update_error) = sqlx::query(
-                "UPDATE riviamigo.backup_restore_requests SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1",
+                "UPDATE odometrix.backup_restore_requests SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1",
             )
             .bind(request_id)
             .bind(error.to_string())
@@ -889,7 +889,7 @@ async fn prepare_and_handoff_restore(state: AppState, job_id: Uuid) -> Result<()
     restore_jobs::write(&state.config, &job).await?;
 
     sqlx::query(
-        "UPDATE riviamigo.backup_restore_requests SET status = 'running', updated_at = now() WHERE id = $1",
+        "UPDATE odometrix.backup_restore_requests SET status = 'running', updated_at = now() WHERE id = $1",
     )
     .bind(job.restore_request_id)
     .execute(&state.pool)
@@ -910,7 +910,7 @@ async fn prepare_and_handoff_restore(state: AppState, job_id: Uuid) -> Result<()
             "{}/internal/jobs/{job_id}/execute",
             state.config.restore_agent_url.trim_end_matches('/')
         ))
-        .header("x-riviamigo-agent-key", key.trim())
+        .header("x-odometrix-agent-key", key.trim())
         .send()
         .await
         .map_err(|error| {
@@ -1033,7 +1033,7 @@ async fn update_backup_settings(
 
     sqlx::query(
         r#"
-        INSERT INTO riviamigo.backup_settings (
+        INSERT INTO odometrix.backup_settings (
             id, enabled, frequency, run_at, timezone, day_of_week, day_of_month,
             retention_count, local_enabled, s3_enabled, target_type, endpoint, region, bucket, prefix,
             access_key, secret_key_encrypted, updated_at, updated_by
@@ -1062,7 +1062,7 @@ async fn update_backup_settings(
             secret_key_encrypted = CASE
                 WHEN $18 THEN NULL
                 WHEN $16 IS NOT NULL THEN $16
-                ELSE riviamigo.backup_settings.secret_key_encrypted
+                ELSE odometrix.backup_settings.secret_key_encrypted
             END,
             updated_at = now(),
             updated_by = EXCLUDED.updated_by
@@ -1347,7 +1347,7 @@ async fn load_settings(state: &AppState) -> Result<BackupSettingsResponse, AppEr
             access_key,
             secret_key_encrypted IS NOT NULL AS has_secret_key,
             updated_at
-        FROM riviamigo.backup_settings
+        FROM odometrix.backup_settings
         WHERE id = TRUE
         "#,
     )
@@ -1361,7 +1361,7 @@ async fn load_settings(state: &AppState) -> Result<BackupSettingsResponse, AppEr
 }
 
 async fn count_recent_runs(state: &AppState) -> Result<i64, AppError> {
-    let total = sqlx::query_scalar("SELECT COUNT(*) FROM riviamigo.backup_runs")
+    let total = sqlx::query_scalar("SELECT COUNT(*) FROM odometrix.backup_runs")
         .fetch_one(&state.pool)
         .await?;
     Ok(total)
@@ -1377,7 +1377,7 @@ async fn load_recent_runs(
     let rows = sqlx::query_as::<_, BackupRunRow>(
         r#"
         SELECT id, trigger, status, phase, progress_percent, artifact_key, started_at, completed_at, error_message, created_at, updated_at
-        FROM riviamigo.backup_runs
+        FROM odometrix.backup_runs
         ORDER BY created_at DESC
         LIMIT $1 OFFSET $2
         "#,
@@ -1394,7 +1394,7 @@ async fn load_run_by_id(state: &AppState, run_id: Uuid) -> Result<BackupRunRespo
     let row = sqlx::query_as::<_, BackupRunRow>(
         r#"
         SELECT id, trigger, status, phase, progress_percent, artifact_key, started_at, completed_at, error_message, created_at, updated_at
-        FROM riviamigo.backup_runs
+        FROM odometrix.backup_runs
         WHERE id = $1
         "#,
     )
@@ -1412,7 +1412,7 @@ async fn load_artifacts(state: &AppState) -> Result<Vec<BackupArtifactResponse>,
     let rows = sqlx::query_as::<_, BackupArtifactRow>(
         r#"
         SELECT id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at
-        FROM riviamigo.backup_artifacts
+        FROM odometrix.backup_artifacts
         ORDER BY created_at DESC
         LIMIT 200
         "#,
@@ -1430,7 +1430,7 @@ async fn load_artifact_by_id(
     let row = sqlx::query_as::<_, BackupArtifactRow>(
         r#"
         SELECT id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at
-        FROM riviamigo.backup_artifacts
+        FROM odometrix.backup_artifacts
         WHERE id = $1
         "#,
     )
@@ -1450,7 +1450,7 @@ async fn load_restore_requests(
     let rows = sqlx::query_as::<_, BackupRestoreRequestRow>(
         r#"
         SELECT id, artifact_id, requested_by, status, confirmation_phrase, notes, error_message, requested_at, updated_at
-        FROM riviamigo.backup_restore_requests
+        FROM odometrix.backup_restore_requests
         ORDER BY requested_at DESC
         LIMIT 10
         "#,
@@ -1468,7 +1468,7 @@ async fn load_restore_request_by_id(
     let row = sqlx::query_as::<_, BackupRestoreRequestRow>(
         r#"
         SELECT id, artifact_id, requested_by, status, confirmation_phrase, notes, error_message, requested_at, updated_at
-        FROM riviamigo.backup_restore_requests
+        FROM odometrix.backup_restore_requests
         WHERE id = $1
         "#,
     )
@@ -1488,7 +1488,7 @@ async fn load_latest_successful_run(
     let row = sqlx::query_as::<_, BackupRunRow>(
         r#"
         SELECT id, trigger, status, phase, progress_percent, artifact_key, started_at, completed_at, error_message, created_at, updated_at
-        FROM riviamigo.backup_runs
+        FROM odometrix.backup_runs
         WHERE status = 'succeeded'
         ORDER BY completed_at DESC NULLS LAST, created_at DESC
         LIMIT 1
@@ -1787,7 +1787,7 @@ fn combine_local(timezone: Tz, date: NaiveDate, time: NaiveTime) -> chrono::Date
 }
 
 async fn require_admin(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
-    let role = sqlx::query_scalar!("SELECT role FROM riviamigo.users WHERE id = $1", user_id)
+    let role = sqlx::query_scalar!("SELECT role FROM odometrix.users WHERE id = $1", user_id)
         .fetch_optional(&state.pool)
         .await?;
 

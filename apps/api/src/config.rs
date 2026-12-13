@@ -184,10 +184,10 @@ pub struct Config {
     #[serde(default = "default_true")]
     pub rivian_suppress_duplicate_telemetry: bool,
     /// Defaults to production; set to development only for local development.
-    #[serde(default = "default_riviamigo_env")]
-    pub riviamigo_env: Option<String>,
+    #[serde(default = "default_odometrix_env")]
+    pub odometrix_env: Option<String>,
     /// Set to `true` to allow insecure (non-Secure) cookies in development.
-    /// Must NOT be set when `RIVIAMIGO_ENV=production`.
+    /// Must NOT be set when `ODOMETRIX_ENV=production`.
     pub cookie_insecure: Option<bool>,
     /// Explicit, LAN-only production exception for browser clients that cannot
     /// use HTTPS. This is deliberately a boolean so values such as `false`
@@ -294,8 +294,8 @@ pub struct RecoveryConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct OriginBindConfig {
-    #[serde(default = "default_riviamigo_bind_address")]
-    pub riviamigo_bind_address: String,
+    #[serde(default = "default_odometrix_bind_address")]
+    pub odometrix_bind_address: String,
     #[serde(default, deserialize_with = "deserialize_from_str")]
     pub allow_public_origin_bind: bool,
 }
@@ -367,7 +367,7 @@ fn default_vehicle_image_cache_dir() -> String {
         .into_owned()
 }
 
-fn default_riviamigo_env() -> Option<String> {
+fn default_odometrix_env() -> Option<String> {
     Some("production".into())
 }
 
@@ -419,7 +419,7 @@ fn default_recovery_upload_deadline_seconds() -> u64 {
 fn default_recovery_restore_deadline_seconds() -> u64 {
     14_400
 }
-fn default_riviamigo_bind_address() -> String {
+fn default_odometrix_bind_address() -> String {
     "127.0.0.1".into()
 }
 
@@ -495,9 +495,9 @@ impl Config {
         // Resolved values, including serde defaults. Secrets and URLs are
         // deliberately left out.
         tracing::debug!(
-            environment = config.riviamigo_env.as_deref().unwrap_or("unset"),
+            environment = config.odometrix_env.as_deref().unwrap_or("unset"),
             port = config.port,
-            bind_address = %config.origin_bind.riviamigo_bind_address,
+            bind_address = %config.origin_bind.odometrix_bind_address,
             allowed_origins = config.allowed_origins.len(),
             backup_driver = %config.backup_driver,
             backup_poll_interval_seconds = config.backup_poll_interval_seconds,
@@ -511,7 +511,7 @@ impl Config {
 
     /// Validate configuration for the current environment.
     ///
-    /// Hard-rejects insecure configurations when `RIVIAMIGO_ENV=production`.
+    /// Hard-rejects insecure configurations when `ODOMETRIX_ENV=production`.
     pub fn validate(&self) -> anyhow::Result<()> {
         let s = &self.security;
         crate::services::outbound::operator_allowlist(&s.oidc_private_network_allowlist)
@@ -543,10 +543,10 @@ impl Config {
         let is_production = self.is_production();
         let bind_address: IpAddr =
             self.origin_bind
-                .riviamigo_bind_address
+                .odometrix_bind_address
                 .parse()
                 .map_err(|_| {
-                    anyhow::anyhow!("RIVIAMIGO_BIND_ADDRESS must be an IPv4 or IPv6 address")
+                    anyhow::anyhow!("ODOMETRIX_BIND_ADDRESS must be an IPv4 or IPv6 address")
                 })?;
 
         // Resolve the proof during startup so an invalid or unreadable secret
@@ -572,7 +572,7 @@ impl Config {
         if is_production {
             if self.cookie_insecure.is_some() {
                 anyhow::bail!(
-                    "COOKIE_INSECURE must not be set when RIVIAMIGO_ENV=production. \
+                    "COOKIE_INSECURE must not be set when ODOMETRIX_ENV=production. \
                      Remove it from your environment before starting the API."
                 );
             }
@@ -589,7 +589,7 @@ impl Config {
                 }
                 if !is_lan_accessible_bind_address(bind_address) {
                     anyhow::bail!(
-                        "ALLOW_INSECURE_LAN_HTTP_AUTH=true requires RIVIAMIGO_BIND_ADDRESS to be an unspecified, private, or link-local IP address"
+                        "ALLOW_INSECURE_LAN_HTTP_AUTH=true requires ODOMETRIX_BIND_ADDRESS to be an unspecified, private, or link-local IP address"
                     );
                 }
             }
@@ -662,7 +662,7 @@ impl Config {
 
         if !bind_address.is_loopback() && !self.origin_bind.allow_public_origin_bind {
             anyhow::bail!(
-                "RIVIAMIGO_BIND_ADDRESS may be non-loopback only when ALLOW_PUBLIC_ORIGIN_BIND=true"
+                "ODOMETRIX_BIND_ADDRESS may be non-loopback only when ALLOW_PUBLIC_ORIGIN_BIND=true"
             );
         }
 
@@ -693,13 +693,13 @@ impl Config {
     }
 
     pub fn is_production(&self) -> bool {
-        self.riviamigo_env
+        self.odometrix_env
             .as_deref()
             .is_some_and(|environment| environment.eq_ignore_ascii_case("production"))
     }
 
     pub fn is_development(&self) -> bool {
-        self.riviamigo_env
+        self.odometrix_env
             .as_deref()
             .is_some_and(|environment| environment.eq_ignore_ascii_case("development"))
     }
@@ -784,29 +784,29 @@ pub struct OidcEnvOverrides {
 
 impl OidcEnvOverrides {
     pub fn from_env() -> anyhow::Result<Self> {
-        let secret = optional_env("RIVIAMIGO_OIDC_CLIENT_SECRET")?;
-        let secret_file = optional_env("RIVIAMIGO_OIDC_CLIENT_SECRET_FILE")?;
+        let secret = optional_env("ODOMETRIX_OIDC_CLIENT_SECRET")?;
+        let secret_file = optional_env("ODOMETRIX_OIDC_CLIENT_SECRET_FILE")?;
         if secret.is_some() && secret_file.is_some() {
-            anyhow::bail!("RIVIAMIGO_OIDC_CLIENT_SECRET and RIVIAMIGO_OIDC_CLIENT_SECRET_FILE are mutually exclusive");
+            anyhow::bail!("ODOMETRIX_OIDC_CLIENT_SECRET and ODOMETRIX_OIDC_CLIENT_SECRET_FILE are mutually exclusive");
         }
         let client_secret = match secret_file {
             Some(path) => Some(std::fs::read_to_string(path)?.trim_end().to_owned()),
             None => secret,
         };
         Ok(Self {
-            oidc_enabled: optional_bool_env("RIVIAMIGO_OIDC_ENABLED")?,
-            password_login_enabled: optional_bool_env("RIVIAMIGO_PASSWORD_LOGIN_ENABLED")?,
-            issuer_url: optional_env("RIVIAMIGO_OIDC_ISSUER_URL")?,
-            public_base_url: optional_env("RIVIAMIGO_OIDC_PUBLIC_BASE_URL")?,
-            client_id: optional_env("RIVIAMIGO_OIDC_CLIENT_ID")?,
+            oidc_enabled: optional_bool_env("ODOMETRIX_OIDC_ENABLED")?,
+            password_login_enabled: optional_bool_env("ODOMETRIX_PASSWORD_LOGIN_ENABLED")?,
+            issuer_url: optional_env("ODOMETRIX_OIDC_ISSUER_URL")?,
+            public_base_url: optional_env("ODOMETRIX_OIDC_PUBLIC_BASE_URL")?,
+            client_id: optional_env("ODOMETRIX_OIDC_CLIENT_ID")?,
             client_secret,
-            button_label: optional_env("RIVIAMIGO_OIDC_BUTTON_LABEL")?,
-            scopes: optional_env("RIVIAMIGO_OIDC_SCOPES")?,
-            token_auth_method: optional_env("RIVIAMIGO_OIDC_TOKEN_AUTH_METHOD")?,
-            auto_signup: optional_bool_env("RIVIAMIGO_OIDC_AUTO_SIGNUP")?,
-            auto_link_verified_email: optional_bool_env("RIVIAMIGO_OIDC_AUTO_LINK_VERIFIED_EMAIL")?,
-            oidc_auto_login: optional_bool_env("RIVIAMIGO_OIDC_AUTO_LOGIN")?,
-            allowed_email_domains: optional_env("RIVIAMIGO_OIDC_ALLOWED_EMAIL_DOMAINS")?.map(
+            button_label: optional_env("ODOMETRIX_OIDC_BUTTON_LABEL")?,
+            scopes: optional_env("ODOMETRIX_OIDC_SCOPES")?,
+            token_auth_method: optional_env("ODOMETRIX_OIDC_TOKEN_AUTH_METHOD")?,
+            auto_signup: optional_bool_env("ODOMETRIX_OIDC_AUTO_SIGNUP")?,
+            auto_link_verified_email: optional_bool_env("ODOMETRIX_OIDC_AUTO_LINK_VERIFIED_EMAIL")?,
+            oidc_auto_login: optional_bool_env("ODOMETRIX_OIDC_AUTO_LOGIN")?,
+            allowed_email_domains: optional_env("ODOMETRIX_OIDC_ALLOWED_EMAIL_DOMAINS")?.map(
                 |value| {
                     value
                         .split(',')
@@ -815,26 +815,26 @@ impl OidcEnvOverrides {
                         .collect()
                 },
             ),
-            required_claim_name: optional_env("RIVIAMIGO_OIDC_REQUIRED_CLAIM_NAME")?,
-            required_claim_value: optional_env("RIVIAMIGO_OIDC_REQUIRED_CLAIM_VALUE")?,
+            required_claim_name: optional_env("ODOMETRIX_OIDC_REQUIRED_CLAIM_NAME")?,
+            required_claim_value: optional_env("ODOMETRIX_OIDC_REQUIRED_CLAIM_VALUE")?,
         })
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
         if self.required_claim_name.is_some() != self.required_claim_value.is_some() {
-            anyhow::bail!("RIVIAMIGO_OIDC_REQUIRED_CLAIM_NAME and RIVIAMIGO_OIDC_REQUIRED_CLAIM_VALUE must be set together");
+            anyhow::bail!("ODOMETRIX_OIDC_REQUIRED_CLAIM_NAME and ODOMETRIX_OIDC_REQUIRED_CLAIM_VALUE must be set together");
         }
         if let Some(method) = &self.token_auth_method {
             if !matches!(
                 method.as_str(),
                 "auto" | "client_secret_basic" | "client_secret_post"
             ) {
-                anyhow::bail!("RIVIAMIGO_OIDC_TOKEN_AUTH_METHOD must be auto, client_secret_basic, or client_secret_post");
+                anyhow::bail!("ODOMETRIX_OIDC_TOKEN_AUTH_METHOD must be auto, client_secret_basic, or client_secret_post");
             }
         }
         for (name, value) in [
-            ("RIVIAMIGO_OIDC_ISSUER_URL", &self.issuer_url),
-            ("RIVIAMIGO_OIDC_PUBLIC_BASE_URL", &self.public_base_url),
+            ("ODOMETRIX_OIDC_ISSUER_URL", &self.issuer_url),
+            ("ODOMETRIX_OIDC_PUBLIC_BASE_URL", &self.public_base_url),
         ] {
             if let Some(value) = value {
                 let url = url::Url::parse(value)
@@ -882,18 +882,18 @@ fn is_lan_accessible_bind_address(address: IpAddr) -> bool {
 }
 
 fn load_setup_token() -> anyhow::Result<Option<String>> {
-    let inline = std::env::var("RIVIAMIGO_SETUP_TOKEN").ok();
-    let file = std::env::var("RIVIAMIGO_SETUP_TOKEN_FILE").ok();
+    let inline = std::env::var("ODOMETRIX_SETUP_TOKEN").ok();
+    let file = std::env::var("ODOMETRIX_SETUP_TOKEN_FILE").ok();
     if inline.is_some() && file.is_some() {
         anyhow::bail!(
-            "RIVIAMIGO_SETUP_TOKEN and RIVIAMIGO_SETUP_TOKEN_FILE are mutually exclusive"
+            "ODOMETRIX_SETUP_TOKEN and ODOMETRIX_SETUP_TOKEN_FILE are mutually exclusive"
         );
     }
 
     let token = match (inline, file) {
         (Some(token), None) => token,
         (None, Some(path)) => std::fs::read_to_string(&path)
-            .with_context(|| format!("read RIVIAMIGO_SETUP_TOKEN_FILE at {path}"))?,
+            .with_context(|| format!("read ODOMETRIX_SETUP_TOKEN_FILE at {path}"))?,
         (None, None) => return Ok(None),
         (Some(_), Some(_)) => unreachable!("mutual exclusion checked above"),
     };
@@ -998,7 +998,7 @@ impl Default for RecoveryConfig {
 impl Default for OriginBindConfig {
     fn default() -> Self {
         Self {
-            riviamigo_bind_address: default_riviamigo_bind_address(),
+            odometrix_bind_address: default_odometrix_bind_address(),
             allow_public_origin_bind: false,
         }
     }
@@ -1058,7 +1058,7 @@ mod tests {
             jwt_public_key: Some("public".into()),
             age_encryption_key: Some("age-key".into()),
             port: 3001,
-            allowed_origins: vec!["https://riviamigo.example.com".into()],
+            allowed_origins: vec!["https://odometrix.example.com".into()],
             s3_endpoint: None,
             s3_access_key: None,
             s3_secret_key: None,
@@ -1076,7 +1076,7 @@ mod tests {
             rivian_raw_event_retention_days: default_rivian_raw_event_retention_days(),
             rivian_persist_raw_events: true,
             rivian_suppress_duplicate_telemetry: true,
-            riviamigo_env: Some("production".into()),
+            odometrix_env: Some("production".into()),
             cookie_insecure: None,
             allow_insecure_lan_http_auth: false,
             rate_limit: RateLimitConfig::default(),
@@ -1139,7 +1139,7 @@ mod tests {
     #[test]
     fn rejects_public_origin_without_explicit_acknowledgement_and_weak_recovery_reserve() {
         let mut config = production_config();
-        config.origin_bind.riviamigo_bind_address = "0.0.0.0".into();
+        config.origin_bind.odometrix_bind_address = "0.0.0.0".into();
         assert!(config
             .validate()
             .unwrap_err()
@@ -1166,11 +1166,11 @@ mod tests {
         assert_eq!(recovery.max_members, 42);
 
         let origin = envy::from_iter::<_, OriginBindConfig>([
-            ("RIVIAMIGO_BIND_ADDRESS".to_owned(), "0.0.0.0".to_owned()),
+            ("ODOMETRIX_BIND_ADDRESS".to_owned(), "0.0.0.0".to_owned()),
             ("ALLOW_PUBLIC_ORIGIN_BIND".to_owned(), "true".to_owned()),
         ])
         .expect("origin environment configuration");
-        assert_eq!(origin.riviamigo_bind_address, "0.0.0.0");
+        assert_eq!(origin.odometrix_bind_address, "0.0.0.0");
         assert!(origin.allow_public_origin_bind);
     }
 
@@ -1185,7 +1185,7 @@ mod tests {
                 "REDIS_URL".to_owned(),
                 "redis://:password@localhost/".to_owned(),
             ),
-            ("RIVIAMIGO_BIND_ADDRESS".to_owned(), "0.0.0.0".to_owned()),
+            ("ODOMETRIX_BIND_ADDRESS".to_owned(), "0.0.0.0".to_owned()),
             ("ALLOW_PUBLIC_ORIGIN_BIND".to_owned(), "true".to_owned()),
             ("RECOVERY_MAX_UPLOAD_BYTES".to_owned(), "123456".to_owned()),
             ("RECOVERY_MAX_MEMBERS".to_owned(), "42".to_owned()),
@@ -1218,14 +1218,14 @@ mod tests {
     #[test]
     fn production_rejects_non_https_origins_and_default_database_passwords() {
         let mut config = production_config();
-        config.allowed_origins = vec!["http://riviamigo.example.com".into()];
+        config.allowed_origins = vec!["http://odometrix.example.com".into()];
         assert!(config
             .validate()
             .unwrap_err()
             .to_string()
             .contains("exact HTTPS origins"));
 
-        config.allowed_origins = vec!["https://riviamigo.example.com".into()];
+        config.allowed_origins = vec!["https://odometrix.example.com".into()];
         config.database_url =
             "postgresql://riviamigo:devpassword@timescaledb:5432/riviamigo".into();
         assert!(config
@@ -1248,13 +1248,13 @@ mod tests {
             .contains("ALLOW_PUBLIC_ORIGIN_BIND"));
 
         config.origin_bind.allow_public_origin_bind = true;
-        config.origin_bind.riviamigo_bind_address = "127.0.0.1".into();
+        config.origin_bind.odometrix_bind_address = "127.0.0.1".into();
         assert!(
             config.validate().is_err(),
             "a loopback-only bind is not LAN-accessible"
         );
 
-        config.origin_bind.riviamigo_bind_address = "0.0.0.0".into();
+        config.origin_bind.odometrix_bind_address = "0.0.0.0".into();
         config
             .validate()
             .expect("the fully acknowledged private-literal LAN configuration is valid");
@@ -1265,10 +1265,10 @@ mod tests {
         let mut config = production_config();
         config.allow_insecure_lan_http_auth = true;
         config.origin_bind.allow_public_origin_bind = true;
-        config.origin_bind.riviamigo_bind_address = "192.168.1.20".into();
+        config.origin_bind.odometrix_bind_address = "192.168.1.20".into();
 
         for invalid_origin in [
-            "http://riviamigo.local:8080",
+            "http://odometrix.local:8080",
             "http://8.8.8.8:8080",
             "http://user:password@192.168.1.20:8080",
             "https://192.168.1.20:8080",
@@ -1307,11 +1307,11 @@ mod tests {
     #[test]
     fn cookie_insecure_remains_available_only_in_explicit_development_mode() {
         let mut config = production_config();
-        config.riviamigo_env = Some("staging".into());
+        config.odometrix_env = Some("staging".into());
         config.cookie_insecure = Some(true);
         assert!(!config.allows_insecure_refresh_cookies());
 
-        config.riviamigo_env = Some("development".into());
+        config.odometrix_env = Some("development".into());
         config.cookie_insecure = Some(false);
         assert!(!config.allows_insecure_refresh_cookies());
 
@@ -1397,7 +1397,7 @@ mod tests {
     #[test]
     fn development_keeps_key_bootstrap_available() {
         let mut config = production_config();
-        config.riviamigo_env = Some("development".into());
+        config.odometrix_env = Some("development".into());
         config.jwt_secret = None;
         config.jwt_public_key = None;
         config.age_encryption_key = None;

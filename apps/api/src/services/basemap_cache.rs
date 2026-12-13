@@ -172,10 +172,10 @@ pub fn start_maintenance(client: redis::Client) -> tokio::task::JoinHandle<()> {
 mod tests {
     use super::*;
     #[tokio::test]
-    #[ignore = "requires a dedicated RIVIAMIGO_TEST_REDIS_URL"]
+    #[ignore = "requires a dedicated ODOMETRIX_TEST_REDIS_URL"]
     async fn shared_budget_ttl_legacy_cleanup_and_operational_keys() {
         let client =
-            redis::Client::open(std::env::var("RIVIAMIGO_TEST_REDIS_URL").unwrap()).unwrap();
+            redis::Client::open(std::env::var("ODOMETRIX_TEST_REDIS_URL").unwrap()).unwrap();
         let mut conn = client.get_multiplexed_async_connection().await.unwrap();
         let _: () = redis::cmd("FLUSHDB").query_async(&mut conn).await.unwrap();
         let _: () = conn.set("session:fixture", "protected").await.unwrap();

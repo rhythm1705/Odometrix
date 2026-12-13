@@ -10,7 +10,7 @@
 //!   tables instead of from recorded runs.
 //! - **Vehicle jobs** act on one vehicle and are for that vehicle's managers.
 //!
-//! Every recorded run is one row in `riviamigo.maintenance_job_runs`
+//! Every recorded run is one row in `odometrix.maintenance_job_runs`
 //! (`vehicle_id` is NULL for site-wide jobs). Partial unique indexes allow at
 //! most one running run per job and vehicle, or per site-wide job, so a second
 //! press is refused instead of doubling the work. A run left `running` by a
@@ -233,7 +233,7 @@ pub async fn list_site(pool: &PgPool) -> Result<Vec<MaintenanceJobStatus>, Maint
         r#"SELECT DISTINCT ON (job_kind)
                   job_kind, status, trigger, started_at, finished_at,
                   processed_count, changed_count, failed_count, summary, error
-           FROM riviamigo.maintenance_job_runs
+           FROM odometrix.maintenance_job_runs
            WHERE vehicle_id IS NULL
            ORDER BY job_kind, started_at DESC"#,
     )
@@ -264,7 +264,7 @@ pub async fn list_vehicle(
         r#"SELECT DISTINCT ON (job_kind)
                   job_kind, status, trigger, started_at, finished_at,
                   processed_count, changed_count, failed_count, summary, error
-           FROM riviamigo.maintenance_job_runs
+           FROM odometrix.maintenance_job_runs
            WHERE vehicle_id = $1
            ORDER BY job_kind, started_at DESC"#,
     )
@@ -406,7 +406,7 @@ async fn insert_run(
     trigger: &str,
 ) -> Result<Uuid, MaintenanceJobError> {
     sqlx::query_scalar::<_, Uuid>(
-        r#"INSERT INTO riviamigo.maintenance_job_runs
+        r#"INSERT INTO odometrix.maintenance_job_runs
                (vehicle_id, job_kind, status, requested_by, trigger)
            VALUES ($1, $2, 'running', $3, $4)
            RETURNING id"#,
@@ -514,7 +514,7 @@ async fn finish(
         ),
     };
     sqlx::query(
-        r#"UPDATE riviamigo.maintenance_job_runs
+        r#"UPDATE odometrix.maintenance_job_runs
            SET status = $2,
                finished_at = now(),
                processed_count = $3,
@@ -538,7 +538,7 @@ async fn finish(
 
 async fn expire_stale_runs(pool: &PgPool) -> Result<(), sqlx::Error> {
     let result = sqlx::query(
-        r#"UPDATE riviamigo.maintenance_job_runs
+        r#"UPDATE odometrix.maintenance_job_runs
            SET status = 'error',
                finished_at = now(),
                error = $2
@@ -562,11 +562,11 @@ async fn expire_stale_runs(pool: &PgPool) -> Result<(), sqlx::Error> {
 /// of each job is always kept so the page never loses its last result.
 async fn prune_old_runs(pool: &PgPool) -> Result<(), sqlx::Error> {
     let result = sqlx::query(
-        r#"DELETE FROM riviamigo.maintenance_job_runs AS run
+        r#"DELETE FROM odometrix.maintenance_job_runs AS run
            WHERE run.status <> 'running'
              AND run.started_at < now() - make_interval(days => $1)
              AND EXISTS (
-               SELECT 1 FROM riviamigo.maintenance_job_runs AS newer
+               SELECT 1 FROM odometrix.maintenance_job_runs AS newer
                WHERE newer.job_kind = run.job_kind
                  AND newer.vehicle_id IS NOT DISTINCT FROM run.vehicle_id
                  AND newer.started_at > run.started_at
@@ -599,7 +599,7 @@ async fn weather_lookups_status(pool: &PgPool) -> Result<MaintenanceJobStatus, s
                     WHERE status = 'succeeded' AND completed_at > now() - interval '24 hours'
                   ) AS finished_last_day,
                   max(completed_at) AS last_completed_at
-           FROM riviamigo.weather_enrichment_jobs"#,
+           FROM odometrix.weather_enrichment_jobs"#,
     )
     .fetch_one(pool)
     .await?;
@@ -610,7 +610,7 @@ async fn weather_lookups_status(pool: &PgPool) -> Result<MaintenanceJobStatus, s
     };
     let requests_today = sqlx::query_scalar::<_, i32>(
         r#"SELECT CASE WHEN usage_date = CURRENT_DATE THEN request_count ELSE 0 END
-           FROM riviamigo.external_connection_activity WHERE connection_id = $1"#,
+           FROM odometrix.external_connection_activity WHERE connection_id = $1"#,
     )
     .bind(connections::OPEN_METEO)
     .fetch_optional(pool)
@@ -713,14 +713,14 @@ async fn scheduled_backups_status(pool: &PgPool) -> Result<MaintenanceJobStatus,
     let schedule = sqlx::query_as::<_, BackupScheduleRow>(
         r#"SELECT enabled, frequency, to_char(run_at, 'HH24:MI') AS run_at,
                   day_of_week, day_of_month
-           FROM riviamigo.backup_settings
+           FROM odometrix.backup_settings
            WHERE id"#,
     )
     .fetch_optional(pool)
     .await?;
     let latest = sqlx::query_as::<_, BackupRunRow>(
         r#"SELECT status, created_at, started_at, completed_at, error_message
-           FROM riviamigo.backup_runs
+           FROM odometrix.backup_runs
            WHERE trigger = 'scheduled'
            ORDER BY created_at DESC
            LIMIT 1"#,

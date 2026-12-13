@@ -17,8 +17,8 @@ const ciEnv = {
   REDIS_URL: 'redis://127.0.0.1:56379',
   // The API integration tests read this, not REDIS_URL. Without it they reach
   // for the development stack's Redis on 6379 and fail when it is not running.
-  RIVIAMIGO_TEST_REDIS_URL: 'redis://127.0.0.1:56379/',
-  RIVIAMIGO_ENV: 'development',
+  ODOMETRIX_TEST_REDIS_URL: 'redis://127.0.0.1:56379/',
+  ODOMETRIX_ENV: 'development',
 };
 
 /** Minimum `pg_dump` major version; Backend checks installs postgresql-client-18. */
@@ -267,7 +267,7 @@ function hookMode(hook) {
 function installHooks() {
   mkdirSync(hookPath, { recursive: true });
   run('git', ['config', 'core.hooksPath', '.githooks'], { label: 'Install repository Git hooks' });
-  console.log('Hooks installed. Commits use the fast local gate; pushes that change apps/api also run the database-backed API checks. Set RIVIAMIGO_FULL_LOCAL_CI=1 for the full CI gate.');
+  console.log('Hooks installed. Commits use the fast local gate; pushes that change apps/api also run the database-backed API checks. Set ODOMETRIX_FULL_LOCAL_CI=1 for the full CI gate.');
 }
 
 function uninstallHooks() {

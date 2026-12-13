@@ -144,22 +144,22 @@ test('reuses running shared infrastructure ports and reserves them from host por
 
 test('pins the development API to password login with SSO off', () => {
   const env = developmentAuthEnv();
-  assert.equal(env.RIVIAMIGO_PASSWORD_LOGIN_ENABLED, 'true');
-  assert.equal(env.RIVIAMIGO_OIDC_ENABLED, 'false');
-  assert.equal(env.RIVIAMIGO_OIDC_AUTO_LOGIN, 'false');
+  assert.equal(env.ODOMETRIX_PASSWORD_LOGIN_ENABLED, 'true');
+  assert.equal(env.ODOMETRIX_OIDC_ENABLED, 'false');
+  assert.equal(env.ODOMETRIX_OIDC_AUTO_LOGIN, 'false');
 });
 
 test('blanks every other OIDC variable so inherited values cannot break startup', () => {
   const env = developmentAuthEnv();
   for (const key of [
-    'RIVIAMIGO_OIDC_CLIENT_SECRET',
-    'RIVIAMIGO_OIDC_CLIENT_SECRET_FILE',
-    'RIVIAMIGO_OIDC_ISSUER_URL',
-    'RIVIAMIGO_OIDC_CLIENT_ID',
+    'ODOMETRIX_OIDC_CLIENT_SECRET',
+    'ODOMETRIX_OIDC_CLIENT_SECRET_FILE',
+    'ODOMETRIX_OIDC_ISSUER_URL',
+    'ODOMETRIX_OIDC_CLIENT_ID',
   ]) {
     assert.equal(env[key], '', `${key} should be blanked`);
   }
-  const oidcKeys = Object.keys(env).filter((key) => key.startsWith('RIVIAMIGO_OIDC_'));
+  const oidcKeys = Object.keys(env).filter((key) => key.startsWith('ODOMETRIX_OIDC_'));
   assert.ok(oidcKeys.length >= 14, 'covers the full OIDC variable set');
 });
 

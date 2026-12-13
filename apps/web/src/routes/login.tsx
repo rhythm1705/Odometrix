@@ -152,7 +152,7 @@ export function LoginPage() {
       if (setupRequired) {
         if (setupProofRequired && !setupProofAvailable) {
           setError(
-            'First-owner setup is not configured on this instance. Ask the administrator to set RIVIAMIGO_SETUP_TOKEN and recreate the app without deleting the database.'
+            'First-owner setup is not configured on this instance. Ask the administrator to set ODOMETRIX_SETUP_TOKEN and recreate the app without deleting the database.'
           );
           return;
         }
@@ -283,14 +283,14 @@ export function LoginPage() {
                 type="password"
                 value={setupToken}
                 onChange={(e) => setSetupToken(e.target.value)}
-                hint="Use the one-time RIVIAMIGO_SETUP_TOKEN configured for this instance."
+                hint="Use the one-time ODOMETRIX_SETUP_TOKEN configured for this instance."
                 autoComplete="off"
                 required
               />
             )}
             {setupRequired && setupProofRequired && !setupProofAvailable && (
               <p role="alert" className="text-xs text-status-danger bg-status-danger/10 border border-status-danger/20 rounded-lg px-3 py-2">
-                This production instance needs a setup token before the first owner can be created. Configure RIVIAMIGO_SETUP_TOKEN, then recreate the app without deleting its database.
+                This production instance needs a setup token before the first owner can be created. Configure ODOMETRIX_SETUP_TOKEN, then recreate the app without deleting its database.
               </p>
             )}
             {setupRequired && <PasswordRequirements password={password} />}

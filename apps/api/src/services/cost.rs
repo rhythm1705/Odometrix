@@ -195,7 +195,7 @@ pub async fn resolve_profile(
     // Tier 2: geofence-linked profile
     if let Some(gf_id) = geofence_id {
         let profile_id: Option<Uuid> =
-            sqlx::query_scalar("SELECT cost_profile_id FROM riviamigo.geofences WHERE id = $1")
+            sqlx::query_scalar("SELECT cost_profile_id FROM odometrix.geofences WHERE id = $1")
                 .bind(gf_id)
                 .fetch_optional(pool)
                 .await?
@@ -215,7 +215,7 @@ pub async fn resolve_profile(
     let profile_id: Option<Uuid> = if let Some(owner_id) = owner_id {
         sqlx::query_scalar(
             "SELECT default_cost_profile_id
-             FROM riviamigo.vehicle_user_settings
+             FROM odometrix.vehicle_user_settings
              WHERE vehicle_id = $1 AND user_id = $2",
         )
         .bind(vehicle_id)
@@ -326,7 +326,7 @@ fn soc_samples_to_energy_readings(samples: &[SocSample]) -> Vec<TimedEnergyPoint
 ///
 /// Primary source: `timeseries.telemetry_1min` — SOC rises between buckets,
 ///   attributed by [`soc_samples_to_energy_readings`].
-/// Fallback: `riviamigo.rivian_charge_curve_points` — Rivian API backfill
+/// Fallback: `odometrix.rivian_charge_curve_points` — Rivian API backfill
 ///   power samples, converted from kW to kWh (÷ 60 for one minute).
 ///
 /// Returns an empty vec when no useful data is found; callers fall back to
@@ -366,7 +366,7 @@ async fn fetch_session_energy_readings(
     let fallback = sqlx::query_as::<_, TelemetryEnergyRow>(
         r#"SELECT ts,
                   GREATEST(0.0, power_kw) / 60.0 AS energy_kwh
-           FROM riviamigo.rivian_charge_curve_points
+           FROM odometrix.rivian_charge_curve_points
            WHERE charge_session_id = $1
              AND power_kw IS NOT NULL
              AND power_kw > 0
@@ -395,8 +395,8 @@ pub async fn recompute_charge_session_cost(
                   rivian_paid_total, is_rivian_network, is_home, is_free_session,
                   COALESCE(pref.cost_mode, 'automatic') AS network_cost_mode,
                   cs.cost_override_mode, cs.cost_override_usd, cs.currency_code
-           FROM riviamigo.charge_sessions cs
-           LEFT JOIN riviamigo.vehicle_charging_network_preferences pref
+           FROM odometrix.charge_sessions cs
+           LEFT JOIN odometrix.vehicle_charging_network_preferences pref
              ON pref.vehicle_id = cs.vehicle_id
             AND pref.vendor_normalized = lower(trim(COALESCE(cs.network_vendor, '')))
            WHERE cs.id = $1"#,
@@ -475,7 +475,7 @@ pub async fn recompute_charge_session_cost(
     let result = apply_cost_inputs(&inputs, profile.as_ref());
 
     sqlx::query(
-        r#"UPDATE riviamigo.charge_sessions
+        r#"UPDATE odometrix.charge_sessions
            SET cost_profile_id = $2,
                cost_method = $3,
                cost_usd = $4
@@ -493,26 +493,26 @@ pub async fn recompute_charge_session_cost(
 
     if let Some(owner_id) = get_vehicle_owner_id(pool, session.vehicle_id).await? {
         sqlx::query(
-            r#"INSERT INTO riviamigo.charge_session_user_annotations
+            r#"INSERT INTO odometrix.charge_session_user_annotations
                (charge_session_id, user_id, geofence_id, is_home, cost_profile_id, cost_method, cost_usd, currency_code, computed_at)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
                ON CONFLICT (charge_session_id, user_id) DO UPDATE
-               SET geofence_id = COALESCE(EXCLUDED.geofence_id, riviamigo.charge_session_user_annotations.geofence_id),
-                   is_home = COALESCE(EXCLUDED.is_home, riviamigo.charge_session_user_annotations.is_home),
+               SET geofence_id = COALESCE(EXCLUDED.geofence_id, odometrix.charge_session_user_annotations.geofence_id),
+                   is_home = COALESCE(EXCLUDED.is_home, odometrix.charge_session_user_annotations.is_home),
                    cost_profile_id = EXCLUDED.cost_profile_id,
                    cost_method = EXCLUDED.cost_method,
                    cost_usd = EXCLUDED.cost_usd,
                    currency_code = EXCLUDED.currency_code,
                    computed_at = now(),
                    updated_at = now()
-               WHERE (riviamigo.charge_session_user_annotations.cost_profile_id IS DISTINCT FROM EXCLUDED.cost_profile_id
-                      OR riviamigo.charge_session_user_annotations.cost_method IS DISTINCT FROM EXCLUDED.cost_method
-                      OR riviamigo.charge_session_user_annotations.cost_usd IS DISTINCT FROM EXCLUDED.cost_usd
-                      OR riviamigo.charge_session_user_annotations.currency_code IS DISTINCT FROM EXCLUDED.currency_code
+               WHERE (odometrix.charge_session_user_annotations.cost_profile_id IS DISTINCT FROM EXCLUDED.cost_profile_id
+                      OR odometrix.charge_session_user_annotations.cost_method IS DISTINCT FROM EXCLUDED.cost_method
+                      OR odometrix.charge_session_user_annotations.cost_usd IS DISTINCT FROM EXCLUDED.cost_usd
+                      OR odometrix.charge_session_user_annotations.currency_code IS DISTINCT FROM EXCLUDED.currency_code
                       OR (EXCLUDED.geofence_id IS NOT NULL
-                          AND riviamigo.charge_session_user_annotations.geofence_id IS DISTINCT FROM EXCLUDED.geofence_id)
+                          AND odometrix.charge_session_user_annotations.geofence_id IS DISTINCT FROM EXCLUDED.geofence_id)
                       OR (EXCLUDED.is_home IS NOT NULL
-                          AND riviamigo.charge_session_user_annotations.is_home IS DISTINCT FROM EXCLUDED.is_home))"#,
+                          AND odometrix.charge_session_user_annotations.is_home IS DISTINCT FROM EXCLUDED.is_home))"#,
         )
         .bind(session.id)
         .bind(owner_id)
@@ -537,7 +537,7 @@ pub async fn recompute_charge_session_cost(
 /// priced free or by the user are left alone. Returns how many were repriced.
 pub async fn reprice_unapplied_paid_totals(pool: &PgPool, vehicle_id: Uuid) -> Result<usize> {
     let ids = sqlx::query_scalar::<_, Uuid>(
-        r#"SELECT id FROM riviamigo.charge_sessions
+        r#"SELECT id FROM odometrix.charge_sessions
            WHERE vehicle_id = $1
              AND is_rivian_network IS TRUE
              AND is_home IS NOT TRUE
@@ -580,7 +580,7 @@ pub async fn recompute_charging_costs(
 
     let sessions = sqlx::query_as::<_, PricedSession>(
         r#"SELECT id, cost_profile_id, cost_method, cost_usd
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE $1::uuid IS NULL OR vehicle_id = $1
            ORDER BY started_at, id"#,
     )
@@ -617,7 +617,7 @@ async fn fetch_profile(pool: &PgPool, id: Uuid) -> Result<Option<CostProfile>> {
         r#"SELECT id, user_id, name, billing_type, rate, session_fee, currency,
                   timezone, tou_periods,
                   effective_from, effective_to, created_at
-           FROM riviamigo.cost_profiles WHERE id = $1"#,
+           FROM odometrix.cost_profiles WHERE id = $1"#,
         id
     )
     .fetch_optional(pool)

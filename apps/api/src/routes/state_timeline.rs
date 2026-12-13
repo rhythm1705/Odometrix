@@ -64,7 +64,7 @@ async fn state_timeline(
     let rows = sqlx::query_as!(
         StatePeriod,
         r#"SELECT id, state, started_at, ended_at, duration_seconds
-           FROM riviamigo.vehicle_state_periods
+           FROM odometrix.vehicle_state_periods
            WHERE vehicle_id = $1
              AND started_at >= $2
              AND started_at <= $3

@@ -27,14 +27,14 @@ pub async fn export(pool: &PgPool, vehicle_id: Uuid) -> sqlx::Result<Option<Expo
     };
     let stats = event_stats(pool, row.capture_id).await?;
     let counts = sqlx::query_as::<_, (String, i64)>(
-        "SELECT kind, count(*) FROM riviamigo.vehicle_ingestion_capture_events \
+        "SELECT kind, count(*) FROM odometrix.vehicle_ingestion_capture_events \
          WHERE capture_id = $1 GROUP BY kind ORDER BY kind",
     )
     .bind(row.capture_id)
     .fetch_all(pool)
     .await?;
     let model = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT model FROM riviamigo.vehicles WHERE id = $1",
+        "SELECT model FROM odometrix.vehicles WHERE id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
@@ -66,7 +66,7 @@ pub async fn export_rows(
     limit: i64,
 ) -> sqlx::Result<Vec<(i64, Value)>> {
     let rows = sqlx::query_as::<_, (i64, DateTime<Utc>, String, Value)>(
-        "SELECT id, recorded_at, kind, fields FROM riviamigo.vehicle_ingestion_capture_events \
+        "SELECT id, recorded_at, kind, fields FROM odometrix.vehicle_ingestion_capture_events \
          WHERE capture_id = $1 AND id > $2 ORDER BY id LIMIT $3",
     )
     .bind(capture_id)
@@ -124,7 +124,7 @@ pub(super) fn build_header(
     serde_json::json!({
         "kind": "header",
         "format_version": FORMAT_VERSION,
-        "app_version": std::env::var("RIVIAMIGO_BUILD_VERSION")
+        "app_version": std::env::var("ODOMETRIX_BUILD_VERSION")
             .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into()),
         "model": model,
         "started_at": started_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),

@@ -579,7 +579,7 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
     let Some(row) = sqlx::query_as::<_, SessionWindowRow>(
         r#"SELECT vehicle_id, started_at, ended_at, detected_started_at, detected_ended_at,
                   charging_window_checked_at, soc_start, soc_end, rivian_session_id
-           FROM riviamigo.charge_sessions WHERE id = $1"#,
+           FROM odometrix.charge_sessions WHERE id = $1"#,
     )
     .bind(session_id)
     .fetch_optional(pool)
@@ -652,7 +652,7 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
     };
 
     let updated = sqlx::query(
-        r#"UPDATE riviamigo.charge_sessions
+        r#"UPDATE odometrix.charge_sessions
            SET detected_started_at = COALESCE(detected_started_at, started_at),
                detected_ended_at = COALESCE(detected_ended_at, ended_at),
                started_at = $2,
@@ -720,7 +720,7 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
 
 async fn mark_checked(pool: &PgPool, session_id: Uuid) -> Result<()> {
     sqlx::query(
-        "UPDATE riviamigo.charge_sessions SET charging_window_checked_at = now() WHERE id = $1",
+        "UPDATE odometrix.charge_sessions SET charging_window_checked_at = now() WHERE id = $1",
     )
     .bind(session_id)
     .execute(pool)
@@ -754,7 +754,7 @@ pub async fn trim_vehicle_sessions(
     limit: Option<i64>,
 ) -> Result<TrimSummary> {
     let ids = sqlx::query_scalar::<_, Uuid>(
-        r#"SELECT id FROM riviamigo.charge_sessions
+        r#"SELECT id FROM odometrix.charge_sessions
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND ended_at IS NOT NULL
              AND (NOT $2 OR charging_window_checked_at IS NULL)
@@ -878,7 +878,7 @@ async fn load_evidence(
 
     let capacity_wh = sqlx::query_scalar::<_, Option<f64>>(
         r#"SELECT COALESCE(
-               (SELECT battery_capacity_wh FROM riviamigo.vehicles
+               (SELECT battery_capacity_wh FROM odometrix.vehicles
                 WHERE id = $1 AND battery_capacity_wh IS NOT NULL LIMIT 1),
                (SELECT max(battery_capacity_wh) FROM timeseries.telemetry
                 WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3

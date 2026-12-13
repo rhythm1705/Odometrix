@@ -1,9 +1,9 @@
 services:
   odometrix:
-    image: ${RIVIAMIGO_IMAGE:-${RIVIAMIGO_IMAGE_REGISTRY:-ghcr.io/rhythm1705}/odometrix:${IMAGE_TAG:-latest}}
+    image: ${ODOMETRIX_IMAGE:-${ODOMETRIX_IMAGE_REGISTRY:-ghcr.io/rhythm1705}/odometrix:${IMAGE_TAG:-latest}}
     restart: unless-stopped
     env_file:
-      - ${RIVIAMIGO_ENV_FILE:-../.env}
+      - ${ODOMETRIX_ENV_FILE:-../.env}
     environment:
       # LAN-only escape hatch for browser clients without HTTPS. Keep false unless
       # the documented private-network requirements are intentionally met.
@@ -14,7 +14,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "${RIVIAMIGO_HOST_BIND_ADDRESS:-127.0.0.1}:${RIVIAMIGO_ORIGIN_PORT:-8080}:8080"
+      - "${ODOMETRIX_HOST_BIND_ADDRESS:-127.0.0.1}:${ODOMETRIX_ORIGIN_PORT:-8080}:8080"
     user: "1001:1001"
     read_only: true
     cap_drop:
@@ -33,8 +33,8 @@ services:
       retries: 3
       start_period: 120s
     volumes:
-      - ${RIVIAMIGO_BACKUPS_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/backups}:/backups
-      - ${RIVIAMIGO_CACHE_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/cache}:/data/cache
+      - ${ODOMETRIX_BACKUPS_SOURCE:-${ODOMETRIX_DATA_DIR:-../data}/backups}:/backups
+      - ${ODOMETRIX_CACHE_SOURCE:-${ODOMETRIX_DATA_DIR:-../data}/cache}:/data/cache
 
   timescaledb:
     image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
@@ -45,7 +45,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       PGDATA: /db
     volumes:
-      - ${RIVIAMIGO_DB_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/db}:/db
+      - ${ODOMETRIX_DB_SOURCE:-${ODOMETRIX_DATA_DIR:-../data}/db}:/db
     networks:
       - internal
     healthcheck:
@@ -74,7 +74,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
     mem_limit: 256M
     volumes:
-      - ${RIVIAMIGO_REDIS_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/redis}:/data
+      - ${ODOMETRIX_REDIS_SOURCE:-${ODOMETRIX_DATA_DIR:-../data}/redis}:/data
     networks:
       - internal
     healthcheck:
