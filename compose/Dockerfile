@@ -38,14 +38,14 @@ RUN mkdir -p src/bin && printf 'fn main() {}\n' > src/main.rs \
     fi \
     && build_jobs="${CARGO_BUILD_JOBS:-$(nproc)}" \
     && cargo build --profile container --jobs "$build_jobs" $target_flag \
-        --bin riviamigo-api \
-        --bin riviamigo-restore-agent \
+        --bin odometrix-api \
+        --bin odometrix-restore-agent \
         --bin rebaseline_db \
     && rm -rf src
 COPY apps/api/ ./
 RUN touch src/lib.rs src/main.rs src/bin/riviamigo-restore-agent.rs src/bin/rebaseline_db.rs migrations/0001_initial_schema.sql \
     && target_flag='' \
-    && binary_path=target/container/riviamigo-api \
+    && binary_path=target/container/odometrix-api \
     && if [ "$TARGETARCH" = "arm64" ] && [ "$BUILDARCH" != "arm64" ]; then \
         export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
             CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++ \
@@ -56,17 +56,17 @@ RUN touch src/lib.rs src/main.rs src/bin/riviamigo-restore-agent.rs src/bin/reba
             AARCH64_UNKNOWN_LINUX_GNU_OPENSSL_LIB_DIR=/usr/lib/aarch64-linux-gnu \
             AARCH64_UNKNOWN_LINUX_GNU_OPENSSL_INCLUDE_DIR=/usr/include; \
         target_flag='--target aarch64-unknown-linux-gnu'; \
-        binary_path=target/aarch64-unknown-linux-gnu/container/riviamigo-api; \
+        binary_path=target/aarch64-unknown-linux-gnu/container/odometrix-api; \
     fi \
     && build_jobs="${CARGO_BUILD_JOBS:-$(nproc)}" \
     && cargo build --profile container --jobs "$build_jobs" $target_flag \
-        --bin riviamigo-api \
-        --bin riviamigo-restore-agent \
+        --bin odometrix-api \
+        --bin odometrix-restore-agent \
         --bin rebaseline_db \
-    && cp "$binary_path" /build/apps/api/riviamigo-api \
-    && restore_binary_path=target/container/riviamigo-restore-agent \
-    && if [ "$TARGETARCH" = "arm64" ] && [ "$BUILDARCH" != "arm64" ]; then restore_binary_path=target/aarch64-unknown-linux-gnu/container/riviamigo-restore-agent; fi \
-    && cp "$restore_binary_path" /build/apps/api/riviamigo-restore-agent \
+    && cp "$binary_path" /build/apps/api/odometrix-api \
+    && restore_binary_path=target/container/odometrix-restore-agent \
+    && if [ "$TARGETARCH" = "arm64" ] && [ "$BUILDARCH" != "arm64" ]; then restore_binary_path=target/aarch64-unknown-linux-gnu/container/odometrix-restore-agent; fi \
+    && cp "$restore_binary_path" /build/apps/api/odometrix-restore-agent \
     && rebaseline_binary_path=target/container/rebaseline_db \
     && if [ "$TARGETARCH" = "arm64" ] && [ "$BUILDARCH" != "arm64" ]; then rebaseline_binary_path=target/aarch64-unknown-linux-gnu/container/rebaseline_db; fi \
     && cp "$rebaseline_binary_path" /build/apps/api/rebaseline_db
@@ -100,7 +100,7 @@ RUN pnpm --filter @riviamigo/web build
 
 FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS runtime
 ARG RIVIAMIGO_BUILD_VERSION=unknown
-LABEL org.opencontainers.image.source="https://github.com/bballdavis/Riviamigo"
+LABEL org.opencontainers.image.source="https://github.com/rhythm1705/Odometrix"
 ENV TZ=UTC XDG_CACHE_HOME=/data/cache RIVIAMIGO_BUILD_VERSION=${RIVIAMIGO_BUILD_VERSION}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -113,8 +113,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chown -R 1001:1001 /backups /data/cache
 
 WORKDIR /app
-COPY --chown=1001:1001 --from=api-builder /build/apps/api/riviamigo-api ./riviamigo-api
-COPY --chown=1001:1001 --from=api-builder /build/apps/api/riviamigo-restore-agent ./riviamigo-restore-agent
+COPY --chown=1001:1001 --from=api-builder /build/apps/api/odometrix-api ./odometrix-api
+COPY --chown=1001:1001 --from=api-builder /build/apps/api/odometrix-restore-agent ./odometrix-restore-agent
 COPY --chown=1001:1001 --from=api-builder /build/apps/api/rebaseline_db ./rebaseline_db
 COPY --chown=1001:1001 --from=api-builder /build/apps/api/migrations ./migrations
 COPY --chown=1001:1001 --from=web-builder /build/apps/web/dist ./dist

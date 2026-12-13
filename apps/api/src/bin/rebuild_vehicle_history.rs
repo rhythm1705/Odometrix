@@ -14,8 +14,7 @@
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use futures::TryStreamExt;
-use reqwest::Client;
-use riviamigo_api::{
+use odometrix_api::{
     db::vehicles::get_vehicle_owner_id,
     ingestion::trip_detector::{
         compute_distance_odometer_or_gps, compute_trip_energy, CompletedTripData,
@@ -33,6 +32,7 @@ use riviamigo_api::{
         },
     },
 };
+use reqwest::Client;
 use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -73,7 +73,7 @@ struct ReplayTelemetryRow {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

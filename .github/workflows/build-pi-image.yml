@@ -3,7 +3,7 @@ name: Build Raspberry Pi Image (linux/arm64)
 on:
   push:
     branches:
-      - feat/android-app
+      - main
     paths:
       - 'apps/api/**'
       - 'apps/web/**'
@@ -41,10 +41,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Best-effort fetch of upstream release tags so git describe picks up
-          # upstream CalVer tags (e.g. 2026.12.2) without pushing tags to the fork.
-          git fetch --tags --no-recurse-submodules --quiet https://github.com/bballdavis/Riviamigo.git 2>/dev/null || true
-
           short_sha="${GITHUB_SHA:0:7}"
           nearest_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
           if [[ -n "$nearest_tag" ]]; then
@@ -54,17 +50,13 @@ jobs:
           fi
 
           owner_lower="${GITHUB_REPOSITORY_OWNER,,}"
-          image="ghcr.io/${owner_lower}/riviamigo"
-          ref_name="feat/android-app"
-          branch_tag="${ref_name//\//-}"
+          image="ghcr.io/${owner_lower}/odometrix"
           created="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
           {
             echo "short_sha=${short_sha}"
             echo "build_version=${build_version}"
             echo "image=${image}"
-            echo "ref_name=${ref_name}"
-            echo "branch_tag=${branch_tag}"
             echo "created=${created}"
           } >> "$GITHUB_OUTPUT"
 
@@ -90,34 +82,13 @@ jobs:
           build-args: |
             RIVIAMIGO_BUILD_VERSION=${{ steps.meta.outputs.build_version }}
           tags: |
-            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.branch_tag }}
+            ${{ steps.meta.outputs.image }}:main
             ${{ steps.meta.outputs.image }}:sha-${{ steps.meta.outputs.short_sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.meta.outputs.build_version }}
-            org.opencontainers.image.ref.name=${{ steps.meta.outputs.ref_name }}
+            org.opencontainers.image.ref.name=main
             org.opencontainers.image.created=${{ steps.meta.outputs.created }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Write build summary
-        shell: bash
-        env:
-          IMAGE: ${{ steps.meta.outputs.image }}
-          BRANCH_TAG: ${{ steps.meta.outputs.branch_tag }}
-          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
-          BUILD_VERSION: ${{ steps.meta.outputs.build_version }}
-          CREATED: ${{ steps.meta.outputs.created }}
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          {
-            echo "### Raspberry Pi Image (linux/arm64)"
-            echo "- **Version:** \`${BUILD_VERSION}\`"
-            echo "- **Revision:** \`${GITHUB_SHA}\`"
-            echo "- **Created:** \`${CREATED}\`"
-            echo "- **Digest:** \`${DIGEST}\`"
-            echo "- **Tags:**"
-            echo "  - \`${IMAGE}:${BRANCH_TAG}\`"
-            echo "  - \`${IMAGE}:sha-${SHORT_SHA}\`"
-          } >> "$GITHUB_STEP_SUMMARY"

@@ -2,7 +2,7 @@ name: PR Frontend
 
 on:
   pull_request:
-    branches: [main, dev, feat/android-app]
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '0 6 * * 1'

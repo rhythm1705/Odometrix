@@ -9,11 +9,11 @@
 //!   DATABASE_URL=... cargo run --bin backfill_trip_addresses -- [--vehicle <uuid>]
 
 use anyhow::{anyhow, Context, Result};
-use reqwest::Client;
-use riviamigo_api::services::trip_enrichment::{
+use odometrix_api::services::trip_enrichment::{
     backfill_charge_session_coordinates, backfill_charge_session_locations,
     backfill_trip_addresses, backfill_trip_coordinates,
 };
+use reqwest::Client;
 use sqlx::postgres::PgPoolOptions;
 use tracing::info;
 use uuid::Uuid;
@@ -25,7 +25,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

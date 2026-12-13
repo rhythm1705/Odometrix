@@ -1,6 +1,6 @@
 mod support;
 
-use riviamigo_api::db::timescale::{
+use odometrix_api::db::timescale::{
     compare_versions, update_timescaledb_extension, ExtensionUpdate,
 };
 use sqlx::{Connection, PgConnection, PgPool};

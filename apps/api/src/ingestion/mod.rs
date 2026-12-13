@@ -2,7 +2,9 @@ pub mod charge_detector;
 pub mod closure_motion;
 pub mod location;
 pub mod parser;
+pub mod pipeline;
 pub mod poller;
+pub mod providers;
 pub mod rivian_auth;
 pub mod rivian_poll;
 pub mod rivian_ws_backoff;
@@ -65,9 +67,11 @@ pub async fn start_workers(
     // runtime state behind indefinitely after a restore. The supervisor keeps
     // a vehicle whose collection a manager paused stopped until it is resumed;
     // that check lives there so every StartWorker sender honours it.
+    // Start every real cloud-connected vehicle (`client_push` vehicles push batches via REST).
     let enrolled: Vec<uuid::Uuid> = sqlx::query_scalar(
         "SELECT v.id FROM riviamigo.vehicles v \
-         WHERE v.rivian_vehicle_id NOT LIKE 'demo-%'",
+         WHERE COALESCE(v.rivian_vehicle_id, '') NOT LIKE 'demo-%' \
+           AND v.connection_mode = 'cloud'",
     )
     .fetch_all(&pool)
     .await?;

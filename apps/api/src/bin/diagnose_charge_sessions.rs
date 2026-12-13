@@ -4,7 +4,7 @@
 //!   cargo run --bin diagnose_charge_sessions -- [--vehicle <uuid>]
 
 use anyhow::{anyhow, Context, Result};
-use riviamigo_api::services::charge_sessions::diagnose_charge_sessions;
+use odometrix_api::services::charge_sessions::diagnose_charge_sessions;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

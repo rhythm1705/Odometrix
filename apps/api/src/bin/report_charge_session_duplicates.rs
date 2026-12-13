@@ -44,7 +44,7 @@ struct MidnightSplitRow {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

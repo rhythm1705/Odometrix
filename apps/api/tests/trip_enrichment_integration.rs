@@ -12,7 +12,7 @@ use axum::{
     },
     Router,
 };
-use riviamigo_api::{
+use odometrix_api::{
     config::Config,
     ingestion::supervisor::SupervisorHandle,
     keys::bootstrap_keys,
@@ -87,8 +87,8 @@ impl TestApp {
                 backup_poll_interval_seconds: 60,
                 restore_agent_url: "http://127.0.0.1:3002".into(),
                 restore_agent_key_file: "/backups/.restore-agent-key".into(),
-                recovery: riviamigo_api::config::RecoveryConfig::default(),
-                origin_bind: riviamigo_api::config::OriginBindConfig::default(),
+                recovery: odometrix_api::config::RecoveryConfig::default(),
+                origin_bind: odometrix_api::config::OriginBindConfig::default(),
                 security: Default::default(),
                 rivian_ws_reconnect_initial_seconds: 10,
                 rivian_ws_reconnect_max_seconds: 900,

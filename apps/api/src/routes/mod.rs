@@ -55,6 +55,7 @@ pub mod rivian_stewardship;
 pub mod schedules;
 pub mod settings;
 pub mod state_timeline;
+pub mod telemetry_ingest;
 pub mod themes;
 pub mod trip_tag_filter;
 pub mod trip_tags;
@@ -255,6 +256,7 @@ pub fn build_router(state: AppState) -> Router {
     // Inject decoding key into request extensions so AuthUser extractor can find it.
     let decoding_key = state.jwt_keys.decoding.clone();
     let v2_decoding_key = decoding_key.clone();
+    let api_v1_decoding_key = decoding_key.clone();
 
     let protected_common = Router::new()
         .merge(app_info::router())
@@ -332,12 +334,27 @@ pub fn build_router(state: AppState) -> Router {
             VARY,
             HeaderValue::from_static("Authorization, Cookie"),
         ))
-        .layer(GovernorLayer::new(auth_read_identity_config))
-        .layer(GovernorLayer::new(auth_write_identity_config))
+        .layer(GovernorLayer::new(auth_read_identity_config.clone()))
+        .layer(GovernorLayer::new(auth_write_identity_config.clone()))
         .layer(RequestBodyLimitLayer::new(96 * 1024))
         .layer(middleware::from_fn(
             move |mut req: axum::extract::Request, next: axum::middleware::Next| {
                 let key = v2_decoding_key.clone();
+                async move {
+                    req.extensions_mut().insert(key);
+                    next.run(req).await
+                }
+            },
+        ));
+
+    let protected_api_v1 = Router::new()
+        .merge(telemetry_ingest::router())
+        .layer(GovernorLayer::new(auth_read_identity_config))
+        .layer(GovernorLayer::new(auth_write_identity_config))
+        .layer(RequestBodyLimitLayer::new(1024 * 1024))
+        .layer(middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let key = api_v1_decoding_key.clone();
                 async move {
                     req.extensions_mut().insert(key);
                     next.run(req).await
@@ -354,6 +371,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         .nest("/v1", Router::new().merge(auth_public).merge(protected))
         .nest("/v2", protected_v2)
+        .nest("/api/v1", protected_api_v1)
         .layer(middleware::from_fn_with_state(
             state.jwt_keys.decoding.clone(),
             log_server_errors,

@@ -65,8 +65,8 @@ trait WorkerLauncher: Send + Sync {
     fn launch(&self, vehicle_id: Uuid, shutdown: broadcast::Receiver<()>) -> WorkerFuture;
 }
 
-/// The production launcher: the Rivian vehicle worker, behind the per-vehicle
-/// collection pause.
+/// The production launcher: dispatches cloud workers by `provider` and skips
+/// `client_push` vehicles (which push telemetry batches via REST).
 struct RivianWorkerLauncher {
     pool: sqlx::PgPool,
     redis: redis::Client,
@@ -86,8 +86,120 @@ impl WorkerLauncher for RivianWorkerLauncher {
             shutdown,
             PAUSE_CHECK_RETRY,
             move || collection_paused(gate_pool.clone(), vehicle_id),
-            move |shutdown| run_vehicle_worker(vehicle_id, pool, redis, age_key, config, shutdown),
+            move |shutdown| {
+                dispatch_cloud_worker(vehicle_id, pool, redis, age_key, config, shutdown)
+            },
         ))
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct VehicleDispatchRow {
+    provider: String,
+    connection_mode: String,
+    provider_vehicle_id: Option<String>,
+    vin: Option<String>,
+    capabilities: serde_json::Value,
+}
+
+async fn dispatch_cloud_worker(
+    vehicle_id: Uuid,
+    pool: sqlx::PgPool,
+    redis: redis::Client,
+    age_key: String,
+    config: Config,
+    shutdown: broadcast::Receiver<()>,
+) -> WorkerExit {
+    let row = match sqlx::query_as::<_, VehicleDispatchRow>(
+        "SELECT provider, connection_mode, provider_vehicle_id, vin, capabilities
+         FROM riviamigo.vehicles
+         WHERE id = $1",
+    )
+    .bind(vehicle_id)
+    .fetch_optional(&pool)
+    .await
+    {
+        Ok(Some(r)) => r,
+        Ok(None) => return WorkerExit::NeedsAction,
+        Err(e) => {
+            tracing::warn!(vehicle_id = %vehicle_id, error = %e, "failed reading vehicle provider metadata");
+            return WorkerExit::Retry;
+        }
+    };
+
+    if row.connection_mode == "client_push" {
+        tracing::info!(vehicle_id = %vehicle_id, provider = %row.provider, "skipping cloud worker for client_push vehicle");
+        return WorkerExit::NeedsAction;
+    }
+
+    if row.provider == "rivian" {
+        return run_vehicle_worker(vehicle_id, pool, redis, age_key, config, shutdown).await;
+    }
+
+    let Some(provider_kind) = crate::models::canonical::ProviderKind::parse(&row.provider) else {
+        tracing::error!(vehicle_id = %vehicle_id, provider = %row.provider, "unknown vehicle provider");
+        return WorkerExit::NeedsAction;
+    };
+    let registry = crate::ingestion::providers::ProviderRegistry::with_defaults(&config);
+    let Some(provider) = registry.get(provider_kind) else {
+        return WorkerExit::NeedsAction;
+    };
+    let Ok(identity) = age_key.parse::<age::x25519::Identity>() else {
+        return WorkerExit::NeedsAction;
+    };
+    let blob: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT encrypted_credentials FROM riviamigo.vehicle_connections WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .fetch_optional(&pool)
+    .await
+    .ok()
+    .flatten();
+    let Some(blob) = blob else {
+        return WorkerExit::NeedsAction;
+    };
+    let Ok(creds) = crate::ingestion::providers::decrypt_provider_credentials(&blob, &identity)
+    else {
+        return WorkerExit::NeedsAction;
+    };
+    let capabilities =
+        serde_json::from_value::<crate::models::canonical::VehicleCapabilities>(row.capabilities)
+            .unwrap_or_else(|_| {
+                crate::models::canonical::VehicleCapabilities::default_for(
+                    crate::models::canonical::VehicleType::Car,
+                    crate::models::canonical::Powertrain::Ev,
+                    crate::models::canonical::ConnectionMode::Cloud,
+                )
+            });
+    let ctx = crate::ingestion::providers::ProviderVehicleContext {
+        vehicle_id,
+        provider_vehicle_id: row.provider_vehicle_id,
+        vin: row.vin,
+        capabilities: capabilities.clone(),
+    };
+    let (tx, mut rx) = mpsc::channel(64);
+    let mut pipeline = crate::ingestion::pipeline::IngestionPipeline::new(
+        pool.clone(),
+        redis,
+        vehicle_id,
+        capabilities,
+    );
+    let ingest_task = tokio::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            if let Err(err) = pipeline.ingest_frame(&frame).await {
+                tracing::warn!(vehicle_id = %vehicle_id, error = %err, "pipeline ingest_frame failed");
+            }
+        }
+    });
+    let res = provider.stream_telemetry(&ctx, &creds, tx, shutdown).await;
+    let _ = ingest_task.await;
+    match res {
+        Ok(()) => WorkerExit::Stopped,
+        Err(crate::ingestion::providers::ProviderError::AuthFailed(_))
+        | Err(crate::ingestion::providers::ProviderError::CredentialsInvalid(_)) => {
+            WorkerExit::NeedsAction
+        }
+        Err(_) => WorkerExit::Retry,
     }
 }
 

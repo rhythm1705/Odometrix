@@ -1,7 +1,7 @@
 use std::{env, path::Path};
 
 use anyhow::{bail, Context};
-use riviamigo_api::{
+use odometrix_api::{
     db::migrations::{self, MigrationIdentity, MIGRATOR},
     services::{backups, restore_compatibility},
 };
@@ -14,7 +14,7 @@ const ADOPTION_LOCK: &str = "riviamigo-schema-rebaseline";
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> anyhow::Result<()> {

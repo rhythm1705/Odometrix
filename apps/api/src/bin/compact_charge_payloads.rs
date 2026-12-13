@@ -4,7 +4,7 @@
 //!   cargo run --bin compact_charge_payloads -- [--vehicle <uuid>] [--apply] [--batch-size <count>]
 
 use anyhow::{anyhow, Context, Result};
-use riviamigo_api::db::pool::create_pool;
+use odometrix_api::db::pool::create_pool;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -16,7 +16,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

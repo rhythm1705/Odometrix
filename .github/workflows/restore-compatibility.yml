@@ -2,7 +2,7 @@ name: Restore compatibility contracts
 
 on:
   pull_request:
-    branches: [main, dev, feat/android-app]
+    branches: [main]
     paths:
       - 'apps/api/migrations/**'
       - 'apps/api/src/bin/riviamigo-restore-agent.rs'

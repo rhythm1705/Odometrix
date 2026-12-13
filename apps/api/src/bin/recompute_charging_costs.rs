@@ -6,14 +6,14 @@
 //! Usage:
 //!   DATABASE_URL=... cargo run --bin recompute_charging_costs -- [--vehicle <uuid>]
 use anyhow::{anyhow, Context, Result};
-use riviamigo_api::services::cost::recompute_charging_costs;
+use odometrix_api::services::cost::recompute_charging_costs;
 use sqlx::postgres::PgPoolOptions;
 use tracing::info;
 use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

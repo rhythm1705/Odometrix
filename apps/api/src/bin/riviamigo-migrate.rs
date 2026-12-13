@@ -2,7 +2,7 @@ use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> anyhow::Result<()> {
@@ -22,7 +22,7 @@ async fn run() -> anyhow::Result<()> {
         .connect(&database_url)
         .await
         .context("connecting to the database")?;
-    let summary = riviamigo_api::db::migrations::run_current_migrations(&pool)
+    let summary = odometrix_api::db::migrations::run_current_migrations(&pool)
         .await
         .context("applying database migrations")?;
     tracing::info!(

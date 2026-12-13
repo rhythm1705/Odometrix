@@ -2,7 +2,7 @@ name: Artwork
 
 on:
   pull_request:
-    branches: [main, dev, feat/android-app]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

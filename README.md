@@ -1,14 +1,6 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/readme/logo-lockup-dark.png" />
-    <img src="./docs/assets/readme/logo-lockup-light.png" alt="Riviamigo" width="340" />
-  </picture>
-</p>
+# Odometrix
 
-<p align="center">
-  <strong>Your Rivian's data companion.</strong><br />
-  A private, self-hosted home for your vehicle's battery, charging, trips, and efficiency data.
-</p>
+**Multi-vehicle, self-hosted telemetry for cars, motorcycles, and e-bikes across EV, ICE, hybrid, and PHEV powertrains.**
 
 I built Riviamigo because I've loved running a self-hosted analytics/data retention like Teslamate for my Tesla for years now, and I wanted somethign similar for Rivian (with maybe a bit more directness than the grafana piece of Teslamate). It connects to your Rivian account, collects the telemetry available to you, and turns it into dashboards that are useful at a glance and still detailed when you want to dig deeper.
 
@@ -80,8 +72,8 @@ Riviamigo runs as a Docker Compose stack. You will need Git, Docker Engine with 
 1. Clone the repository and enter it:
 
    ```bash
-   git clone https://github.com/bballdavis/Riviamigo.git
-   cd Riviamigo
+   git clone https://github.com/rhythm1705/Odometrix.git
+   cd Odometrix
    ```
 
 2. Create your `.env` file, then replace every placeholder using the [configuration guide](https://riviamigo.com/docs/getting-started/configuration/). Do not commit this file.

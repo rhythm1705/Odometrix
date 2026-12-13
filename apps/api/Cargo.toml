@@ -1,19 +1,19 @@
 [package]
-name    = "riviamigo-api"
+name    = "odometrix-api"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.100"
 
 [lib]
-name = "riviamigo_api"
+name = "odometrix_api"
 path = "src/lib.rs"
 
 [[bin]]
-name = "riviamigo-api"
+name = "odometrix-api"
 path = "src/main.rs"
 
 [[bin]]
-name = "riviamigo-restore-agent"
+name = "odometrix-restore-agent"
 path = "src/bin/riviamigo-restore-agent.rs"
 
 [dependencies]
@@ -25,6 +25,7 @@ tower_governor  = "0.8"
 governor        = "0.10.4"
 
 # Async runtime
+async-trait     = "0.1"
 tokio           = { version = "1", features = ["full"] }
 tokio-util      = { version = "0.7", features = ["io"] }
 tokio-tungstenite = { version = "0.30", features = ["native-tls"] }

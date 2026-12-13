@@ -21,6 +21,44 @@ pub const AC_L2_MAX_KW: f64 = 50.0;
 /// without letting runaway readings through.
 const PLAUSIBLE_MAX_CHARGE_KW: f64 = 300.0;
 
+/// Minimum parked fuel percentage jump treated as an automatic refuel event.
+pub const REFUEL_MIN_JUMP_PCT: f64 = 10.0;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnergySessionCandidate {
+    pub session_kind: &'static str,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub primary_energy_start_pct: Option<f64>,
+    pub primary_energy_end_pct: Option<f64>,
+    pub peak_kw: Option<f64>,
+    pub avg_kw: Option<f64>,
+}
+
+/// Validates the database invariant `peak_kw >= avg_kw` before persisting charge sessions.
+pub fn validate_peak_ge_avg(peak_kw: Option<f64>, avg_kw: Option<f64>) -> anyhow::Result<()> {
+    if let (Some(peak), Some(avg)) = (peak_kw, avg_kw) {
+        if peak < avg {
+            anyhow::bail!("peak_kw ({peak:.2}) must be >= avg_kw ({avg:.2})");
+        }
+    }
+    Ok(())
+}
+
+/// Detects an ICE/hybrid/PHEV refuel step-jump while parked (`speed_mps <= 1.0`).
+pub fn detect_refuel_jump(
+    prev_fuel_pct: Option<f64>,
+    cur_fuel_pct: Option<f64>,
+    speed_mps: Option<f64>,
+) -> Option<f64> {
+    if speed_mps.is_some_and(|s| s > 1.0) {
+        return None;
+    }
+    let (prev, cur) = (prev_fuel_pct?, cur_fuel_pct?);
+    let delta = cur - prev;
+    (delta >= REFUEL_MIN_JUMP_PCT).then_some(delta)
+}
+
 #[derive(Debug, Clone)]
 pub struct CompletedChargeSession {
     pub session_id: Uuid,
@@ -145,6 +183,14 @@ impl ChargeDetectorState {
     /// telemetry row while charging is in progress.
     pub fn active_session_id(&self) -> Option<Uuid> {
         self.active_session_id
+    }
+
+    pub fn process_frame(
+        &mut self,
+        frame: &crate::models::canonical::TelemetryFrame,
+    ) -> ChargeEvent {
+        let legacy = frame.to_legacy_event();
+        self.process(&legacy)
     }
 
     pub fn process(&mut self, event: &TelemetryEvent) -> ChargeEvent {
@@ -832,5 +878,29 @@ mod tests {
         assert_eq!(session.soc_start, Some(40.0));
         assert_eq!(session.soc_end, Some(60.0));
         assert!(session.energy_used_wh.unwrap_or_default() >= 18_000.0);
+    }
+
+    #[test]
+    fn peak_ge_avg_validation_rejects_inverted_rates() {
+        assert!(super::validate_peak_ge_avg(Some(11.2), Some(9.8)).is_ok());
+        assert!(super::validate_peak_ge_avg(Some(10.0), Some(10.0)).is_ok());
+        assert!(super::validate_peak_ge_avg(None, Some(9.8)).is_ok());
+        assert!(super::validate_peak_ge_avg(Some(8.0), Some(11.0)).is_err());
+    }
+
+    #[test]
+    fn detect_refuel_jump_triggers_only_when_parked_and_significant() {
+        assert_eq!(
+            super::detect_refuel_jump(Some(22.0), Some(95.0), Some(0.0)),
+            Some(73.0)
+        );
+        assert_eq!(
+            super::detect_refuel_jump(Some(40.0), Some(45.0), Some(0.0)),
+            None
+        );
+        assert_eq!(
+            super::detect_refuel_jump(Some(20.0), Some(90.0), Some(12.0)),
+            None
+        );
     }
 }

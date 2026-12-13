@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use support::TestDatabase;
 
-use riviamigo_api::{
+use odometrix_api::{
     config::Config,
     ingestion::supervisor::SupervisorHandle,
     keys::bootstrap_keys,
@@ -93,9 +93,9 @@ impl TestApp {
                 backup_poll_interval_seconds: 60,
                 restore_agent_url: "http://127.0.0.1:3002".into(),
                 restore_agent_key_file: "/backups/.restore-agent-key".into(),
-                recovery: riviamigo_api::config::RecoveryConfig::default(),
-                origin_bind: riviamigo_api::config::OriginBindConfig::default(),
-                security: riviamigo_api::config::SecurityConfig {
+                recovery: odometrix_api::config::RecoveryConfig::default(),
+                origin_bind: odometrix_api::config::OriginBindConfig::default(),
+                security: odometrix_api::config::SecurityConfig {
                     s3_allow_development_garage: endpoint.is_some(),
                     ..Default::default()
                 },
@@ -827,7 +827,7 @@ async fn admin_can_preflight_a_versioned_recovery_package() {
         .as_str()
         .expect("artifact id");
 
-    let admission = riviamigo_api::services::backups::acquire_recovery_mutation_lock(&app.pool)
+    let admission = odometrix_api::services::backups::acquire_recovery_mutation_lock(&app.pool)
         .await
         .expect("hold recovery admission");
     let conflict = app
@@ -870,7 +870,7 @@ async fn admin_can_preflight_a_versioned_recovery_package() {
     assert!(preflight.body["plan"]["plan_id"]
         .as_str()
         .is_some_and(|value| !value.is_empty()));
-    let admission = riviamigo_api::services::backups::acquire_recovery_mutation_lock(&app.pool)
+    let admission = odometrix_api::services::backups::acquire_recovery_mutation_lock(&app.pool)
         .await
         .expect("preflight released recovery admission");
     admission.release().await;
@@ -907,7 +907,7 @@ async fn cancelled_recovery_waiter_keeps_admission_until_blocking_work_and_clean
     let (finish_tx, finish_rx) = std::sync::mpsc::channel();
     let (cleaned_tx, cleaned_rx) = tokio::sync::oneshot::channel();
     let waiter = tokio::spawn(async move {
-        riviamigo_api::services::backups::run_recovery_operation(pool, async move {
+        odometrix_api::services::backups::run_recovery_operation(pool, async move {
             tokio::task::spawn_blocking(move || {
                 std::fs::write(worker_path.join("database.dump"), b"bounded fixture").unwrap();
                 started_tx.send(()).unwrap();
@@ -917,7 +917,7 @@ async fn cancelled_recovery_waiter_keeps_admission_until_blocking_work_and_clean
             .await
             .unwrap();
             cleaned_tx.send(()).unwrap();
-            Ok::<_, riviamigo_api::errors::AppError>(())
+            Ok::<_, odometrix_api::errors::AppError>(())
         })
         .await
     });
@@ -927,8 +927,8 @@ async fn cancelled_recovery_waiter_keeps_admission_until_blocking_work_and_clean
     assert!(private_path.join("database.dump").exists());
     assert!(
         matches!(
-            riviamigo_api::services::backups::acquire_recovery_mutation_lock(&app.pool).await,
-            Err(riviamigo_api::errors::AppError::RecoveryConflict(_))
+            odometrix_api::services::backups::acquire_recovery_mutation_lock(&app.pool).await,
+            Err(odometrix_api::errors::AppError::RecoveryConflict(_))
         ),
         "disconnected waiter must not admit overlapping recovery work"
     );
@@ -938,7 +938,7 @@ async fn cancelled_recovery_waiter_keeps_admission_until_blocking_work_and_clean
     let admission = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             if let Ok(lock) =
-                riviamigo_api::services::backups::acquire_recovery_mutation_lock(&app.pool).await
+                odometrix_api::services::backups::acquire_recovery_mutation_lock(&app.pool).await
             {
                 break lock;
             }

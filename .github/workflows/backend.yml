@@ -2,7 +2,7 @@ name: PR Backend
 
 on:
   pull_request:
-    branches: [main, dev, feat/android-app]
+    branches: [main]
 
 permissions:
   contents: read

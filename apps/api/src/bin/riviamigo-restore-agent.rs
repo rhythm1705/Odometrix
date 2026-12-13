@@ -16,7 +16,7 @@ use serde_json::json;
 use tokio::{fs, net::TcpListener, process::Command, time::sleep};
 use uuid::Uuid;
 
-use riviamigo_api::{
+use odometrix_api::{
     config::Config,
     db::timescale::{self as timescale_extension, ExtensionUpdate},
     services::{
@@ -82,7 +82,7 @@ async fn drop_candidate(config: &Config, database: &str) {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(Box::pin(run())).await
+    odometrix_api::logging::run(Box::pin(run())).await
 }
 
 async fn run() -> anyhow::Result<()> {
@@ -152,7 +152,7 @@ async fn run() -> anyhow::Result<()> {
     });
     tokio::select! {
         result = axum::serve(listener, app) => result.context("serving restore agent HTTP")?,
-        signal = riviamigo_api::logging::shutdown_signal() => {
+        signal = odometrix_api::logging::shutdown_signal() => {
             tracing::info!(signal, "shutdown signal received; stopping");
         }
     }
@@ -184,7 +184,7 @@ fn host_restore_state_path(config: &Config) -> PathBuf {
 }
 
 async fn host_restore(config: &Config, package: &Path, force: bool) -> anyhow::Result<()> {
-    let lock_pool = riviamigo_api::db::pool::create_pool(&config.database_url).await?;
+    let lock_pool = odometrix_api::db::pool::create_pool(&config.database_url).await?;
     let lock = backups::acquire_recovery_mutation_lock(&lock_pool).await?;
     let job_id = Uuid::new_v4();
     let result = with_restore_deadline(
@@ -216,7 +216,7 @@ async fn host_restore_inner(
         &config.recovery,
     )
     .await?;
-    let current_pool = riviamigo_api::db::pool::create_pool(&config.database_url).await?;
+    let current_pool = odometrix_api::db::pool::create_pool(&config.database_url).await?;
     let mut users_table: bool =
         sqlx::query_scalar("SELECT to_regclass('riviamigo.users') IS NOT NULL")
             .fetch_one(&current_pool)
@@ -226,7 +226,7 @@ async fn host_restore_inner(
         sqlx::query("SET search_path = public")
             .execute(&mut *migration_connection)
             .await?;
-        riviamigo_api::db::migrations::MIGRATOR
+        odometrix_api::db::migrations::MIGRATOR
             .run_direct(None, &mut *migration_connection, false)
             .await?;
         drop(migration_connection);
@@ -333,7 +333,7 @@ async fn host_restore_inner(
         let final_target_history = restore_jobs::snapshot_catalog(&current_pool).await?;
         let candidate_config = config_with_database(&config, &prepared.candidate_database)?;
         let candidate_pool =
-            riviamigo_api::db::pool::create_pool(&candidate_config.database_url).await?;
+            odometrix_api::db::pool::create_pool(&candidate_config.database_url).await?;
         restore_jobs::merge_catalog_snapshot(&candidate_pool, &final_target_history).await?;
         candidate_pool.close().await;
         Ok::<(), anyhow::Error>(())
@@ -489,7 +489,7 @@ async fn record_host_restore_history(
     status: &str,
     error: Option<&str>,
 ) -> anyhow::Result<()> {
-    let pool = riviamigo_api::db::pool::create_pool(&config.database_url).await?;
+    let pool = odometrix_api::db::pool::create_pool(&config.database_url).await?;
     sqlx::query(
         r#"
         INSERT INTO riviamigo.backup_runs
@@ -733,7 +733,7 @@ async fn execute_job(
 }
 
 async fn perform_restore(config: &Config, job_id: Uuid) -> anyhow::Result<()> {
-    let lock_pool = riviamigo_api::db::pool::create_pool(&config.database_url).await?;
+    let lock_pool = odometrix_api::db::pool::create_pool(&config.database_url).await?;
     let config = config_with_active_keys(config, &lock_pool).await?;
     let lock = backups::acquire_recovery_mutation_lock(&lock_pool).await?;
     tracing::info!(job_id = %job_id, "restore started");
@@ -781,7 +781,7 @@ async fn with_restore_deadline<T>(
 async fn cleanup_failed_candidate(config: &Config, job_id: Uuid) -> anyhow::Result<()> {
     let maintenance = config_with_database(config, "postgres")?;
     let role = format!("riviamigo_restore_owner_{}", job_id.simple());
-    let pool = riviamigo_api::db::pool::create_pool(&maintenance.database_url).await?;
+    let pool = odometrix_api::db::pool::create_pool(&maintenance.database_url).await?;
     let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=$1)")
         .bind(&role)
         .fetch_one(&pool)
@@ -814,7 +814,7 @@ async fn cleanup_failed_candidate(config: &Config, job_id: Uuid) -> anyhow::Resu
 }
 
 async fn config_with_active_keys(config: &Config, pool: &sqlx::PgPool) -> anyhow::Result<Config> {
-    let active_keys = riviamigo_api::keys::bootstrap_keys(
+    let active_keys = odometrix_api::keys::bootstrap_keys(
         pool,
         config.jwt_secret.clone(),
         config.jwt_public_key.clone(),
@@ -935,7 +935,7 @@ async fn perform_restore_inner(config: &Config, job_id: Uuid) -> anyhow::Result<
         "Candidate validated; creating the required safety package",
     )
     .await?;
-    let live_pool = riviamigo_api::db::pool::create_pool(&config.database_url).await?;
+    let live_pool = odometrix_api::db::pool::create_pool(&config.database_url).await?;
     let safety = backups::run_backup_now(
         &live_pool,
         config,
@@ -955,7 +955,7 @@ async fn perform_restore_inner(config: &Config, job_id: Uuid) -> anyhow::Result<
     live_pool.close().await;
     let candidate_config = config_with_database(config, &prepared.candidate_database)?;
     let candidate_pool =
-        riviamigo_api::db::pool::create_pool(&candidate_config.database_url).await?;
+        odometrix_api::db::pool::create_pool(&candidate_config.database_url).await?;
     restore_jobs::merge_catalog_snapshot(&candidate_pool, &final_target_history).await?;
     candidate_pool.close().await;
     inject_restore_fault("history_merged")?;
@@ -1192,7 +1192,7 @@ async fn cleanup_remote_staging(path: &str) {
 }
 
 fn api_pid_path() -> PathBuf {
-    std::env::var("RIVIAMIGO_API_PID_FILE")
+    std::env::var("odometrix_api_PID_FILE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("/tmp/riviamigo-api.pid"))
 }
@@ -1274,7 +1274,7 @@ async fn stage_recovery_package(
 ) -> anyhow::Result<PathBuf> {
     let mut source = fs::File::open(package).await?;
     Ok(
-        riviamigo_api::services::artifact_files::stage_restore_reader(
+        odometrix_api::services::artifact_files::stage_restore_reader(
             Path::new(&config.backup_artifact_dir),
             job_id,
             host,
@@ -1380,7 +1380,7 @@ async fn create_restore_role(
 /// A child process's stderr, trimmed and with credentials masked. It becomes
 /// part of an error that is logged and recorded on the restore job.
 fn stderr_text(output: &std::process::Output) -> String {
-    riviamigo_api::logging::redact(String::from_utf8_lossy(&output.stderr).trim()).into_owned()
+    odometrix_api::logging::redact(String::from_utf8_lossy(&output.stderr).trim()).into_owned()
 }
 
 struct PreparedDatabase {
@@ -1439,7 +1439,7 @@ async fn prepare_restore_database(
             30,
         )
         .await?;
-        let pool = riviamigo_api::db::pool::create_pool(&restore_config.database_url).await?;
+        let pool = odometrix_api::db::pool::create_pool(&restore_config.database_url).await?;
         let valid_until = chrono::Utc::now() + chrono::Duration::seconds(config.recovery.restore_deadline_seconds as i64);
         // No memberships, superuser privileges, cluster administration or file/
         // program roles. Only this fresh candidate receives object privileges.
@@ -1461,7 +1461,7 @@ async fn prepare_restore_database(
         run_pg_restore(&archive_config, dump, &toc_path).await?;
         tracing::debug!(job_id = %job_id, duration_ms = dump_started.elapsed().as_millis() as u64, "database dump restored into candidate");
         inject_restore_fault("dump_restored")?;
-        let pool = riviamigo_api::db::pool::create_pool(&archive_config.database_url).await?;
+        let pool = odometrix_api::db::pool::create_pool(&archive_config.database_url).await?;
         let validation_report = restore_compatibility::prepare_candidate_schema(
             &pool,
             &config.database_url,
@@ -1577,7 +1577,7 @@ fn config_with_database(config: &Config, database: &str) -> anyhow::Result<Confi
 async fn cleanup_restore_roles(config: &Config) -> anyhow::Result<()> {
     // Application database names may be temporarily absent during a swap.
     let maintenance = config_with_database(config, "postgres")?;
-    let pool = riviamigo_api::db::pool::create_pool(&maintenance.database_url).await?;
+    let pool = odometrix_api::db::pool::create_pool(&maintenance.database_url).await?;
     let roles: Vec<String> = sqlx::query_scalar(
         "SELECT rolname FROM pg_roles WHERE rolname ~ '^riviamigo_restore_owner_[0-9a-f]{32}$'",
     )
@@ -1768,7 +1768,7 @@ async fn restore_backup_settings(config: &Config, path: &Path) -> anyhow::Result
     if value.get("present").and_then(|value| value.as_bool()) != Some(true) {
         return Ok(());
     }
-    riviamigo_api::services::artifact_files::validate_prefix(
+    odometrix_api::services::artifact_files::validate_prefix(
         value
             .get("prefix")
             .and_then(serde_json::Value::as_str)
@@ -1964,7 +1964,7 @@ mod security_tests {
             )
             .await
         });
-        let admin = riviamigo_api::db::pool::create_pool(&config.database_url)
+        let admin = odometrix_api::db::pool::create_pool(&config.database_url)
             .await
             .unwrap();
         let role = format!("riviamigo_restore_owner_{}", id.simple());
@@ -2038,14 +2038,14 @@ mod security_tests {
         )
         .await
         .expect("historical candidate restore");
-        let admin = riviamigo_api::db::pool::create_pool(&config.database_url)
+        let admin = odometrix_api::db::pool::create_pool(&config.database_url)
             .await
             .unwrap();
         let role = format!("riviamigo_restore_owner_{}", id.simple());
         let attributes: (bool, bool, bool, bool, bool, Option<String>) = sqlx::query_as("SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolcanlogin, rolpassword FROM pg_authid WHERE rolname=$1").bind(&role).fetch_one(&admin).await.unwrap();
         assert_eq!(attributes, (false, false, false, false, false, None));
         let candidate = config_with_database(&config, &prepared.candidate_database).unwrap();
-        let pool = riviamigo_api::db::pool::create_pool(&candidate.database_url)
+        let pool = odometrix_api::db::pool::create_pool(&candidate.database_url)
             .await
             .unwrap();
         for table in restore_policy::PROTECTED_TABLES {
@@ -2107,7 +2107,7 @@ mod security_tests {
         drop_database(&config, &prepared.candidate_database)
             .await
             .unwrap();
-        let admin = riviamigo_api::db::pool::create_pool(&config.database_url)
+        let admin = odometrix_api::db::pool::create_pool(&config.database_url)
             .await
             .unwrap();
         let exists: bool =
@@ -2138,7 +2138,7 @@ mod security_tests {
         )
         .await
         .unwrap());
-        let admin = riviamigo_api::db::pool::create_pool(&config.database_url)
+        let admin = odometrix_api::db::pool::create_pool(&config.database_url)
             .await
             .unwrap();
         let orphan: bool =

@@ -3,7 +3,7 @@ use sqlx::postgres::PgPoolOptions;
 use std::{net::SocketAddr, process::ExitCode, sync::Arc};
 use tokio::net::TcpListener;
 
-use riviamigo_api::{
+use odometrix_api::{
     config::Config,
     db::{self, pool::create_pool, timescale::ExtensionUpdate},
     ingestion, keys, logging,

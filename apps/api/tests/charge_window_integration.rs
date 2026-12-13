@@ -10,7 +10,7 @@
 mod support;
 
 use chrono::{DateTime, Duration, Utc};
-use riviamigo_api::services::{
+use odometrix_api::services::{
     charge_curve::{load_charge_readings, PowerReadingSource, MAX_READINGS},
     charge_sessions::{
         reconcile_completed_session_summary, ChargeSessionSummaryPayload, UnmatchedInsertPolicy,

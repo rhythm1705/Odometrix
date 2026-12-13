@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Context, Result};
-use riviamigo_api::services::trip_enrichment::{
+use odometrix_api::services::trip_enrichment::{
     backfill_charge_session_geofence_matches, backfill_trip_geofence_matches,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -13,7 +13,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

@@ -6,8 +6,8 @@
 //!   DATABASE_URL=... cargo run --bin backfill_outside_temp -- [--vehicle <uuid>]
 
 use anyhow::{anyhow, Context, Result};
+use odometrix_api::services::trip_enrichment::backfill_trip_outside_temps;
 use reqwest::Client;
-use riviamigo_api::services::trip_enrichment::backfill_trip_outside_temps;
 use sqlx::postgres::PgPoolOptions;
 use tracing::info;
 use uuid::Uuid;
@@ -19,7 +19,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

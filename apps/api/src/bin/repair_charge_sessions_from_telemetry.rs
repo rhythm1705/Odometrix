@@ -7,7 +7,7 @@
 //!   cargo run --bin repair_charge_sessions_from_telemetry
 
 use anyhow::Result;
-use riviamigo_api::{
+use odometrix_api::{
     db::vehicles::get_vehicle_owner_id, services::charge_sessions::canonicalize_charge_sessions,
     services::cost::recompute_charge_session_cost, services::geofences::match_geofence,
 };
@@ -16,7 +16,7 @@ use tracing::info;
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

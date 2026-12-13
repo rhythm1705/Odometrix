@@ -4,7 +4,7 @@
 //!   DATABASE_URL=... cargo run --bin report_trip_enrichment_gaps -- [--vehicle <uuid>]
 
 use anyhow::{anyhow, Context, Result};
-use riviamigo_api::services::trip_enrichment::report_trip_enrichment_gaps;
+use odometrix_api::services::trip_enrichment::report_trip_enrichment_gaps;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {

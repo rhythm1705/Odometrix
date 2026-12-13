@@ -225,6 +225,17 @@ impl TripDetectorState {
         }
     }
 
+    pub fn process_frame(&mut self, frame: &crate::models::canonical::TelemetryFrame) -> TripEvent {
+        let mut legacy = frame.to_legacy_event();
+        if legacy.power_state.is_none()
+            && (frame.speed_mps.is_some_and(|s| s > 0.9)
+                || frame.status_flags.ignition_on == Some(true))
+        {
+            legacy.power_state = Some(PowerState::Ready);
+        }
+        self.process(&legacy)
+    }
+
     pub fn process(&mut self, event: &TelemetryEvent) -> TripEvent {
         let start_decision = self.start_decision(event);
         if start_decision != self.last_start_decision {
@@ -1052,5 +1063,24 @@ mod tests {
             (d - 73.6).abs() < 1.0,
             "Expected ~73.6 straight-line miles, got {d}"
         );
+    }
+
+    #[test]
+    fn process_frame_starts_trip_for_ble_obd2_without_power_state() {
+        let vid = Uuid::new_v4();
+        let mut detector = TripDetectorState::new(vid);
+        let mut frame = crate::models::canonical::TelemetryFrame::empty(
+            vid,
+            Utc::now(),
+            crate::models::canonical::ProviderKind::BleObd2,
+        );
+        frame.speed_mps = Some(15.0);
+        frame.lat = Some(47.6062);
+        frame.lon = Some(-122.3321);
+        frame.odometer_km = Some(1000.0);
+        assert!(matches!(
+            detector.process_frame(&frame),
+            TripEvent::TripStarted { .. }
+        ));
     }
 }

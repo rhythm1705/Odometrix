@@ -6,9 +6,9 @@ agent_pid=
 nginx_pid=
 
 start_api() {
-  /app/riviamigo-api 2> >(normalize_child_errors api) &
+  /app/odometrix-api 2> >(normalize_child_errors api) &
   api_pid=$!
-  printf '%s\n' "$api_pid" > /tmp/riviamigo-api.pid
+  printf '%s\n' "$api_pid" > /tmp/odometrix-api.pid
 }
 
 normalize_child_errors() {
@@ -68,7 +68,7 @@ prepare_storage() {
 trap 'shutdown; exit 0' TERM INT
 
 prepare_storage
-/app/riviamigo-restore-agent 2> >(normalize_child_errors restore-agent) &
+/app/odometrix-restore-agent 2> >(normalize_child_errors restore-agent) &
 agent_pid=$!
 nginx -e stderr -g 'daemon off;' 2> >(normalize_child_errors nginx) &
 nginx_pid=$!

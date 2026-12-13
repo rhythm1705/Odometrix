@@ -63,7 +63,7 @@ async fn main() -> anyhow::Result<()> {
     let vehicle_id = Uuid::parse_str(&vehicle_id)?;
     let database_url = std::env::var("DATABASE_URL")?;
 
-    let pool = riviamigo_api::db::pool::create_pool(&database_url).await?;
+    let pool = odometrix_api::db::pool::create_pool(&database_url).await?;
     // Older caches contain Rivian's account-wide manifest. Export only rows
     // tagged with this vehicle's provider ID, matching the API's reader.
     let rows = sqlx::query_as::<_, VehicleImageRow>(

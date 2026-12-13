@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
-use riviamigo_api::routes::range_normalization::plausible_max_mi_per_kwh;
+use odometrix_api::routes::range_normalization::plausible_max_mi_per_kwh;
 use sqlx::postgres::PgPoolOptions;
 use tracing::info;
 use uuid::Uuid;
@@ -71,7 +71,7 @@ struct RepairSummary {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    riviamigo_api::logging::run(run()).await
+    odometrix_api::logging::run(run()).await
 }
 
 async fn run() -> Result<()> {
@@ -230,7 +230,7 @@ async fn apply_repairs(pool: &sqlx::PgPool, scope: &RepairScope) -> Result<u64> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use riviamigo_api::routes::range_normalization::{
+    use odometrix_api::routes::range_normalization::{
         PLAUSIBLE_MAX_MI_PER_KWH, R2_PLAUSIBLE_MAX_MI_PER_KWH,
     };
 

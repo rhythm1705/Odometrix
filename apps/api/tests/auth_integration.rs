@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use support::TestDatabase;
 
-use riviamigo_api::{
+use odometrix_api::{
     config::{Config, OriginBindConfig, RateLimitConfig, RecoveryConfig, SecurityConfig},
     ingestion::supervisor::SupervisorHandle,
     keys::bootstrap_keys,
@@ -1617,7 +1617,7 @@ async fn vehicles_returns_empty_list_for_new_user() {
 #[tokio::test]
 async fn external_connections_loads_without_rivian_credentials() {
     let app = TestApp::new().await;
-    riviamigo_api::services::external_connections::ensure_defaults(&app.pool)
+    odometrix_api::services::external_connections::ensure_defaults(&app.pool)
         .await
         .expect("seed external connection defaults");
     let token = register_and_login(&app, "external-connections-empty@example.com").await;
@@ -1678,7 +1678,7 @@ async fn external_connections_loads_without_rivian_credentials() {
 #[tokio::test]
 async fn external_connections_rivian_status_covers_only_the_callers_active_vehicles() {
     let app = TestApp::new().await;
-    riviamigo_api::services::external_connections::ensure_defaults(&app.pool)
+    odometrix_api::services::external_connections::ensure_defaults(&app.pool)
         .await
         .expect("seed external connection defaults");
     let viewer_email = "rivian-status-viewer@example.com";
@@ -2401,7 +2401,7 @@ async fn vehicle_status_reports_facing_corrected_after_backing_in() {
         .expect("drive away");
     // The first read saved the back-in. Ingestion marks it stale after
     // storing a moving drive row; this test writes telemetry directly.
-    riviamigo_api::services::vehicle_facing::mark_stale(&app.pool, vehicle_id)
+    odometrix_api::services::vehicle_facing::mark_stale(&app.pool, vehicle_id)
         .await
         .expect("mark facing stale");
     let response = app
@@ -2497,7 +2497,7 @@ async fn vehicle_facing_survives_a_drive_shift_without_moving() {
 
 #[tokio::test]
 async fn vehicle_facing_evidence_wraps_bearings_and_honours_a_pull_away() {
-    use riviamigo_api::services::vehicle_facing::{facing_deg, load_facing_evidence};
+    use odometrix_api::services::vehicle_facing::{facing_deg, load_facing_evidence};
 
     let app = TestApp::new().await;
     let email = "vehicle-facing-sql@example.com";
@@ -2575,7 +2575,7 @@ async fn vehicle_facing_evidence_wraps_bearings_and_honours_a_pull_away() {
     assert!(evidence.shifts[1].course_turned, "{evidence:?}");
     assert_eq!(facing_deg(Some(10.0), &evidence), Some(10.0));
     // Before pulling away, the back-in would flip the same bearing.
-    let parked = riviamigo_api::services::vehicle_facing::FacingEvidence {
+    let parked = odometrix_api::services::vehicle_facing::FacingEvidence {
         shifts: evidence.shifts[1..].to_vec(),
     };
     assert_eq!(facing_deg(Some(190.0), &parked), Some(10.0));
@@ -2635,7 +2635,7 @@ async fn vehicle_facing_evidence_wraps_bearings_and_honours_a_pull_away() {
 
 #[tokio::test]
 async fn vehicle_facing_is_saved_until_telemetry_can_change_it() {
-    use riviamigo_api::services::vehicle_facing::{mark_stale, resolve_facing_deg, save_facing};
+    use odometrix_api::services::vehicle_facing::{mark_stale, resolve_facing_deg, save_facing};
 
     let app = TestApp::new().await;
     let email = "vehicle-facing-saved@example.com";
@@ -3629,8 +3629,8 @@ async fn heavy_read_exhaustion_does_not_block_regular_authenticated_reads() {
 
 #[tokio::test]
 async fn verified_enrollment_rejects_unlisted_ids_and_preserves_existing_authority() {
+    use odometrix_api::ingestion::session_store::{encrypt_tokens, RivianTokenBundle};
     use redis::AsyncCommands;
-    use riviamigo_api::ingestion::session_store::{encrypt_tokens, RivianTokenBundle};
     let app = TestApp::new_with_rate_limit_and_pool_size(RateLimitConfig::default(), 4).await;
     let owner_token = register_and_login(&app, "proof-owner@example.com").await;
     let join_token =
@@ -3836,7 +3836,7 @@ async fn next_live_frame(socket: &mut LiveSocket, kind: &str) -> Value {
 
 #[tokio::test]
 async fn live_socket_relays_navigation_held_in_memory_for_its_own_vehicle() {
-    use riviamigo_api::services::live_navigation::{
+    use odometrix_api::services::live_navigation::{
         self, LiveNavigation, NavigationRoute, NavigationStop, NavigationStopKind,
     };
     use tokio_tungstenite::{connect_async, tungstenite::client::IntoClientRequest};
@@ -3915,7 +3915,7 @@ async fn live_socket_relays_navigation_held_in_memory_for_its_own_vehicle() {
 #[tokio::test]
 async fn live_sockets_enforce_quota_expiry_and_membership_revocation() {
     use futures::{SinkExt, StreamExt};
-    use riviamigo_api::middleware::auth::Claims;
+    use odometrix_api::middleware::auth::Claims;
     use tokio_tungstenite::{
         connect_async,
         tungstenite::{client::IntoClientRequest, Message},
@@ -4032,7 +4032,7 @@ async fn live_sockets_enforce_quota_expiry_and_membership_revocation() {
 
 #[tokio::test]
 async fn history_import_is_bounded_inert_and_target_catalog_wins_locator_conflicts() {
-    use riviamigo_api::services::{
+    use odometrix_api::services::{
         restore_history,
         restore_jobs::{merge_catalog_snapshot, BackupArtifactSnapshot, BackupCatalogSnapshot},
     };
