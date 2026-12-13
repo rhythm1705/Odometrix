@@ -191,7 +191,7 @@ impl TestApp {
             .uri(path)
             .header(AUTHORIZATION, format!("Bearer {bearer_token}"))
             .header(CONTENT_TYPE, "application/gzip")
-            .header("x-riviamigo-file-name", file_name)
+            .header("x-odometrix-file-name", file_name)
             .body(Body::from(bytes))
             .expect("raw request");
         request.extensions_mut().insert(ConnectInfo(SocketAddr::new(
@@ -320,7 +320,7 @@ async fn register_and_login(app: &TestApp, email: &str) -> String {
 }
 
 async fn lookup_user_id(pool: &PgPool, email: &str) -> Uuid {
-    sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+    sqlx::query_scalar("SELECT id FROM odometrix.users WHERE email = $1")
         .bind(email)
         .fetch_one(pool)
         .await
@@ -328,7 +328,7 @@ async fn lookup_user_id(pool: &PgPool, email: &str) -> Uuid {
 }
 
 async fn promote_admin(pool: &PgPool, user_id: Uuid) {
-    sqlx::query("UPDATE riviamigo.users SET role = 'admin' WHERE id = $1")
+    sqlx::query("UPDATE odometrix.users SET role = 'admin' WHERE id = $1")
         .bind(user_id)
         .execute(pool)
         .await
@@ -341,7 +341,7 @@ async fn backup_overview_requires_admin_role() {
     let email = "backup-user@example.com";
     let token = register_and_login(&app, email).await;
     let user_id = lookup_user_id(&app.pool, email).await;
-    sqlx::query("UPDATE riviamigo.users SET role = 'user' WHERE id = $1")
+    sqlx::query("UPDATE odometrix.users SET role = 'user' WHERE id = $1")
         .bind(user_id)
         .execute(&app.pool)
         .await
@@ -387,7 +387,7 @@ async fn authenticated_users_can_read_but_not_update_app_timezone() {
     let email = "app-timezone-user@example.com";
     let token = register_and_login(&app, email).await;
     let user_id = lookup_user_id(&app.pool, email).await;
-    sqlx::query("UPDATE riviamigo.users SET role = 'user' WHERE id = $1")
+    sqlx::query("UPDATE odometrix.users SET role = 'user' WHERE id = $1")
         .bind(user_id)
         .execute(&app.pool)
         .await
@@ -449,7 +449,7 @@ async fn admin_can_update_app_timezone_and_invalid_zones_are_rejected() {
     assert_eq!(update.body["timezone"], "America/Chicago");
 
     let backup_timezone: String =
-        sqlx::query_scalar("SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'")
+        sqlx::query_scalar("SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'")
             .fetch_one(&app.pool)
             .await
             .expect("backup timezone");
@@ -460,14 +460,14 @@ async fn admin_can_update_app_timezone_and_invalid_zones_are_rejected() {
 async fn app_timezone_reads_existing_backup_timezone_when_setting_is_missing() {
     let app = TestApp::new().await;
     sqlx::query(
-        "INSERT INTO riviamigo.backup_settings (id, timezone) VALUES (TRUE, $1)
+        "INSERT INTO odometrix.backup_settings (id, timezone) VALUES (TRUE, $1)
          ON CONFLICT (id) DO UPDATE SET timezone = EXCLUDED.timezone",
     )
     .bind("Europe/Berlin")
     .execute(&app.pool)
     .await
     .expect("seed backup timezone");
-    sqlx::query("DELETE FROM riviamigo.system_config WHERE key = 'app_timezone'")
+    sqlx::query("DELETE FROM odometrix.system_config WHERE key = 'app_timezone'")
         .execute(&app.pool)
         .await
         .expect("remove app timezone");
@@ -544,7 +544,7 @@ async fn admin_can_update_backup_settings_and_store_encrypted_secret() {
     assert_eq!(overview.body["runtime_readiness"]["run_now_allowed"], true);
 
     let encrypted_secret: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT secret_key_encrypted FROM riviamigo.backup_settings WHERE id = TRUE",
+        "SELECT secret_key_encrypted FROM odometrix.backup_settings WHERE id = TRUE",
     )
     .fetch_one(&app.pool)
     .await
@@ -589,7 +589,7 @@ async fn default_s3_policy_rejects_unsafe_endpoints_before_storing_secrets() {
         assert!(!response.body.to_string().contains("test-secret-value"));
     }
     let stored: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM riviamigo.backup_settings WHERE id=TRUE AND secret_key_encrypted IS NOT NULL)",
+        "SELECT EXISTS(SELECT 1 FROM odometrix.backup_settings WHERE id=TRUE AND secret_key_encrypted IS NOT NULL)",
     )
     .fetch_one(&app.pool)
     .await
@@ -672,7 +672,7 @@ async fn backup_progress_failure_is_finalized_as_failed() {
     .await
     .expect("install backup progress failure function");
     sqlx::query(
-        "CREATE TRIGGER reject_backup_dumping_progress BEFORE UPDATE ON riviamigo.backup_runs FOR EACH ROW EXECUTE FUNCTION public.reject_backup_dumping_progress()",
+        "CREATE TRIGGER reject_backup_dumping_progress BEFORE UPDATE ON odometrix.backup_runs FOR EACH ROW EXECUTE FUNCTION public.reject_backup_dumping_progress()",
     )
     .execute(&app.pool)
     .await
@@ -875,7 +875,7 @@ async fn admin_can_preflight_a_versioned_recovery_package() {
         .expect("preflight released recovery admission");
     admission.release().await;
     let artifact_path: String =
-        sqlx::query_scalar("SELECT storage_path FROM riviamigo.backup_artifacts WHERE id=$1")
+        sqlx::query_scalar("SELECT storage_path FROM odometrix.backup_artifacts WHERE id=$1")
             .bind(Uuid::parse_str(artifact_id).unwrap())
             .fetch_one(&app.pool)
             .await

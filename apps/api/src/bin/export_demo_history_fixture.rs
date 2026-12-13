@@ -94,20 +94,20 @@ async fn main() -> Result<()> {
     .await?;
 
     let trip_count = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM riviamigo.trips WHERE vehicle_id=$1 AND started_at>=now()-interval '14 days'",
+        "SELECT count(*) FROM odometrix.trips WHERE vehicle_id=$1 AND started_at>=now()-interval '14 days'",
     )
     .bind(vehicle_id)
     .fetch_one(&pool)
     .await?;
     let charge_count = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at>=now()-interval '14 days'",
+        "SELECT count(*) FROM odometrix.charge_sessions WHERE vehicle_id=$1 AND started_at>=now()-interval '14 days'",
     )
     .bind(vehicle_id)
     .fetch_one(&pool)
     .await?;
     let weather_sample_count = sqlx::query_scalar::<_, i64>(
-        r#"SELECT count(*) FROM riviamigo.trip_weather_samples weather
-           JOIN riviamigo.trips trip ON trip.id=weather.trip_id
+        r#"SELECT count(*) FROM odometrix.trip_weather_samples weather
+           JOIN odometrix.trips trip ON trip.id=weather.trip_id
            WHERE trip.vehicle_id=$1 AND trip.started_at>=now()-interval '14 days'"#,
     )
     .bind(vehicle_id)

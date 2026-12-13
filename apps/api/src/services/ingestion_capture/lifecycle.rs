@@ -35,7 +35,7 @@ pub async fn init(pool: PgPool) -> anyhow::Result<()> {
     }
 
     let expired = sqlx::query(
-        "UPDATE riviamigo.vehicle_ingestion_diagnostics \
+        "UPDATE odometrix.vehicle_ingestion_diagnostics \
          SET stopped_at = enabled_until, stop_reason = 'expired', updated_at = now() \
          WHERE stopped_at IS NULL AND enabled_until <= now()",
     )
@@ -43,7 +43,7 @@ pub async fn init(pool: PgPool) -> anyhow::Result<()> {
     .await?
     .rows_affected();
     let open = sqlx::query_as::<_, (Uuid, Uuid, DateTime<Utc>)>(
-        "SELECT vehicle_id, capture_id, enabled_until FROM riviamigo.vehicle_ingestion_diagnostics \
+        "SELECT vehicle_id, capture_id, enabled_until FROM odometrix.vehicle_ingestion_diagnostics \
          WHERE stopped_at IS NULL",
     )
     .fetch_all(&pool)
@@ -87,12 +87,12 @@ async fn begin_capture(
 ) -> anyhow::Result<(Uuid, DateTime<Utc>)> {
     let capture_id = Uuid::new_v4();
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM riviamigo.vehicle_ingestion_capture_events WHERE vehicle_id = $1")
+    sqlx::query("DELETE FROM odometrix.vehicle_ingestion_capture_events WHERE vehicle_id = $1")
         .bind(vehicle_id)
         .execute(&mut *tx)
         .await?;
     let (started_at, ends_at) = sqlx::query_as::<_, (DateTime<Utc>, DateTime<Utc>)>(
-        "INSERT INTO riviamigo.vehicle_ingestion_diagnostics \
+        "INSERT INTO odometrix.vehicle_ingestion_diagnostics \
              (vehicle_id, capture_id, started_at, enabled_until, enabled_by, stopped_at, stop_reason, dropped_events) \
          VALUES ($1, $2, now(), now() + $3::interval, $4, NULL, NULL, 0) \
          ON CONFLICT (vehicle_id) DO UPDATE SET \
@@ -162,7 +162,7 @@ async fn end_capture(
 ) -> anyhow::Result<bool> {
     let mut tx = pool.begin().await?;
     let stopped = sqlx::query_as::<_, (Uuid, DateTime<Utc>)>(
-        "UPDATE riviamigo.vehicle_ingestion_diagnostics \
+        "UPDATE odometrix.vehicle_ingestion_diagnostics \
          SET stopped_at = LEAST(now(), enabled_until), stop_reason = $2, \
              dropped_events = dropped_events + $3, updated_at = now() \
          WHERE vehicle_id = $1 AND stopped_at IS NULL \
@@ -210,7 +210,7 @@ where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_ingestion_capture_events \
+        "INSERT INTO odometrix.vehicle_ingestion_capture_events \
              (vehicle_id, capture_id, recorded_at, kind, fields) \
          VALUES ($1, $2, $3, $4, $5)",
     )
@@ -259,10 +259,10 @@ async fn run_purge(pool: PgPool) {
         interval.tick().await;
         let result = sqlx::query(
             "WITH purged AS ( \
-                 DELETE FROM riviamigo.vehicle_ingestion_diagnostics \
+                 DELETE FROM odometrix.vehicle_ingestion_diagnostics \
                  WHERE stopped_at IS NOT NULL AND stopped_at < now() - $1::interval \
                  RETURNING vehicle_id) \
-             DELETE FROM riviamigo.vehicle_ingestion_capture_events e \
+             DELETE FROM odometrix.vehicle_ingestion_capture_events e \
              USING purged WHERE e.vehicle_id = purged.vehicle_id",
         )
         .bind(CAPTURE_RETENTION)

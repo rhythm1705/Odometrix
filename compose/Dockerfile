@@ -99,9 +99,9 @@ ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
 RUN pnpm --filter @odometrix/web build
 
 FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS runtime
-ARG RIVIAMIGO_BUILD_VERSION=unknown
+ARG ODOMETRIX_BUILD_VERSION=unknown
 LABEL org.opencontainers.image.source="https://github.com/rhythm1705/Odometrix"
-ENV TZ=UTC XDG_CACHE_HOME=/data/cache RIVIAMIGO_BUILD_VERSION=${RIVIAMIGO_BUILD_VERSION}
+ENV TZ=UTC XDG_CACHE_HOME=/data/cache ODOMETRIX_BUILD_VERSION=${ODOMETRIX_BUILD_VERSION}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl libpcre2-8-0 libssl3t64 libzstd1 nginx tini util-linux zstd \

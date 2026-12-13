@@ -31,7 +31,7 @@ impl UserRole {
 
 pub async fn get_user_role(pool: &PgPool, user_id: Uuid) -> Result<UserRole, AppError> {
     let role =
-        sqlx::query_scalar::<_, Option<String>>("SELECT role FROM riviamigo.users WHERE id = $1")
+        sqlx::query_scalar::<_, Option<String>>("SELECT role FROM odometrix.users WHERE id = $1")
             .bind(user_id)
             .fetch_optional(pool)
             .await?
@@ -71,7 +71,7 @@ pub fn can_manage_user(actor: UserRole, target: UserRole) -> bool {
 
 pub async fn get_electricity_rate(pool: &PgPool, user_id: Uuid) -> Result<f64, AppError> {
     let rate = sqlx::query_scalar::<_, Option<f64>>(
-        "SELECT electricity_rate_per_kwh FROM riviamigo.user_preferences WHERE user_id = $1",
+        "SELECT electricity_rate_per_kwh FROM odometrix.user_preferences WHERE user_id = $1",
     )
     .bind(user_id)
     .fetch_optional(pool)

@@ -8,8 +8,8 @@ import {
 
 const localEnv = {
   DATABASE_URL: 'postgresql://riviamigo:secret@127.0.0.1:5435/riviamigo',
-  RIVIAMIGO_ALLOW_DATABASE_RESET: 'local-development',
-  RIVIAMIGO_ENV: 'development',
+  ODOMETRIX_ALLOW_DATABASE_RESET: 'local-development',
+  ODOMETRIX_ENV: 'development',
 };
 
 test('database reset requires both acknowledgement gates', () => {
@@ -21,9 +21,9 @@ test('database reset requires both acknowledgement gates', () => {
     () =>
       assertLocalDatabaseResetAllowed({
         args: ['--yes'],
-        env: { ...localEnv, RIVIAMIGO_ALLOW_DATABASE_RESET: undefined },
+        env: { ...localEnv, ODOMETRIX_ALLOW_DATABASE_RESET: undefined },
       }),
-    /RIVIAMIGO_ALLOW_DATABASE_RESET/
+    /ODOMETRIX_ALLOW_DATABASE_RESET/
   );
 });
 
@@ -32,7 +32,7 @@ test('database reset refuses production and non-loopback targets', () => {
     () =>
       assertLocalDatabaseResetAllowed({
         args: ['--yes'],
-        env: { ...localEnv, RIVIAMIGO_ENV: 'production' },
+        env: { ...localEnv, ODOMETRIX_ENV: 'production' },
       }),
     /disabled in production/
   );

@@ -99,13 +99,13 @@ const LIST_API_KEYS_QUERY: &str = r#"
         SELECT k.id, k.vehicle_id, COALESCE(k.name, k.label, 'API key') AS name,
                k.access_level, k.created_at, k.last_used_at, k.expires_at, k.revoked_at,
                k.rotated_from_id
-        FROM riviamigo.api_keys k
+        FROM odometrix.api_keys k
         WHERE k.user_id = $1
         ORDER BY k.created_at DESC
         "#;
 
 const CREATE_API_KEY_QUERY: &str = r#"
-        INSERT INTO riviamigo.api_keys
+        INSERT INTO odometrix.api_keys
                (user_id, vehicle_id, key_hash, label, name, access_level, expires_at, rotated_from_id)
         VALUES ($1, $2, $3, $4, $4, $5, $6, $7)
         RETURNING id, vehicle_id, COALESCE(name, label, 'API key') AS name,
@@ -240,7 +240,7 @@ async fn revoke_api_key(
     let mut tx = state.pool.begin().await?;
     let result = sqlx::query(
         r#"
-        UPDATE riviamigo.api_keys k
+        UPDATE odometrix.api_keys k
         SET revoked_at = now(), updated_at = now()
         WHERE k.id = $1
           AND k.user_id = $2
@@ -277,7 +277,7 @@ async fn rotate_api_key(
     let mut tx = state.pool.begin().await?;
     let current = sqlx::query(
         "SELECT vehicle_id, COALESCE(name, label, 'API key') AS name, access_level\
-         FROM riviamigo.api_keys\
+         FROM odometrix.api_keys\
          WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL FOR UPDATE",
     )
     .bind(id)
@@ -298,7 +298,7 @@ async fn rotate_api_key(
 
     let overlap_expires_at = chrono::Utc::now() + chrono::Duration::hours(24);
     sqlx::query(
-        "UPDATE riviamigo.api_keys\
+        "UPDATE odometrix.api_keys\
          SET expires_at = $2, updated_at = now()\
          WHERE id = $1",
     )
@@ -641,7 +641,7 @@ pub fn hash_api_key(secret: &str) -> Vec<u8> {
 
 async fn require_user_admin(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
     let role: Option<String> =
-        sqlx::query_scalar!("SELECT role FROM riviamigo.users WHERE id = $1", user_id)
+        sqlx::query_scalar!("SELECT role FROM odometrix.users WHERE id = $1", user_id)
             .fetch_optional(&state.pool)
             .await?;
 

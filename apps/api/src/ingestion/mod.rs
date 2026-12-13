@@ -23,7 +23,7 @@ use sqlx::PgPool;
 /// copy of production data shares the production Rivian sign-in, so the
 /// development launcher turns this off to keep two servers from polling the
 /// same account. Unset means on.
-pub const RIVIAN_WORKERS_ENABLED_ENV: &str = "RIVIAMIGO_RIVIAN_WORKERS_ENABLED";
+pub const RIVIAN_WORKERS_ENABLED_ENV: &str = "ODOMETRIX_RIVIAN_WORKERS_ENABLED";
 
 pub fn rivian_workers_enabled() -> anyhow::Result<bool> {
     parse_workers_enabled(std::env::var(RIVIAN_WORKERS_ENABLED_ENV).ok().as_deref())
@@ -69,7 +69,7 @@ pub async fn start_workers(
     // that check lives there so every StartWorker sender honours it.
     // Start every real cloud-connected vehicle (`client_push` vehicles push batches via REST).
     let enrolled: Vec<uuid::Uuid> = sqlx::query_scalar(
-        "SELECT v.id FROM riviamigo.vehicles v \
+        "SELECT v.id FROM odometrix.vehicles v \
          WHERE COALESCE(v.rivian_vehicle_id, '') NOT LIKE 'demo-%' \
            AND v.connection_mode = 'cloud'",
     )

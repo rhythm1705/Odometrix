@@ -45,9 +45,9 @@ const postgresPassword = `restore-db-${nonce}`;
 const redisPassword = `restore-redis-${nonce}`;
 const environment = {
   ...process.env,
-  RIVIAMIGO_DATA_DIR: dataRoot.replaceAll('\\', '/'),
-  RIVIAMIGO_ENV_FILE: envFile,
-  RIVIAMIGO_ORIGIN_PORT: port,
+  ODOMETRIX_DATA_DIR: dataRoot.replaceAll('\\', '/'),
+  ODOMETRIX_ENV_FILE: envFile,
+  ODOMETRIX_ORIGIN_PORT: port,
 };
 const compose = [
   'compose',
@@ -302,9 +302,9 @@ writeFileSync(
     `REDIS_PASSWORD=${redisPassword}`,
     `REDIS_URL=redis://default:${redisPassword}@redis:6379`,
     `ALLOWED_ORIGINS=http://localhost:${port}`,
-    `RIVIAMIGO_ORIGIN_PORT=${port}`,
+    `ODOMETRIX_ORIGIN_PORT=${port}`,
     'COOKIE_INSECURE=true',
-    'RIVIAMIGO_ENV=development',
+    'ODOMETRIX_ENV=development',
     'BACKUP_ARTIFACT_DIR=/backups',
     'VEHICLE_IMAGE_CACHE_DIR=/data/cache/riviamigo/vehicle-images',
     'RUST_LOG=riviamigo_api=info,tower_http=info',

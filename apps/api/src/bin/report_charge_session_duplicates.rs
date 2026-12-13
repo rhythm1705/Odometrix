@@ -62,7 +62,7 @@ async fn run() -> Result<()> {
             COUNT(*)::bigint AS row_count,
             MIN(started_at) AS earliest_started_at,
             MAX(started_at) AS latest_started_at
-        FROM riviamigo.charge_sessions
+        FROM odometrix.charge_sessions
         WHERE rivian_session_id IS NOT NULL
         GROUP BY vehicle_id, rivian_session_id
         HAVING COUNT(*) > 1
@@ -85,8 +85,8 @@ async fn run() -> Result<()> {
             COALESCE(b.ended_at, b.started_at) AS right_ended_at,
             a.rivian_session_id AS left_rivian_session_id,
             b.rivian_session_id AS right_rivian_session_id
-        FROM riviamigo.charge_sessions a
-        JOIN riviamigo.charge_sessions b
+        FROM odometrix.charge_sessions a
+        JOIN odometrix.charge_sessions b
           ON a.vehicle_id = b.vehicle_id
          AND a.id < b.id
          AND a.started_at <= COALESCE(b.ended_at, b.started_at)
@@ -109,7 +109,7 @@ async fn run() -> Result<()> {
                 LAG(id) OVER (PARTITION BY vehicle_id ORDER BY started_at) AS prev_id,
                 LAG(started_at) OVER (PARTITION BY vehicle_id ORDER BY started_at) AS prev_started_at,
                 LAG(COALESCE(ended_at, started_at)) OVER (PARTITION BY vehicle_id ORDER BY started_at) AS prev_ended_at
-            FROM riviamigo.charge_sessions
+            FROM odometrix.charge_sessions
         )
         SELECT
             vehicle_id,

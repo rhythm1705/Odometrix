@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO odometrix.vehicle_state_periods\n               (vehicle_id, state, started_at, ended_at)\n               VALUES ($1, $2, $3, $4)\n               ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d3e4e6bd436d6e844b250d360f8fa85185e19ba7522b24ee16e72c11f2cb46f2"
+}

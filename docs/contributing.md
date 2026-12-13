@@ -81,16 +81,16 @@ pnpm verify:ci
 ```
 
 To make a specific commit or push run the full gate, set
-`RIVIAMIGO_FULL_LOCAL_CI=1` for that command. In PowerShell:
+`ODOMETRIX_FULL_LOCAL_CI=1` for that command. In PowerShell:
 
 ```powershell
-$env:RIVIAMIGO_FULL_LOCAL_CI = '1'; git push origin dev
+$env:ODOMETRIX_FULL_LOCAL_CI = '1'; git push origin dev
 ```
 
 In POSIX shells:
 
 ```bash
-RIVIAMIGO_FULL_LOCAL_CI=1 git push origin dev
+ODOMETRIX_FULL_LOCAL_CI=1 git push origin dev
 ```
 
 Use `pnpm pr:create -- --base dev --fill` to run the full gate before creating

@@ -7,13 +7,13 @@ sidebar_label: Deployment and updates
 
 # Deployment and updates
 
-The standard self-hosted stack runs TimescaleDB, Redis, and one unified Odometrix container containing the API, web app, nginx origin, and backup tools. Only the unified app is published to the host, on port `8080` by default. Set `RIVIAMIGO_HOST_BIND_ADDRESS` when a specific host interface is required.
+The standard self-hosted stack runs TimescaleDB, Redis, and one unified Odometrix container containing the API, web app, nginx origin, and backup tools. Only the unified app is published to the host, on port `8080` by default. Set `ODOMETRIX_HOST_BIND_ADDRESS` when a specific host interface is required.
 
 Place an authenticated HTTPS tunnel or identity-aware reverse proxy in front of the app and restrict direct port `8080` access with your host firewall. Never publish the API listener, database, or Redis directly.
 
 ## Initial deployment
 
-1. Copy `compose/.env.example` to `.env`. Set separate strong database and Redis passwords, your exact public HTTPS `ALLOWED_ORIGINS` value, and a one-time `RIVIAMIGO_SETUP_TOKEN` of at least 32 bytes.
+1. Copy `compose/.env.example` to `.env`. Set separate strong database and Redis passwords, your exact public HTTPS `ALLOWED_ORIGINS` value, and a one-time `ODOMETRIX_SETUP_TOKEN` of at least 32 bytes.
 2. Start the stack. The example uses Docker-managed volumes, so no host preparation script is required:
 
    ```bash
@@ -41,9 +41,9 @@ New installations use Docker-managed volumes:
 | `riviamigo-backups` | `/backups`     | Downloadable recovery packages                     |
 | `riviamigo-cache`   | `/data/cache`  | Application cache files, including vehicle artwork |
 
-Do not delete Docker volumes during updates. Copy recovery packages off-host for disaster recovery. Existing installations that omit the four `*_SOURCE` variables continue using their existing `RIVIAMIGO_DATA_DIR` bind paths.
+Do not delete Docker volumes during updates. Copy recovery packages off-host for disaster recovery. Existing installations that omit the four `*_SOURCE` variables continue using their existing `ODOMETRIX_DATA_DIR` bind paths.
 
-If an existing installation uses bind paths, preserve its `RIVIAMIGO_DATA_DIR`
+If an existing installation uses bind paths, preserve its `ODOMETRIX_DATA_DIR`
 and grant the application user write access to its backup and cache directories.
 The app performs a writable-storage probe before starting and reports the exact
 container path when the host ACL is insufficient.
@@ -71,7 +71,7 @@ introduced this policy, perform one hard refresh in each browser that may have
 cached the previous SPA shell.
 
 The app applies immutable, forward-only database migrations on startup. Set
-`RIVIAMIGO_IMAGE` to the digest-qualified reference in the release's
+`ODOMETRIX_IMAGE` to the digest-qualified reference in the release's
 `images.lock` for an exact deployment, or pin `IMAGE_TAG` to a Calendar Version
 for normal version-level stability. Existing pre-release installations must
 complete the one-time explicit baseline

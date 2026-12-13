@@ -47,13 +47,13 @@ fn at(minutes: i64) -> DateTime<Utc> {
 
 async fn insert_vehicle(pool: &PgPool) -> Uuid {
     let user_id: Uuid =
-        sqlx::query_scalar("INSERT INTO riviamigo.users (email) VALUES ($1) RETURNING id")
+        sqlx::query_scalar("INSERT INTO odometrix.users (email) VALUES ($1) RETURNING id")
             .bind(format!("{}@example.test", Uuid::new_v4().simple()))
             .fetch_one(pool)
             .await
             .expect("insert user");
     let vehicle_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name, battery_capacity_wh)
+        "INSERT INTO odometrix.vehicles (user_id, rivian_vehicle_id, model, name, battery_capacity_wh)
          VALUES ($1, $2, 'R1T', 'Test truck', 135000)
          RETURNING id",
     )
@@ -63,7 +63,7 @@ async fn insert_vehicle(pool: &PgPool) -> Uuid {
     .await
     .expect("insert vehicle");
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+        "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
          VALUES ($1, $2, 'owner', TRUE)",
     )
     .bind(vehicle_id)
@@ -78,7 +78,7 @@ async fn insert_vehicle(pool: &PgPool) -> Uuid {
 /// the last charging status, four hours, 24 kWh, typed as AC.
 async fn insert_ac_session(pool: &PgPool, vehicle_id: Uuid, offset_minutes: i64) -> Uuid {
     sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.charge_sessions
+        r#"INSERT INTO odometrix.charge_sessions
            (vehicle_id, started_at, ended_at, source, kwh_added, energy_added_wh,
             duration_minutes, avg_charge_rate_kw, charger_type)
            VALUES ($1, $2, $3, 'telemetry', 24.0, 24000, 240, 6.0, 'ac')
@@ -139,7 +139,7 @@ async fn session_window(pool: &PgPool, id: Uuid) -> SessionWindow {
         r#"SELECT started_at, ended_at, detected_started_at, detected_ended_at,
                   charging_window_checked_at, duration_minutes, avg_charge_rate_kw,
                   charger_type, cost_method
-           FROM riviamigo.charge_sessions WHERE id = $1"#,
+           FROM odometrix.charge_sessions WHERE id = $1"#,
     )
     .bind(id)
     .fetch_one(pool)
@@ -273,7 +273,7 @@ async fn network_sessions_are_repriced_once_and_user_prices_are_kept() {
         let pool = pool.clone();
         async move {
             sqlx::query_scalar::<_, Uuid>(
-                r#"INSERT INTO riviamigo.charge_sessions
+                r#"INSERT INTO odometrix.charge_sessions
                    (vehicle_id, started_at, ended_at, source, kwh_added, energy_added_wh,
                     duration_minutes, network_vendor, is_rivian_network, rivian_paid_total,
                     cost_override_mode, cost_override_usd, cost_usd, cost_method)
@@ -305,7 +305,7 @@ async fn network_sessions_are_repriced_once_and_user_prices_are_kept() {
         let pool = pool.clone();
         async move {
             sqlx::query_as::<_, (Option<f64>, Option<String>)>(
-                "SELECT cost_usd, cost_method FROM riviamigo.charge_sessions WHERE id = $1",
+                "SELECT cost_usd, cost_method FROM odometrix.charge_sessions WHERE id = $1",
             )
             .bind(id)
             .fetch_one(&pool)
@@ -498,7 +498,7 @@ async fn a_rivian_record_merges_into_a_trimmed_session() {
         .expect("price session");
 
     let sessions: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM riviamigo.charge_sessions WHERE vehicle_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM odometrix.charge_sessions WHERE vehicle_id = $1")
             .bind(vehicle_id)
             .fetch_one(&pool)
             .await
@@ -511,7 +511,7 @@ async fn a_rivian_record_merges_into_a_trimmed_session() {
     assert_eq!(merged.cost_method.as_deref(), Some("rivian_paid_total"));
     let api: MergedSession = sqlx::query_as(
         "SELECT source, api_started_at, api_ended_at, cost_usd
-           FROM riviamigo.charge_sessions WHERE id = $1",
+           FROM odometrix.charge_sessions WHERE id = $1",
     )
     .bind(session_id)
     .fetch_one(&pool)
@@ -538,7 +538,7 @@ async fn a_rivian_billed_cost_keeps_its_currency() {
     let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
     let session_id: Uuid = sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.charge_sessions
+        r#"INSERT INTO odometrix.charge_sessions
            (vehicle_id, started_at, ended_at, source, kwh_added, energy_added_wh,
             duration_minutes, network_vendor, is_rivian_network, rivian_paid_total, currency_code)
            VALUES ($1, $2, $3, 'rivian_api', 40.0, 40000, 30, 'ELECTRIFY_CANADA', TRUE, 18.5, 'CAD')
@@ -556,7 +556,7 @@ async fn a_rivian_billed_cost_keeps_its_currency() {
         .expect("price session");
     let (cost, method, currency): (Option<f64>, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT a.cost_usd, a.cost_method, a.currency_code
-           FROM riviamigo.charge_session_user_annotations a
+           FROM odometrix.charge_session_user_annotations a
           WHERE a.charge_session_id = $1",
     )
     .bind(session_id)
@@ -627,7 +627,7 @@ async fn ownership_counts_dc_charging_as_fast() {
     {
         let start = index as i64 * 60;
         sqlx::query(
-            r#"INSERT INTO riviamigo.charge_sessions
+            r#"INSERT INTO odometrix.charge_sessions
                (vehicle_id, started_at, ended_at, source, kwh_added, energy_added_wh,
                 duration_minutes, network_vendor, charger_type, rivian_charger_type,
                 cost_method, cost_usd)

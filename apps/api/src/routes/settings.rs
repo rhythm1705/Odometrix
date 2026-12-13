@@ -149,7 +149,7 @@ async fn get_update_check_settings(
     _auth: AuthUser,
 ) -> Result<Json<UpdateCheckSettingsResponse>, AppError> {
     let (enabled, frequency): (bool, String) = sqlx::query_as(
-        "SELECT enabled, frequency FROM riviamigo.update_check_settings WHERE id = TRUE",
+        "SELECT enabled, frequency FROM odometrix.update_check_settings WHERE id = TRUE",
     )
     .fetch_one(&state.pool)
     .await?;
@@ -168,7 +168,7 @@ async fn update_update_check_settings(
     require_admin(&state, auth.user_id).await?;
     let mut transaction = state.pool.begin().await?;
     let (enabled, frequency): (bool, String) = sqlx::query_as(
-        "INSERT INTO riviamigo.update_check_settings (id, enabled, frequency, updated_by) \
+        "INSERT INTO odometrix.update_check_settings (id, enabled, frequency, updated_by) \
          VALUES (TRUE, $1, $2, $3) \
          ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, \
              frequency = EXCLUDED.frequency, updated_by = EXCLUDED.updated_by, updated_at = now() \
@@ -243,7 +243,7 @@ async fn get_security_status(
 }
 
 async fn require_admin(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
-    let role = sqlx::query_scalar!("SELECT role FROM riviamigo.users WHERE id = $1", user_id)
+    let role = sqlx::query_scalar!("SELECT role FROM odometrix.users WHERE id = $1", user_id)
         .fetch_optional(&state.pool)
         .await?;
 

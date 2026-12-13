@@ -113,7 +113,7 @@ async fn list_tags(
     require_vehicle_read_access(&state.pool, &auth, vehicle_id).await?;
     let tags = sqlx::query_as::<_, TripTagResponse>(
         "SELECT id, vehicle_id, name, color_token, created_by, created_at, updated_at
-         FROM riviamigo.trip_tags WHERE vehicle_id=$1 ORDER BY lower(name), id",
+         FROM odometrix.trip_tags WHERE vehicle_id=$1 ORDER BY lower(name), id",
     )
     .bind(vehicle_id)
     .fetch_all(&state.pool)
@@ -131,7 +131,7 @@ async fn create_tag(
     let (name, normalized_name) = normalize_name(&body.name)?;
     let color_token = validate_color_token(body.color_token)?;
     let tag = sqlx::query_as::<_, TripTagResponse>(
-        "INSERT INTO riviamigo.trip_tags (vehicle_id, name, normalized_name, color_token, created_by)
+        "INSERT INTO odometrix.trip_tags (vehicle_id, name, normalized_name, color_token, created_by)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING id, vehicle_id, name, color_token, created_by, created_at, updated_at",
     )
@@ -168,7 +168,7 @@ async fn update_tag(
         .map(|token| validate_color_token(Some(token)))
         .transpose()?;
     let tag = sqlx::query_as::<_, TripTagResponse>(
-        "UPDATE riviamigo.trip_tags
+        "UPDATE odometrix.trip_tags
          SET name=COALESCE($3, name), normalized_name=COALESCE($4, normalized_name),
              color_token=COALESCE($5, color_token), updated_at=now()
          WHERE id=$1 AND vehicle_id=$2
@@ -200,7 +200,7 @@ async fn delete_tag(
     Path((vehicle_id, tag_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
-    let result = sqlx::query("DELETE FROM riviamigo.trip_tags WHERE id=$1 AND vehicle_id=$2")
+    let result = sqlx::query("DELETE FROM odometrix.trip_tags WHERE id=$1 AND vehicle_id=$2")
         .bind(tag_id)
         .bind(vehicle_id)
         .execute(&state.pool)
@@ -226,7 +226,7 @@ async fn update_assignments(
     match body.mode {
         AssignmentMode::Add => {
             sqlx::query(
-                "INSERT INTO riviamigo.trip_tag_assignments (trip_id, tag_id, assigned_by)
+                "INSERT INTO odometrix.trip_tag_assignments (trip_id, tag_id, assigned_by)
                  SELECT trip_id, tag_id, $3 FROM unnest($1::uuid[]) trip_id CROSS JOIN unnest($2::uuid[]) tag_id
                  ON CONFLICT (trip_id, tag_id) DO NOTHING",
             )
@@ -237,20 +237,20 @@ async fn update_assignments(
             .await?;
         }
         AssignmentMode::Remove => {
-            sqlx::query("DELETE FROM riviamigo.trip_tag_assignments WHERE trip_id=ANY($1) AND tag_id=ANY($2)")
+            sqlx::query("DELETE FROM odometrix.trip_tag_assignments WHERE trip_id=ANY($1) AND tag_id=ANY($2)")
                 .bind(&body.trip_ids)
                 .bind(&body.tag_ids)
                 .execute(&mut *tx)
                 .await?;
         }
         AssignmentMode::Replace => {
-            sqlx::query("DELETE FROM riviamigo.trip_tag_assignments WHERE trip_id=ANY($1)")
+            sqlx::query("DELETE FROM odometrix.trip_tag_assignments WHERE trip_id=ANY($1)")
                 .bind(&body.trip_ids)
                 .execute(&mut *tx)
                 .await?;
             if !body.tag_ids.is_empty() {
                 sqlx::query(
-                    "INSERT INTO riviamigo.trip_tag_assignments (trip_id, tag_id, assigned_by)
+                    "INSERT INTO odometrix.trip_tag_assignments (trip_id, tag_id, assigned_by)
                      SELECT trip_id, tag_id, $3 FROM unnest($1::uuid[]) trip_id CROSS JOIN unnest($2::uuid[]) tag_id",
                 )
                 .bind(&body.trip_ids)
@@ -312,7 +312,7 @@ async fn assert_vehicle_ids(
     tag_ids: &[Uuid],
 ) -> Result<(), AppError> {
     let trip_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM riviamigo.trips WHERE vehicle_id=$1 AND id=ANY($2)",
+        "SELECT COUNT(*) FROM odometrix.trips WHERE vehicle_id=$1 AND id=ANY($2)",
     )
     .bind(vehicle_id)
     .bind(trip_ids)
@@ -325,7 +325,7 @@ async fn assert_vehicle_ids(
     }
     if !tag_ids.is_empty() {
         let tag_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM riviamigo.trip_tags WHERE vehicle_id=$1 AND id=ANY($2)",
+            "SELECT COUNT(*) FROM odometrix.trip_tags WHERE vehicle_id=$1 AND id=ANY($2)",
         )
         .bind(vehicle_id)
         .bind(tag_ids)

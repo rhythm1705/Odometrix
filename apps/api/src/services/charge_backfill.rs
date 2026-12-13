@@ -56,8 +56,8 @@ pub async fn get_status(
         "SELECT v.history_backfilled_at, v.history_backfill_status, v.history_session_count,
                     COUNT(cs.id),
                     COUNT(*) FILTER (WHERE cs.source IS NULL)
-             FROM riviamigo.vehicles v
-             LEFT JOIN riviamigo.charge_sessions cs ON cs.vehicle_id = v.id
+             FROM odometrix.vehicles v
+             LEFT JOIN odometrix.charge_sessions cs ON cs.vehicle_id = v.id
              WHERE v.id = $1
              GROUP BY v.history_backfilled_at, v.history_backfill_status, v.history_session_count",
     )
@@ -88,12 +88,12 @@ pub async fn claim(
     vehicle_id: Uuid,
 ) -> Result<ClaimedChargeBackfill, ChargeBackfillError> {
     let claimed: Option<(String, Vec<u8>)> = sqlx::query_as(
-        "UPDATE riviamigo.vehicles v
+        "UPDATE odometrix.vehicles v
          SET history_backfill_status = 'running',
              history_backfilled_at = NULL,
              history_session_count = NULL,
              updated_at = now()
-         FROM riviamigo.vehicle_credentials c
+         FROM odometrix.vehicle_credentials c
          WHERE v.id = $1
            AND c.vehicle_id = v.id
                      AND (
@@ -117,7 +117,7 @@ pub async fn claim(
 
     let current_status: Option<(Option<String>, Option<chrono::DateTime<chrono::Utc>>)> =
         sqlx::query_as(
-            "SELECT history_backfill_status, updated_at FROM riviamigo.vehicles WHERE id = $1",
+            "SELECT history_backfill_status, updated_at FROM odometrix.vehicles WHERE id = $1",
         )
         .bind(vehicle_id)
         .fetch_optional(pool)
@@ -154,7 +154,7 @@ pub async fn run_claimed(
     match &result {
         Ok(count) => {
             sqlx::query(
-                "UPDATE riviamigo.vehicles
+                "UPDATE odometrix.vehicles
                  SET history_backfill_status = 'done',
                      history_backfilled_at = now(),
                      history_session_count = $2,
@@ -169,7 +169,7 @@ pub async fn run_claimed(
         // The caller of `run` or `spawn` logs the failure with its context.
         Err(_) => {
             if let Err(write_error) = sqlx::query(
-                "UPDATE riviamigo.vehicles
+                "UPDATE odometrix.vehicles
                  SET history_backfill_status = 'error',
                      updated_at = now()
                  WHERE id = $1",
@@ -273,7 +273,7 @@ async fn run_claimed_inner(
         .map_err(ChargeBackfillError::Other)?;
 
     let canonical_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*)::int8 FROM riviamigo.charge_sessions WHERE vehicle_id = $1",
+        "SELECT COUNT(*)::int8 FROM odometrix.charge_sessions WHERE vehicle_id = $1",
     )
     .bind(claimed.vehicle_id)
     .fetch_one(pool)

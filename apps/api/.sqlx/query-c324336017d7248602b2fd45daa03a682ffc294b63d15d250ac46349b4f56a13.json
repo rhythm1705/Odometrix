@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)\n         VALUES ($1, $2, 'owner', TRUE)\n         ON CONFLICT (vehicle_id, user_id) DO UPDATE\n         SET role = EXCLUDED.role,\n             is_default = EXCLUDED.is_default,\n             updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c324336017d7248602b2fd45daa03a682ffc294b63d15d250ac46349b4f56a13"
+}

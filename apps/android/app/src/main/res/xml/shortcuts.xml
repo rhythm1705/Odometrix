@@ -9,8 +9,8 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="riviamigo://nav/charging"
-            android:targetPackage="app.riviamigo.android"
-            android:targetClass="app.riviamigo.android.MainActivity" />
+            android:targetPackage="app.odometrix.android"
+            android:targetClass="app.odometrix.android.MainActivity" />
     </shortcut>
     <shortcut
         android:shortcutId="trips_hub"
@@ -21,7 +21,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:data="riviamigo://nav/trips"
-            android:targetPackage="app.riviamigo.android"
-            android:targetClass="app.riviamigo.android.MainActivity" />
+            android:targetPackage="app.odometrix.android"
+            android:targetClass="app.odometrix.android.MainActivity" />
     </shortcut>
 </shortcuts>

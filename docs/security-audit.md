@@ -112,7 +112,7 @@ The security-hardening branch additionally requires:
 - OIDC release review must exercise a fresh migrated PostgreSQL/Redis stack,
   provider discovery and JWKS retrieval, browser state-cookie attributes,
   denial and replay handling, password-plus-SSO coexistence, password-disable
-  lockout protection, and the `RIVIAMIGO_OIDC_ENABLED=false` recovery override.
+  lockout protection, and the `ODOMETRIX_OIDC_ENABLED=false` recovery override.
 - Provider discovery alone is not end-to-end OIDC certification. A release
   candidate still needs a real confidential client to prove token exchange,
   ID-token signature/issuer/audience/nonce validation, explicit account

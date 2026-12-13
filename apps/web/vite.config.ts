@@ -91,7 +91,7 @@ export default mergeConfig(
         '/v1': {
           target:
             process.env.VITE_API_URL ??
-            process.env.VITE_RIVIAMIGO_API_BASE_URL ??
+            process.env.VITE_ODOMETRIX_API_BASE_URL ??
             'http://localhost:3001',
           changeOrigin: true,
           ws: true,
@@ -109,7 +109,7 @@ export default mergeConfig(
         '/v2': {
           target:
             process.env.VITE_API_URL ??
-            process.env.VITE_RIVIAMIGO_API_BASE_URL ??
+            process.env.VITE_ODOMETRIX_API_BASE_URL ??
             'http://localhost:3001',
           changeOrigin: true,
           configure: answerUnreachableApiAsGateway,

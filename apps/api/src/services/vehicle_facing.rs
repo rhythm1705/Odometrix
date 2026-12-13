@@ -290,7 +290,7 @@ pub async fn load_facing_evidence(pool: &PgPool, vehicle_id: Uuid) -> sqlx::Resu
 /// telemetry does not save its answer. Call it after the telemetry commits.
 pub async fn mark_stale(pool: &PgPool, vehicle_id: Uuid) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE riviamigo.vehicle_latest_status
+        "UPDATE odometrix.vehicle_latest_status
          SET facing_reversed = NULL, facing_epoch = facing_epoch + 1
          WHERE vehicle_id = $1",
     )
@@ -309,7 +309,7 @@ pub async fn save_facing(
     reversed: bool,
 ) -> sqlx::Result<bool> {
     let result = sqlx::query(
-        "UPDATE riviamigo.vehicle_latest_status
+        "UPDATE odometrix.vehicle_latest_status
          SET facing_reversed = $2
          WHERE vehicle_id = $1 AND facing_epoch = $3 AND facing_reversed IS NULL",
     )
@@ -327,7 +327,7 @@ pub async fn save_facing(
 pub async fn reversed_course(pool: &PgPool, vehicle_id: Uuid) -> sqlx::Result<bool> {
     let saved = sqlx::query_as::<_, (Option<bool>, i64)>(
         "SELECT facing_reversed, facing_epoch
-         FROM riviamigo.vehicle_latest_status
+         FROM odometrix.vehicle_latest_status
          WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)

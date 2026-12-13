@@ -76,7 +76,7 @@ For a standard Compose installation, add the OIDC entries from
 you can use the full template as the starting `.env`. The standard Compose
 file passes the root `.env` to the app through its `env_file`; it does not need
 a separate Compose entry for each
-supported variable. Use the direct `RIVIAMIGO_OIDC_CLIENT_SECRET` value in this
+supported variable. Use the direct `ODOMETRIX_OIDC_CLIENT_SECRET` value in this
 path, keep the secret file variables commented, and never commit the populated
 `.env` file. Restrict the populated file to its owner, for example with
 `chmod 600 .env` on Linux, and use the equivalent private file permissions on
@@ -86,13 +86,13 @@ For example, set the provider connection and policy in the root `.env` while
 leaving password login enabled for the first test:
 
 ```dotenv
-RIVIAMIGO_OIDC_ENABLED=false
-RIVIAMIGO_PASSWORD_LOGIN_ENABLED=true
-RIVIAMIGO_OIDC_ISSUER_URL=https://auth.example.net/application/o/riviamigo/
-RIVIAMIGO_OIDC_PUBLIC_BASE_URL=https://riviamigo.example.net
-RIVIAMIGO_OIDC_CLIENT_ID=replace-with-client-id
-RIVIAMIGO_OIDC_CLIENT_SECRET=replace-with-client-secret
-RIVIAMIGO_OIDC_AUTO_LOGIN=false
+ODOMETRIX_OIDC_ENABLED=false
+ODOMETRIX_PASSWORD_LOGIN_ENABLED=true
+ODOMETRIX_OIDC_ISSUER_URL=https://auth.example.net/application/o/riviamigo/
+ODOMETRIX_OIDC_PUBLIC_BASE_URL=https://riviamigo.example.net
+ODOMETRIX_OIDC_CLIENT_ID=replace-with-client-id
+ODOMETRIX_OIDC_CLIENT_SECRET=replace-with-client-secret
+ODOMETRIX_OIDC_AUTO_LOGIN=false
 ```
 
 Recreate only the application container after changing these values:
@@ -104,9 +104,9 @@ docker compose --env-file .env -f compose/docker-compose.yml \
 
 The Settings page remains available as the GUI-managed path; environment
 values override only their matching fields and appear read-only there. With
-the initial `RIVIAMIGO_OIDC_ENABLED=false`, run **Test provider** and link an
+the initial `ODOMETRIX_OIDC_ENABLED=false`, run **Test provider** and link an
 enabled super-user through the GUI first. After those checks succeed, change
-`RIVIAMIGO_OIDC_ENABLED=true` in `.env` and run the same app-only recreate
+`ODOMETRIX_OIDC_ENABLED=true` in `.env` and run the same app-only recreate
 command; an environment-owned toggle cannot be changed from the GUI.
 
 ### Optional: mount the client secret with a Docker Compose overlay
@@ -124,7 +124,7 @@ Enter the secret on standard input, then set only the host source path in
 `.env`:
 
 ```dotenv
-RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE=/opt/riviamigo/secrets/oidc-client-secret
+ODOMETRIX_OIDC_CLIENT_SECRET_SOURCE=/opt/riviamigo/secrets/oidc-client-secret
 ```
 
 Start or recreate the app with both Compose files:
@@ -136,12 +136,12 @@ docker compose --env-file .env \
   up -d
 ```
 
-The overlay sets `RIVIAMIGO_OIDC_CLIENT_SECRET_FILE` inside the container and
+The overlay sets `ODOMETRIX_OIDC_CLIENT_SECRET_FILE` inside the container and
 refuses to create a missing host path as a directory. Do not also set
-`RIVIAMIGO_OIDC_CLIENT_SECRET` in the root `.env`. Do not set
-`RIVIAMIGO_OIDC_CLIENT_SECRET_FILE` without this overlay: the standard Compose
+`ODOMETRIX_OIDC_CLIENT_SECRET` in the root `.env`. Do not set
+`ODOMETRIX_OIDC_CLIENT_SECRET_FILE` without this overlay: the standard Compose
 file does not mount the file, and startup will fail when it cannot be read.
-`RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE` alone is inert because Odometrix does not
+`ODOMETRIX_OIDC_CLIENT_SECRET_SOURCE` alone is inert because Odometrix does not
 read that host path; it only becomes useful when the overlay consumes it. On
 Docker Desktop, use a file path shared with
 the Docker VM and verify it is readable from the container before enabling
@@ -172,7 +172,7 @@ Use this order for a first configuration:
    enabled super-user has linked an OIDC identity.
 
 The default SSO button label is `Sign in with SSO`; change it with the setting
-or `RIVIAMIGO_OIDC_BUTTON_LABEL`.
+or `ODOMETRIX_OIDC_BUTTON_LABEL`.
 
 ## Existing accounts and new accounts
 
@@ -243,8 +243,8 @@ the other database settings. The Authentication settings page identifies the
 source of each value as database or environment. Environment-owned fields are
 read-only in the GUI.
 
-Use `RIVIAMIGO_OIDC_CLIENT_SECRET` or, preferably, mount a secret and use
-`RIVIAMIGO_OIDC_CLIENT_SECRET_FILE`. They are mutually exclusive. Never commit
+Use `ODOMETRIX_OIDC_CLIENT_SECRET` or, preferably, mount a secret and use
+`ODOMETRIX_OIDC_CLIENT_SECRET_FILE`. They are mutually exclusive. Never commit
 either value or paste it into an issue. See the complete [environment variable
 reference](../environment-variables.md).
 
@@ -265,15 +265,15 @@ first-owner setup path still requires its local setup proof.
 For a reversible deployment-level policy, set:
 
 ```dotenv
-RIVIAMIGO_OIDC_ENABLED=true
-RIVIAMIGO_PASSWORD_LOGIN_ENABLED=false
+ODOMETRIX_OIDC_ENABLED=true
+ODOMETRIX_PASSWORD_LOGIN_ENABLED=false
 ```
 
 To start SSO automatically when someone opens the login page, enable
 **Automatically login to SSO** in the same **Sign-in options** group. This setting
 defaults to off. It takes effect when SSO is enabled and ready, whether or not
 password login is enabled. The equivalent deployment override is
-`RIVIAMIGO_OIDC_AUTO_LOGIN=true`. A failed SSO start or callback stays on the
+`ODOMETRIX_OIDC_AUTO_LOGIN=true`. A failed SSO start or callback stays on the
 login page without another automatic attempt, so the person can retry with the
 SSO button or use a password if that option is enabled. First-owner setup still
 uses its local setup path.
@@ -286,10 +286,10 @@ incomplete provider must not be treated as a successful recovery test.
 If OIDC is unavailable, use an environment override to restore local access.
 Keep the PostgreSQL and Redis data; recreate only the application container.
 
-1. Set `RIVIAMIGO_PASSWORD_LOGIN_ENABLED=true` and
-   `RIVIAMIGO_OIDC_ENABLED=false` in the deployment environment. Remove any
-   malformed or stale OIDC overrides, especially `RIVIAMIGO_OIDC_CLIENT_SECRET_FILE`
-   and `RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE`.
+1. Set `ODOMETRIX_PASSWORD_LOGIN_ENABLED=true` and
+   `ODOMETRIX_OIDC_ENABLED=false` in the deployment environment. Remove any
+   malformed or stale OIDC overrides, especially `ODOMETRIX_OIDC_CLIENT_SECRET_FILE`
+   and `ODOMETRIX_OIDC_CLIENT_SECRET_SOURCE`.
 2. Recreate only the Odometrix application container with the standard Compose
    file. Do not include the optional OIDC secret overlay during recovery: the
    committed startup code parses OIDC overrides before the app can serve the

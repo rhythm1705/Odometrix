@@ -29,7 +29,7 @@ async fn run() -> Result<()> {
 async fn backfill_charge_session_ids(pool: &PgPool) -> Result<()> {
     let sessions = sqlx::query!(
         r#"SELECT id, vehicle_id, started_at, ended_at
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE ended_at IS NOT NULL
            ORDER BY started_at"#
     )

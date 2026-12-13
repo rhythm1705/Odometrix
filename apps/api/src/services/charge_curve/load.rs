@@ -27,7 +27,7 @@ pub async fn load_charge_curve(
 
     let default_capacity_wh = sqlx::query_scalar::<_, Option<f64>>(
         r#"SELECT COALESCE(
-               (SELECT battery_capacity_wh FROM riviamigo.vehicles
+               (SELECT battery_capacity_wh FROM odometrix.vehicles
                 WHERE id = $1 AND battery_capacity_wh IS NOT NULL LIMIT 1),
                (SELECT max(battery_capacity_wh) FROM timeseries.telemetry
                 WHERE vehicle_id = $1 AND battery_capacity_wh IS NOT NULL))"#,
@@ -109,7 +109,7 @@ pub async fn load_charge_curve(
     let graph_points = sqlx::query_as::<_, (DateTime<Utc>, Option<f64>, Option<f64>, bool)>(
         r#"WITH candidates AS (
                SELECT ts, power_kw, NULL::float8 AS soc, false AS parallax, 1 AS precedence
-               FROM riviamigo.rivian_charge_curve_points
+               FROM odometrix.rivian_charge_curve_points
                WHERE vehicle_id = $1 AND charge_session_id = $2
                  AND power_kw IS NOT NULL
                UNION ALL

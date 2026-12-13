@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.core.charts"
+    namespace = "app.odometrix.core.charts"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

@@ -88,19 +88,19 @@ pub async fn rivian_status(
         sqlx::query_as::<_, (Option<DateTime<Utc>>, bool, Option<String>, Option<String>)>(
             r#"WITH scope AS (
                SELECT v.id
-               FROM riviamigo.vehicles v
-               JOIN riviamigo.vehicle_memberships m ON m.vehicle_id = v.id
+               FROM odometrix.vehicles v
+               JOIN odometrix.vehicle_memberships m ON m.vehicle_id = v.id
                WHERE m.user_id = $1
                  AND ($2::uuid IS NULL OR v.id = $2)
                  AND NOT v.collection_paused
            )
            SELECT
                (SELECT MIN(c.token_created_at)
-                FROM riviamigo.vehicle_credentials c
+                FROM odometrix.vehicle_credentials c
                 WHERE c.vehicle_id IN (SELECT id FROM scope)) AS issued_at,
                EXISTS (
                    SELECT 1
-                   FROM riviamigo.vehicle_runtime_state r
+                   FROM odometrix.vehicle_runtime_state r
                    WHERE r.vehicle_id IN (SELECT id FROM scope)
                      AND r.auth_state = 'needs_reauth'
                ) AS auth_failed,
@@ -109,7 +109,7 @@ pub async fn rivian_status(
            FROM (SELECT 1) AS caller
            LEFT JOIN LATERAL (
                SELECT r.worker_health, r.worker_health_msg
-               FROM riviamigo.vehicle_runtime_state r
+               FROM odometrix.vehicle_runtime_state r
                WHERE r.vehicle_id IN (SELECT id FROM scope)
                ORDER BY CASE r.worker_health
                    WHEN 'error' THEN 5
@@ -143,7 +143,7 @@ pub async fn rivian_status(
 /// this only fills rows that are entirely absent.
 pub async fn ensure_defaults(pool: &PgPool) -> Result<(), AppError> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.external_connection_settings
+        r#"INSERT INTO odometrix.external_connection_settings
              (id, enabled, mode, weather_precision, forecast_url, archive_url, base_url,
               light_url_template, dark_url_template, attribution, attribution_url,
               custom_autocomplete, allow_private_network, basemap_provider)
@@ -215,7 +215,7 @@ pub async fn load(pool: &PgPool, id: &str) -> Result<ConnectionSettingsRow, AppE
                   allow_private_network, private_network_allowlist::text[] AS private_network_allowlist,
                   private_network_policy_state, api_key_encrypted, bearer_token_encrypted,
                   updated_at
-           FROM riviamigo.external_connection_settings
+           FROM odometrix.external_connection_settings
            WHERE id = $1"#,
     )
     .bind(id)
@@ -271,8 +271,8 @@ pub async fn list(
                   a.last_test_at, a.last_test_ok, a.last_test_error,
                   COALESCE(a.usage_date, CURRENT_DATE) AS usage_date,
                   COALESCE(a.request_count, 0) AS request_count
-           FROM riviamigo.external_connection_settings s
-           LEFT JOIN riviamigo.external_connection_activity a ON a.connection_id = s.id
+           FROM odometrix.external_connection_settings s
+           LEFT JOIN odometrix.external_connection_activity a ON a.connection_id = s.id
            ORDER BY CASE s.id
              WHEN 'rivian_account' THEN 1 WHEN 'open_meteo' THEN 2
              WHEN 'nominatim' THEN 3 WHEN 'basemap' THEN 4
@@ -336,15 +336,15 @@ pub async fn require_enabled(pool: &PgPool, id: &str) -> Result<ConnectionSettin
 // happened, so a failed write is a warning rather than a request failure.
 pub async fn record_attempt(pool: &PgPool, id: &str) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.external_connection_activity
+        r#"INSERT INTO odometrix.external_connection_activity
              (connection_id, last_attempt_at, usage_date, request_count)
            VALUES ($1, now(), CURRENT_DATE, 1)
            ON CONFLICT (connection_id) DO UPDATE SET
              last_attempt_at = now(),
              usage_date = CURRENT_DATE,
              request_count = CASE
-               WHEN riviamigo.external_connection_activity.usage_date = CURRENT_DATE
-                 THEN riviamigo.external_connection_activity.request_count + 1
+               WHEN odometrix.external_connection_activity.usage_date = CURRENT_DATE
+                 THEN odometrix.external_connection_activity.request_count + 1
                ELSE 1 END"#,
     )
     .bind(id)
@@ -357,7 +357,7 @@ pub async fn record_attempt(pool: &PgPool, id: &str) {
 
 pub async fn record_success(pool: &PgPool, id: &str) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.external_connection_activity
+        r#"INSERT INTO odometrix.external_connection_activity
              (connection_id, last_attempt_at, last_success_at, last_error, usage_date, request_count)
            VALUES ($1, now(), now(), NULL, CURRENT_DATE, 0)
            ON CONFLICT (connection_id) DO UPDATE SET last_success_at = now(), last_error = NULL"#,
@@ -373,7 +373,7 @@ pub async fn record_success(pool: &PgPool, id: &str) {
 pub async fn record_failure(pool: &PgPool, id: &str, message: &str) {
     let sanitized = sanitize_error(message);
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.external_connection_activity
+        r#"INSERT INTO odometrix.external_connection_activity
              (connection_id, last_attempt_at, last_error, usage_date, request_count)
            VALUES ($1, now(), $2, CURRENT_DATE, 0)
            ON CONFLICT (connection_id) DO UPDATE SET last_error = EXCLUDED.last_error"#,
@@ -389,7 +389,7 @@ pub async fn record_failure(pool: &PgPool, id: &str, message: &str) {
 
 pub async fn record_test(pool: &PgPool, id: &str, ok: bool, message: Option<&str>) {
     if let Err(error) = sqlx::query(
-        r#"INSERT INTO riviamigo.external_connection_activity
+        r#"INSERT INTO odometrix.external_connection_activity
              (connection_id, last_attempt_at, usage_date, request_count, last_test_at, last_test_ok, last_test_error)
            VALUES ($1, now(), CURRENT_DATE, 0, now(), $2, $3)
            ON CONFLICT (connection_id) DO UPDATE SET

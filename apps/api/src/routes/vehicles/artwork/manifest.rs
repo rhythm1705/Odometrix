@@ -41,7 +41,7 @@ async fn cache_vehicle_images(
     .await;
     let result = async {
         let rivian_vehicle_id = sqlx::query_scalar::<_, String>(
-            "SELECT rivian_vehicle_id FROM riviamigo.vehicles WHERE id = $1",
+            "SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id = $1",
         )
         .bind(vehicle_id)
         .fetch_one(pool)
@@ -113,7 +113,7 @@ pub(in crate::routes::vehicles) async fn store_vehicle_image_manifest(
     images: Vec<crate::ingestion::rivian_auth::RivianVehicleImage>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "DELETE FROM riviamigo.vehicle_images
+        "DELETE FROM odometrix.vehicle_images
          WHERE vehicle_id = $1
            AND metadata->>'rivian_vehicle_id' IS DISTINCT FROM $2",
     )
@@ -124,7 +124,7 @@ pub(in crate::routes::vehicles) async fn store_vehicle_image_manifest(
     for image in images {
         sqlx::query(
             r#"
-                INSERT INTO riviamigo.vehicle_images
+                INSERT INTO odometrix.vehicle_images
                   (vehicle_id, placement, design, size, resolution, url, overlays, metadata)
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
                 ON CONFLICT (vehicle_id, url) DO UPDATE
@@ -138,8 +138,8 @@ pub(in crate::routes::vehicles) async fn store_vehicle_image_manifest(
                     -- the descriptive manifest fields; the later mirror pass
                     -- replaces the asset only after a successful download.
                     metadata = CASE
-                      WHEN riviamigo.vehicle_images.metadata->>'mirror_status' = 'ready'
-                        THEN riviamigo.vehicle_images.metadata
+                      WHEN odometrix.vehicle_images.metadata->>'mirror_status' = 'ready'
+                        THEN odometrix.vehicle_images.metadata
                           || (EXCLUDED.metadata - 'mirror_key' - 'mirror_status')
                       ELSE EXCLUDED.metadata
                     END,
@@ -212,7 +212,7 @@ pub(super) async fn ensure_vehicle_images_cached(
     };
 
     let encrypted_tokens = match sqlx::query_scalar::<_, Vec<u8>>(
-        "SELECT encrypted_tokens FROM riviamigo.vehicle_credentials WHERE vehicle_id = $1",
+        "SELECT encrypted_tokens FROM odometrix.vehicle_credentials WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)

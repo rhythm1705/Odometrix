@@ -344,7 +344,7 @@ async fn require_preference_etag(
 ) -> Result<(), AppError> {
     ensure_preferences_row(tx, user_id).await?;
     let version: i64 = sqlx::query_scalar(
-        "SELECT theme_etag_version FROM riviamigo.user_preferences WHERE user_id = $1 FOR UPDATE",
+        "SELECT theme_etag_version FROM odometrix.user_preferences WHERE user_id = $1 FOR UPDATE",
     )
     .bind(user_id)
     .fetch_one(&mut **tx)
@@ -375,9 +375,9 @@ async fn list_owned_themes(
     let rows = sqlx::query(
         "SELECT t.id, t.name, t.base_theme_id, t.published_revision, t.retired_at, t.etag_version,
                 (SELECT r.definition
-                 FROM riviamigo.user_theme_revisions r
+                 FROM odometrix.user_theme_revisions r
                  WHERE r.theme_id = t.id AND r.revision = t.published_revision) AS published_definition
-         FROM riviamigo.user_themes t
+         FROM odometrix.user_themes t
          WHERE t.owner_id = $1 AND ($2 OR t.retired_at IS NULL)
          ORDER BY t.updated_at DESC, t.id",
     )
@@ -422,12 +422,12 @@ async fn create_theme(
     validate_builtin_id(&body.base_theme_id)?;
     let name = normalize_name(&body.name)?;
     let mut tx = state.pool.begin().await?;
-    sqlx::query("SELECT id FROM riviamigo.users WHERE id = $1 FOR UPDATE")
+    sqlx::query("SELECT id FROM odometrix.users WHERE id = $1 FOR UPDATE")
         .bind(auth.user_id)
         .fetch_one(&mut *tx)
         .await?;
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM riviamigo.user_themes WHERE owner_id = $1 AND retired_at IS NULL",
+        "SELECT count(*) FROM odometrix.user_themes WHERE owner_id = $1 AND retired_at IS NULL",
     )
     .bind(auth.user_id)
     .fetch_one(&mut *tx)
@@ -438,7 +438,7 @@ async fn create_theme(
         ));
     }
     let row = sqlx::query(
-        "INSERT INTO riviamigo.user_themes (owner_id, name, base_theme_id)
+        "INSERT INTO odometrix.user_themes (owner_id, name, base_theme_id)
          VALUES ($1, $2, $3)
          RETURNING id, etag_version",
     )
@@ -461,7 +461,7 @@ async fn get_theme(
 ) -> Result<Response, AppError> {
     let row = sqlx::query(
         "SELECT name, base_theme_id, published_revision, retired_at, etag_version
-         FROM riviamigo.user_themes WHERE id = $1 AND owner_id = $2",
+         FROM odometrix.user_themes WHERE id = $1 AND owner_id = $2",
     )
     .bind(theme_id)
     .bind(auth.user_id)
@@ -470,8 +470,8 @@ async fn get_theme(
     .ok_or(AppError::NotFound)?;
     let revisions = sqlx::query(
         "SELECT r.revision, r.definition, r.definition_hash, r.created_at, p.published_at
-         FROM riviamigo.user_theme_revisions r
-         LEFT JOIN riviamigo.user_theme_publications p
+         FROM odometrix.user_theme_revisions r
+         LEFT JOIN odometrix.user_theme_publications p
            ON p.theme_id = r.theme_id AND p.revision = r.revision
          WHERE r.theme_id = $1 ORDER BY r.revision DESC",
     )
@@ -512,7 +512,7 @@ async fn lock_owned_theme(
 ) -> Result<(String, i64, Option<chrono::DateTime<chrono::Utc>>), AppError> {
     let row = sqlx::query(
         "SELECT base_theme_id, etag_version, retired_at
-         FROM riviamigo.user_themes
+         FROM odometrix.user_themes
          WHERE id = $1 AND owner_id = $2 FOR UPDATE",
     )
     .bind(theme_id)
@@ -545,14 +545,14 @@ async fn save_revision(
     let bytes = validate_theme_definition(&base, &body.definition)?;
     let revision: i32 = sqlx::query_scalar(
         "SELECT COALESCE(max(revision), 0) + 1
-         FROM riviamigo.user_theme_revisions WHERE theme_id = $1",
+         FROM odometrix.user_theme_revisions WHERE theme_id = $1",
     )
     .bind(theme_id)
     .fetch_one(&mut *tx)
     .await?;
     let hash = definition_hash(&bytes);
     sqlx::query(
-        "INSERT INTO riviamigo.user_theme_revisions
+        "INSERT INTO odometrix.user_theme_revisions
             (theme_id, revision, definition, definition_hash)
          VALUES ($1, $2, $3, $4)",
     )
@@ -563,7 +563,7 @@ async fn save_revision(
     .execute(&mut *tx)
     .await?;
     let new_version: i64 = sqlx::query_scalar(
-        "UPDATE riviamigo.user_themes
+        "UPDATE odometrix.user_themes
          SET etag_version = etag_version + 1, updated_at = now()
          WHERE id = $1 RETURNING etag_version",
     )
@@ -588,18 +588,18 @@ async fn apply_custom_selection_tx(
     base_theme_id: &str,
 ) -> Result<i64, AppError> {
     sqlx::query(
-        "INSERT INTO riviamigo.user_preferences
+        "INSERT INTO odometrix.user_preferences
             (user_id, theme_mode, theme_palette, theme_selection_kind, theme_builtin_id,
              theme_custom_id, theme_custom_revision, theme_etag_version, updated_at)
          VALUES ($1, COALESCE($2, 'dark'), $3, 'custom', $3, $4, $5, 1, now())
          ON CONFLICT (user_id) DO UPDATE SET
-            theme_mode = COALESCE($2, riviamigo.user_preferences.theme_mode),
+            theme_mode = COALESCE($2, odometrix.user_preferences.theme_mode),
             theme_palette = $3,
             theme_selection_kind = 'custom',
             theme_builtin_id = $3,
             theme_custom_id = $4,
             theme_custom_revision = $5,
-            theme_etag_version = riviamigo.user_preferences.theme_etag_version + 1,
+            theme_etag_version = odometrix.user_preferences.theme_etag_version + 1,
             updated_at = now()",
     )
     .bind(user_id)
@@ -610,7 +610,7 @@ async fn apply_custom_selection_tx(
     .execute(&mut **tx)
     .await?;
     sqlx::query_scalar(
-        "SELECT theme_etag_version FROM riviamigo.user_preferences WHERE user_id = $1",
+        "SELECT theme_etag_version FROM odometrix.user_preferences WHERE user_id = $1",
     )
     .bind(user_id)
     .fetch_one(&mut **tx)
@@ -634,7 +634,7 @@ async fn publish_revision(
         ));
     }
     let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM riviamigo.user_theme_revisions WHERE theme_id = $1 AND revision = $2)",
+        "SELECT EXISTS(SELECT 1 FROM odometrix.user_theme_revisions WHERE theme_id = $1 AND revision = $2)",
     )
     .bind(theme_id)
     .bind(revision)
@@ -644,7 +644,7 @@ async fn publish_revision(
         return Err(AppError::NotFound);
     }
     sqlx::query(
-        "INSERT INTO riviamigo.user_theme_publications (theme_id, revision)
+        "INSERT INTO odometrix.user_theme_publications (theme_id, revision)
          VALUES ($1, $2) ON CONFLICT DO NOTHING",
     )
     .bind(theme_id)
@@ -652,7 +652,7 @@ async fn publish_revision(
     .execute(&mut *tx)
     .await?;
     let new_version: i64 = sqlx::query_scalar(
-        "UPDATE riviamigo.user_themes
+        "UPDATE odometrix.user_themes
          SET published_revision = $2, etag_version = etag_version + 1, updated_at = now()
          WHERE id = $1 RETURNING etag_version",
     )
@@ -689,7 +689,7 @@ async fn rollback_theme(
         ));
     }
     let published: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM riviamigo.user_theme_publications
+        "SELECT EXISTS(SELECT 1 FROM odometrix.user_theme_publications
          WHERE theme_id = $1 AND revision = $2)",
     )
     .bind(theme_id)
@@ -724,7 +724,7 @@ async fn retire_theme(
         return Err(AppError::Conflict("theme is already retired".into()));
     }
     let new_version: i64 = sqlx::query_scalar(
-        "UPDATE riviamigo.user_themes
+        "UPDATE odometrix.user_themes
          SET retired_at = now(), etag_version = etag_version + 1, updated_at = now()
          WHERE id = $1 RETURNING etag_version",
     )
@@ -732,7 +732,7 @@ async fn retire_theme(
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query(
-        "UPDATE riviamigo.user_preferences
+        "UPDATE odometrix.user_preferences
          SET theme_palette = $3,
              theme_selection_kind = 'builtin', theme_builtin_id = $3,
              theme_custom_id = NULL, theme_custom_revision = NULL,
@@ -758,7 +758,7 @@ async fn ensure_preferences_row(
     user_id: Uuid,
 ) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+        "INSERT INTO odometrix.user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
     )
     .bind(user_id)
     .execute(&mut **tx)
@@ -773,7 +773,7 @@ async fn theme_preferences_payload(
     let row = sqlx::query(
         "SELECT theme_mode, theme_selection_kind, theme_builtin_id,
                 theme_custom_id, theme_custom_revision, theme_etag_version
-         FROM riviamigo.user_preferences WHERE user_id = $1",
+         FROM odometrix.user_preferences WHERE user_id = $1",
     )
     .bind(user_id)
     .fetch_optional(&state.pool)
@@ -790,8 +790,8 @@ async fn theme_preferences_payload(
         let revision: i32 = row.get("theme_custom_revision");
         let custom = sqlx::query(
             "SELECT t.base_theme_id, r.definition, r.definition_hash
-             FROM riviamigo.user_themes t
-             JOIN riviamigo.user_theme_revisions r ON r.theme_id = t.id AND r.revision = $3
+             FROM odometrix.user_themes t
+             JOIN odometrix.user_theme_revisions r ON r.theme_id = t.id AND r.revision = $3
              WHERE t.id = $1 AND t.owner_id = $2 AND t.retired_at IS NULL",
         )
         .bind(theme_id)
@@ -848,7 +848,7 @@ async fn update_theme_preferences(
     let mut tx = state.pool.begin().await?;
     ensure_preferences_row(&mut tx, auth.user_id).await?;
     let current_version: i64 = sqlx::query_scalar(
-        "SELECT theme_etag_version FROM riviamigo.user_preferences WHERE user_id = $1 FOR UPDATE",
+        "SELECT theme_etag_version FROM odometrix.user_preferences WHERE user_id = $1 FOR UPDATE",
     )
     .bind(auth.user_id)
     .fetch_one(&mut *tx)
@@ -860,7 +860,7 @@ async fn update_theme_preferences(
         ThemeSelection::Builtin { theme_id } => {
             validate_builtin_id(&theme_id)?;
             sqlx::query(
-                "UPDATE riviamigo.user_preferences
+                "UPDATE odometrix.user_preferences
                  SET theme_mode = $2, theme_palette = $3,
                      theme_selection_kind = 'builtin', theme_builtin_id = $3,
                      theme_custom_id = NULL, theme_custom_revision = NULL,
@@ -876,9 +876,9 @@ async fn update_theme_preferences(
         ThemeSelection::Custom { theme_id, revision } => {
             let row = sqlx::query(
                 "SELECT t.base_theme_id
-                 FROM riviamigo.user_themes t
-                 JOIN riviamigo.user_theme_revisions r ON r.theme_id = t.id AND r.revision = $3
-                 JOIN riviamigo.user_theme_publications p ON p.theme_id = r.theme_id AND p.revision = r.revision
+                 FROM odometrix.user_themes t
+                 JOIN odometrix.user_theme_revisions r ON r.theme_id = t.id AND r.revision = $3
+                 JOIN odometrix.user_theme_publications p ON p.theme_id = r.theme_id AND p.revision = r.revision
                  WHERE t.id = $1 AND t.owner_id = $2 AND t.retired_at IS NULL
                 ",
             )

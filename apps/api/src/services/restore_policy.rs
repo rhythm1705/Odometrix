@@ -34,18 +34,18 @@ pub async fn sanitize(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     for table in PROTECTED_TABLES {
         let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(format!("riviamigo.{table}"))
+            .bind(format!("odometrix.{table}"))
             .fetch_one(&mut *tx)
             .await?;
         if exists {
             sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DELETE FROM riviamigo.\"{table}\""
+                "DELETE FROM odometrix.\"{table}\""
             )))
             .execute(&mut *tx)
             .await?;
         }
     }
-    sqlx::query("INSERT INTO riviamigo.authentication_settings (id) VALUES (TRUE)")
+    sqlx::query("INSERT INTO odometrix.authentication_settings (id) VALUES (TRUE)")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

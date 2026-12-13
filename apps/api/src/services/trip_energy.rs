@@ -90,8 +90,8 @@ pub async fn recompute_trip_energy(
                   t.range_start_mi, t.range_end_mi, t.efficiency_wh_per_mile,
                   t.energy_wh, t.energy_strategy,
                   v.battery_capacity_wh
-           FROM riviamigo.trips t
-           JOIN riviamigo.vehicles v ON v.id = t.vehicle_id
+           FROM odometrix.trips t
+           JOIN odometrix.vehicles v ON v.id = t.vehicle_id
            WHERE $1::uuid IS NULL OR t.vehicle_id = $1
            ORDER BY t.started_at, t.id"#,
     )
@@ -107,7 +107,7 @@ pub async fn recompute_trip_energy(
             continue;
         }
         sqlx::query(
-            r#"UPDATE riviamigo.trips
+            r#"UPDATE odometrix.trips
                SET energy_wh = $2,
                    energy_strategy = $3,
                    efficiency_wh_per_mile = COALESCE($4, efficiency_wh_per_mile)

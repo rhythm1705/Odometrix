@@ -20,14 +20,14 @@ async fn verified_vin_refresh_keeps_known_vin_when_rivian_omits_it() {
         .await
         .expect("migrate test database");
     let user_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO riviamigo.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
+    sqlx::query("INSERT INTO odometrix.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
         .bind(user_id)
         .bind(format!("vin-refresh-{user_id}@example.test"))
         .execute(&pool)
         .await
         .unwrap();
     let vehicle_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model)
+        "INSERT INTO odometrix.vehicles (user_id, rivian_vehicle_id, model)
          VALUES ($1, $2, 'R1S') RETURNING id",
     )
     .bind(user_id)
@@ -48,7 +48,7 @@ async fn verified_vin_refresh_keeps_known_vin_when_rivian_omits_it() {
             .unwrap();
         tx.commit().await.unwrap();
         let saved: Option<String> =
-            sqlx::query_scalar("SELECT vin FROM riviamigo.vehicles WHERE id = $1")
+            sqlx::query_scalar("SELECT vin FROM odometrix.vehicles WHERE id = $1")
                 .bind(vehicle_id)
                 .fetch_one(&pool)
                 .await
@@ -63,7 +63,7 @@ async fn verified_vin_refresh_keeps_known_vin_when_rivian_omits_it() {
         .unwrap();
     tx.rollback().await.unwrap();
 
-    sqlx::query("DELETE FROM riviamigo.users WHERE id = $1")
+    sqlx::query("DELETE FROM odometrix.users WHERE id = $1")
         .bind(user_id)
         .execute(&pool)
         .await
@@ -81,7 +81,7 @@ async fn vehicle_list_derives_year_from_stored_vin() {
         .await
         .expect("migrate test database");
     let user_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO riviamigo.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
+    sqlx::query("INSERT INTO odometrix.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
         .bind(user_id)
         .bind(format!("model-year-{user_id}@example.test"))
         .execute(&pool)
@@ -98,7 +98,7 @@ async fn vehicle_list_derives_year_from_stored_vin() {
     for (vin, _) in &cases {
         let vehicle_id = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO riviamigo.vehicles
+            "INSERT INTO odometrix.vehicles
              (id, user_id, rivian_vehicle_id, model, vin)
              VALUES ($1, $2, $3, 'R1S', $4)",
         )
@@ -110,7 +110,7 @@ async fn vehicle_list_derives_year_from_stored_vin() {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role)
+            "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role)
              VALUES ($1, $2, 'owner')",
         )
         .bind(vehicle_id)
@@ -144,7 +144,7 @@ async fn vehicle_list_derives_year_from_stored_vin() {
         assert_eq!(&vehicle["year"], year, "year for VIN {vin}");
     }
 
-    sqlx::query("DELETE FROM riviamigo.users WHERE id = $1")
+    sqlx::query("DELETE FROM odometrix.users WHERE id = $1")
         .bind(user_id)
         .execute(&pool)
         .await

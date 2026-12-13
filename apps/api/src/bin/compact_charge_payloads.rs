@@ -25,9 +25,9 @@ async fn run() -> Result<()> {
     let pool = create_pool(&database_url).await?;
 
     let (relation_bytes, payload_bytes): (i64, i64) = sqlx::query_as(
-        r#"SELECT pg_total_relation_size('riviamigo.rivian_charge_payloads')::bigint,
+        r#"SELECT pg_total_relation_size('odometrix.rivian_charge_payloads')::bigint,
                   COALESCE(SUM(pg_column_size(payload)), 0)::bigint
-           FROM riviamigo.rivian_charge_payloads
+           FROM odometrix.rivian_charge_payloads
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)"#,
     )
     .bind(args.vehicle_id)
@@ -38,9 +38,9 @@ async fn run() -> Result<()> {
         r#"SELECT COALESCE(SUM(duplicate_count), 0)::bigint
            FROM (
                SELECT COUNT(*) - 1 AS duplicate_count
-               FROM riviamigo.rivian_charge_payloads
+               FROM odometrix.rivian_charge_payloads
                WHERE ($1::uuid IS NULL OR vehicle_id = $1)
-               GROUP BY riviamigo.charge_payload_identity_key(
+               GROUP BY odometrix.charge_payload_identity_key(
                             vehicle_id, operation, rivian_transaction_id,
                             rivian_vehicle_id, payload_fingerprint
                         )
@@ -53,7 +53,7 @@ async fn run() -> Result<()> {
 
     let pending_identity_count: i64 = sqlx::query_scalar(
         r#"SELECT COUNT(*)::bigint
-           FROM riviamigo.rivian_charge_payloads
+           FROM odometrix.rivian_charge_payloads
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND payload_fingerprint IS NULL"#,
     )
@@ -100,13 +100,13 @@ async fn run() -> Result<()> {
                       ROW_NUMBER() OVER duplicate_group AS duplicate_rank,
                       FIRST_VALUE(payload.id) OVER duplicate_group AS keeper_id,
                       FIRST_VALUE(payload.captured_at) OVER duplicate_group AS keeper_captured_at
-               FROM riviamigo.rivian_charge_payloads payload
-               LEFT JOIN riviamigo.charge_sessions session
+               FROM odometrix.rivian_charge_payloads payload
+               LEFT JOIN odometrix.charge_sessions session
                  ON session.id = payload.charge_session_id
                 AND session.vehicle_id = payload.vehicle_id
                WHERE ($1::uuid IS NULL OR payload.vehicle_id = $1)
                WINDOW duplicate_group AS (
-                   PARTITION BY riviamigo.charge_payload_identity_key(
+                   PARTITION BY odometrix.charge_payload_identity_key(
                                     payload.vehicle_id, payload.operation,
                                     payload.rivian_transaction_id,
                                     payload.rivian_vehicle_id,
@@ -122,7 +122,7 @@ async fn run() -> Result<()> {
                ORDER BY captured_at, id
                LIMIT $2
            ), repointed_aliases AS (
-               UPDATE riviamigo.charge_session_external_aliases alias
+               UPDATE odometrix.charge_session_external_aliases alias
                SET latest_payload_id = victims.keeper_id,
                    latest_payload_captured_at = victims.keeper_captured_at
                FROM victims
@@ -131,13 +131,13 @@ async fn run() -> Result<()> {
                      IS DISTINCT FROM (victims.keeper_id, victims.keeper_captured_at)
                RETURNING alias.charge_session_id
            ), repointed_identities AS (
-               UPDATE riviamigo.rivian_charge_payload_identities identities
+               UPDATE odometrix.rivian_charge_payload_identities identities
                SET canonical_payload_id = victims.keeper_id
                FROM victims
                WHERE identities.canonical_payload_id = victims.id
                RETURNING identities.identity_key
            )
-           DELETE FROM riviamigo.rivian_charge_payloads payload
+           DELETE FROM odometrix.rivian_charge_payloads payload
            USING victims
            WHERE payload.id = victims.id
              AND payload.captured_at = victims.captured_at"#,

@@ -11,7 +11,7 @@ async fn backfill_index_preserves_migrated_schema_contract_and_detects_real_drif
         let before = crate::services::restore_compatibility::schema_fingerprint(&pool).await?;
         ensure_pending_index(&pool).await?;
         let after = crate::services::restore_compatibility::schema_fingerprint(&pool).await?;
-        sqlx::query("CREATE INDEX unexpected_contract_drift ON riviamigo.users(created_at)")
+        sqlx::query("CREATE INDEX unexpected_contract_drift ON odometrix.users(created_at)")
             .execute(&pool)
             .await?;
         let drift = crate::services::restore_compatibility::schema_fingerprint(&pool).await?;

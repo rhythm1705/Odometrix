@@ -5,7 +5,7 @@
        redis:
          condition: service_healthy
 -    ports:
--      - "${RIVIAMIGO_ORIGIN_PORT:-8066}:8080"
+-      - "${ODOMETRIX_ORIGIN_PORT:-8066}:8080"
 +    # Traefik reaches the private container listener through t3_proxy.
      networks:
        - riviamigo

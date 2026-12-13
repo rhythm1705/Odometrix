@@ -109,7 +109,7 @@ impl FromRequestParts<AppState> for AuthUser {
         })?;
 
         let mut validation = Validation::new(Algorithm::RS256);
-        validation.set_issuer(&["riviamigo.app"]);
+        validation.set_issuer(&["odometrix.app"]);
         // Pin leeway to 0 — do not rely on library defaults. Tokens have a
         // 15-minute lifetime; clock skew tolerance must be explicit and minimal.
         validation.leeway = 0;
@@ -149,8 +149,8 @@ async fn authenticate_api_key(
     let row = sqlx::query_as::<_, (Uuid, Uuid, String)>(
         r#"
         SELECT k.user_id, k.vehicle_id, k.access_level
-        FROM riviamigo.api_keys k
-        JOIN riviamigo.users u ON u.id = k.user_id
+        FROM odometrix.api_keys k
+        JOIN odometrix.users u ON u.id = k.user_id
         WHERE k.key_hash = $1
           AND k.revoked_at IS NULL
           AND u.is_disabled = FALSE
@@ -176,7 +176,7 @@ async fn authenticate_api_key(
 
     // Only update last_used_at at most once per minute to avoid an UPDATE on every request.
     sqlx::query(
-        "UPDATE riviamigo.api_keys \
+        "UPDATE odometrix.api_keys \
          SET last_used_at = now(), updated_at = now() \
          WHERE key_hash = $1 \
            AND (last_used_at IS NULL OR last_used_at < now() - INTERVAL '1 minute')",
@@ -289,7 +289,7 @@ pub fn issue_session_access_token(
     let now = chrono::Utc::now().timestamp();
     let claims = Claims {
         sub: user_id,
-        iss: "riviamigo.app".into(),
+        iss: "odometrix.app".into(),
         exp: now + 900, // 15 min
         iat: now,
         default_vehicle_id,

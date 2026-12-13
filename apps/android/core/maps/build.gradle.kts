@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.core.maps"
+    namespace = "app.odometrix.core.maps"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

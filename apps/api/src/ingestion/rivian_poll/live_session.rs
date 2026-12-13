@@ -107,7 +107,7 @@ pub async fn persist_live_session_data(
     };
 
     let result = sqlx::query(
-        "UPDATE riviamigo.charge_sessions SET
+        "UPDATE odometrix.charge_sessions SET
              live_current_price       = COALESCE($2, live_current_price),
              live_current_currency    = COALESCE($3, live_current_currency),
              live_total_charged_kwh   = COALESCE($4, live_total_charged_kwh),
@@ -194,7 +194,7 @@ pub async fn persist_charging_session_chart(
     let timestamps = selected.iter().map(|(ts, _)| *ts).collect::<Vec<_>>();
     let power = selected.iter().map(|(_, power)| *power).collect::<Vec<_>>();
     let actions = sqlx::query_scalar::<_, bool>(
-        r#"INSERT INTO riviamigo.rivian_charge_curve_points
+        r#"INSERT INTO odometrix.rivian_charge_curve_points
                (vehicle_id, charge_session_id, ts, power_kw)
            SELECT $1, $2, incoming.ts, incoming.power_kw
            FROM unnest($3::timestamptz[], $4::double precision[])

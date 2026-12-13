@@ -73,7 +73,7 @@ production Rivian sign-in. Two servers polling one Rivian account interfere
 with each other, and Rivian requests start failing with
 `User is unauthenticated`. Before connecting a copy, pause collection for each
 copied vehicle in **Settings > Vehicles** (the pause button on the vehicle
-card), or start the API with `RIVIAMIGO_RIVIAN_WORKERS_ENABLED=false` to keep
+card), or start the API with `ODOMETRIX_RIVIAN_WORKERS_ENABLED=false` to keep
 every vehicle offline. A paused vehicle stays paused across restarts. To test
 Rivian collection on a copy, reconnect the vehicle's Rivian account on the
 copy first (sign in again from **Settings > Vehicles**) so the copy has a
@@ -99,9 +99,9 @@ Vite proxies restore-runtime status requests directly to that supervisor so
 the status poll can survive the API process restart.
 
 `pnpm dev:stack` always starts the host-run API with password login enabled and
-SSO disabled (`RIVIAMIGO_PASSWORD_LOGIN_ENABLED=true`,
-`RIVIAMIGO_OIDC_ENABLED=false`, `RIVIAMIGO_OIDC_AUTO_LOGIN=false`), and blanks
-every other `RIVIAMIGO_OIDC_*` variable inherited from the shell. SSO needs a
+SSO disabled (`ODOMETRIX_PASSWORD_LOGIN_ENABLED=true`,
+`ODOMETRIX_OIDC_ENABLED=false`, `ODOMETRIX_OIDC_AUTO_LOGIN=false`), and blanks
+every other `ODOMETRIX_OIDC_*` variable inherited from the shell. SSO needs a
 public HTTPS callback and a reachable provider, so it cannot work on a
 development stack, and a restored production backup that had SSO enabled would
 otherwise leave you unable to sign in. Environment values win over the database
@@ -114,7 +114,7 @@ existing service metadata. Sharing a project still makes migration and
 data/schema compatibility the caller's responsibility.
 
 The local stack is HTTP-only, so `compose/docker-compose.dev.yml` and the
-launcher set `RIVIAMIGO_ENV=development` and `COOKIE_INSECURE=true`. The latter
+launcher set `ODOMETRIX_ENV=development` and `COOKIE_INSECURE=true`. The latter
 omits the cookie `Secure` attribute; without it, a browser will discard the
 refresh cookie on an HTTP origin and a page reload will look like a logout.
 This setting is intentionally absent from the standard production Compose
@@ -212,7 +212,7 @@ Catch CI failures before they reach GitHub:
   `apps/api` (compared with the merge base of `origin/dev` or `origin/main`,
   whichever is closer) also runs Rust format, SQLx metadata, Clippy, and the
   database-backed API tests against the isolated database. Set
-  `RIVIAMIGO_FULL_LOCAL_CI=1` to run the complete gate on every hook, or
+  `ODOMETRIX_FULL_LOCAL_CI=1` to run the complete gate on every hook, or
   `SKIP_LOCAL_CI=1` to bypass it in an emergency. `pnpm hooks:uninstall`
   removes the hooks.
 

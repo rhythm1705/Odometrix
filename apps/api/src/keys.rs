@@ -32,9 +32,9 @@ pub async fn bootstrap_keys(
     // Try DB — each subquery returns NULL when the row doesn't exist.
     let row: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT
-            (SELECT value FROM riviamigo.system_config WHERE key = 'jwt_private_key'),
-            (SELECT value FROM riviamigo.system_config WHERE key = 'jwt_public_key'),
-            (SELECT value FROM riviamigo.system_config WHERE key = 'age_key')",
+            (SELECT value FROM odometrix.system_config WHERE key = 'jwt_private_key'),
+            (SELECT value FROM odometrix.system_config WHERE key = 'jwt_public_key'),
+            (SELECT value FROM odometrix.system_config WHERE key = 'age_key')",
     )
     .fetch_one(pool)
     .await
@@ -76,7 +76,7 @@ pub async fn bootstrap_keys(
         ("age_key", generated.age_key.as_str()),
     ] {
         sqlx::query(
-            "INSERT INTO riviamigo.system_config (key, value) VALUES ($1, $2)
+            "INSERT INTO odometrix.system_config (key, value) VALUES ($1, $2)
              ON CONFLICT (key) DO NOTHING",
         )
         .bind(k)
@@ -89,9 +89,9 @@ pub async fn bootstrap_keys(
     // Re-read to ensure all instances use the winning keypair.
     let row: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT
-            (SELECT value FROM riviamigo.system_config WHERE key = 'jwt_private_key'),
-            (SELECT value FROM riviamigo.system_config WHERE key = 'jwt_public_key'),
-            (SELECT value FROM riviamigo.system_config WHERE key = 'age_key')",
+            (SELECT value FROM odometrix.system_config WHERE key = 'jwt_private_key'),
+            (SELECT value FROM odometrix.system_config WHERE key = 'jwt_public_key'),
+            (SELECT value FROM odometrix.system_config WHERE key = 'age_key')",
     )
     .fetch_one(pool)
     .await

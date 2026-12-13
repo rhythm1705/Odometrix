@@ -143,7 +143,7 @@ async fn ingest_batch(
 
     let row = sqlx::query_as::<_, VehiclePipelineRow>(
         "SELECT vehicle_type, powertrain, connection_mode, capabilities
-         FROM riviamigo.vehicles
+         FROM odometrix.vehicles
          WHERE id = $1",
     )
     .bind(vehicle_id)

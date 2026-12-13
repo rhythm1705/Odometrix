@@ -88,7 +88,7 @@ async fn start_vehicle_job(
 }
 
 async fn require_admin(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
-    let role = sqlx::query_scalar::<_, String>("SELECT role FROM riviamigo.users WHERE id = $1")
+    let role = sqlx::query_scalar::<_, String>("SELECT role FROM odometrix.users WHERE id = $1")
         .bind(user_id)
         .fetch_optional(&state.pool)
         .await?;

@@ -186,7 +186,7 @@ fn vehicle_artwork_restoring_response() -> Response {
     let mut response = vehicle_artwork_placeholder_response();
     *response.status_mut() = axum::http::StatusCode::ACCEPTED;
     response.headers_mut().insert(
-        HeaderName::from_static("x-riviamigo-artwork-state"),
+        HeaderName::from_static("x-odometrix-artwork-state"),
         HeaderValue::from_static("restoring"),
     );
     response
@@ -242,7 +242,7 @@ pub(super) async fn admin_purge_vehicle_artwork_cache(
         }
     }
     sqlx::query(
-        "UPDATE riviamigo.vehicle_images
+        "UPDATE odometrix.vehicle_images
          SET metadata = jsonb_set(metadata, '{mirror_status}', '\"pending\"'::jsonb, true), updated_at = now()
          WHERE vehicle_id = $1",
     )

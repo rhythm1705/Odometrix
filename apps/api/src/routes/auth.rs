@@ -20,7 +20,7 @@ use crate::{
 };
 
 const MIN_PASSWORD_LEN: usize = 12;
-const NATIVE_AUTH_MODE_HEADER: &str = "x-riviamigo-auth-mode";
+const NATIVE_AUTH_MODE_HEADER: &str = "x-odometrix-auth-mode";
 const NATIVE_AUTH_MODE_VALUE: &str = "native-token";
 
 fn is_native_token_mode(headers: &axum::http::HeaderMap) -> bool {
@@ -209,7 +209,7 @@ struct SetupResponse {
 }
 
 async fn setup(State(state): State<AppState>) -> Result<Json<SetupResponse>, AppError> {
-    let has_users: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM riviamigo.users)")
+    let has_users: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM odometrix.users)")
         .fetch_one(&state.pool)
         .await?;
     let setup_required = !has_users;
@@ -263,7 +263,7 @@ async fn oidc_start(
     // must not create an unreviewed account before an installation owner
     // exists to configure and recover authentication.
     let has_super_user: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM riviamigo.users WHERE role='super_user' AND NOT is_disabled)",
+        "SELECT EXISTS(SELECT 1 FROM odometrix.users WHERE role='super_user' AND NOT is_disabled)",
     )
     .fetch_one(&state.pool)
     .await?;
@@ -301,7 +301,7 @@ async fn oidc_invitation_start(
     let token_hash = sha2_hash(body.token.trim());
     let row = sqlx::query(
         "SELECT id, auth_methods, expires_at, accepted_at, revoked_at
-         FROM riviamigo.account_invitations WHERE token_hash=$1",
+         FROM odometrix.account_invitations WHERE token_hash=$1",
     )
     .bind(token_hash)
     .fetch_optional(&state.pool)
@@ -572,7 +572,7 @@ async fn oidc_callback(
             "OIDC identity resolved"
         );
         let disabled: bool =
-            sqlx::query_scalar("SELECT is_disabled FROM riviamigo.users WHERE id=$1")
+            sqlx::query_scalar("SELECT is_disabled FROM odometrix.users WHERE id=$1")
                 .bind(user_id)
                 .fetch_optional(&state.pool)
                 .await
@@ -765,7 +765,7 @@ async fn oidc_exchange(
     {
         return Err(AppError::Unauthorized);
     }
-    let disabled: bool = sqlx::query_scalar("SELECT is_disabled FROM riviamigo.users WHERE id=$1")
+    let disabled: bool = sqlx::query_scalar("SELECT is_disabled FROM odometrix.users WHERE id=$1")
         .bind(record.user_id)
         .fetch_optional(&state.pool)
         .await?
@@ -852,7 +852,7 @@ async fn oidc_link_start(
     Json(body): Json<OidcStartBody>,
 ) -> Result<Response, AppError> {
     let methods: String = sqlx::query_scalar(
-        "SELECT auth_methods FROM riviamigo.users WHERE id=$1 AND NOT is_disabled",
+        "SELECT auth_methods FROM odometrix.users WHERE id=$1 AND NOT is_disabled",
     )
     .bind(auth.user_id)
     .fetch_optional(&state.pool)
@@ -887,8 +887,8 @@ async fn oidc_password_start(
     }
     let status: (bool, String, bool) = sqlx::query_as(
         "SELECT password_hash IS NOT NULL, auth_methods, \
-         EXISTS(SELECT 1 FROM riviamigo.user_oidc_identities WHERE user_id=$1) \
-         FROM riviamigo.users WHERE id=$1 AND NOT is_disabled",
+         EXISTS(SELECT 1 FROM odometrix.user_oidc_identities WHERE user_id=$1) \
+         FROM odometrix.users WHERE id=$1 AND NOT is_disabled",
     )
     .bind(auth.user_id)
     .fetch_optional(&state.pool)
@@ -923,7 +923,7 @@ async fn identities(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let r=sqlx::query("SELECT password_hash IS NOT NULL AS p, auth_methods, EXISTS(SELECT 1 FROM riviamigo.user_oidc_identities WHERE user_id=$1) AS o FROM riviamigo.users WHERE id=$1").bind(auth.user_id).fetch_one(&state.pool).await?;
+    let r=sqlx::query("SELECT password_hash IS NOT NULL AS p, auth_methods, EXISTS(SELECT 1 FROM odometrix.user_oidc_identities WHERE user_id=$1) AS o FROM odometrix.users WHERE id=$1").bind(auth.user_id).fetch_one(&state.pool).await?;
     let settings = authentication_settings::load_effective(&state.pool, &state.age_key).await?;
     let oidc_link_available = oidc::provider_configuration_ready(&settings);
     Ok(Json(
@@ -937,7 +937,7 @@ async fn oidc_unlink(
 ) -> Result<StatusCode, AppError> {
     let mut tx = state.pool.begin().await?;
     let password: Option<String> =
-        sqlx::query_scalar("SELECT password_hash FROM riviamigo.users WHERE id=$1 FOR UPDATE")
+        sqlx::query_scalar("SELECT password_hash FROM odometrix.users WHERE id=$1 FOR UPDATE")
             .bind(auth.user_id)
             .fetch_optional(&mut *tx)
             .await?
@@ -948,14 +948,14 @@ async fn oidc_unlink(
     verify_password(&body.current_password, &password)
         .map_err(|_| AppError::Validation("current password is incorrect".into()))?;
     let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM riviamigo.user_oidc_identities WHERE user_id=$1")
+        sqlx::query_scalar("SELECT count(*) FROM odometrix.user_oidc_identities WHERE user_id=$1")
             .bind(auth.user_id)
             .fetch_one(&mut *tx)
             .await?;
     if count == 0 {
         return Err(AppError::NotFound);
     }
-    sqlx::query("DELETE FROM riviamigo.user_oidc_identities WHERE user_id=$1")
+    sqlx::query("DELETE FROM odometrix.user_oidc_identities WHERE user_id=$1")
         .bind(auth.user_id)
         .execute(&mut *tx)
         .await?;
@@ -986,7 +986,7 @@ async fn accept_oidc_invitation(
     let mut db = pool.begin().await?;
     let invitation = sqlx::query(
         "SELECT invitee_email, auth_methods, vehicle_id, expires_at, accepted_at, revoked_at
-         FROM riviamigo.account_invitations WHERE id=$1 FOR UPDATE",
+         FROM odometrix.account_invitations WHERE id=$1 FOR UPDATE",
     )
     .bind(invitation_id)
     .fetch_optional(&mut *db)
@@ -1006,7 +1006,7 @@ async fn accept_oidc_invitation(
         return Err(AppError::Forbidden);
     }
     let existing: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM riviamigo.users WHERE lower(email)=lower($1) FOR UPDATE",
+        "SELECT id FROM odometrix.users WHERE lower(email)=lower($1) FOR UPDATE",
     )
     .bind(email)
     .fetch_optional(&mut *db)
@@ -1019,7 +1019,7 @@ async fn accept_oidc_invitation(
         return Err(AppError::Conflict("email already registered".into()));
     }
     let linked_identity: Option<Uuid> = sqlx::query_scalar(
-        "SELECT user_id FROM riviamigo.user_oidc_identities
+        "SELECT user_id FROM odometrix.user_oidc_identities
          WHERE issuer=$1 AND subject=$2 FOR UPDATE",
     )
     .bind(&identity.issuer)
@@ -1036,35 +1036,35 @@ async fn accept_oidc_invitation(
         ));
     }
     let user_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.users(email, password_hash, auth_methods, role) VALUES($1,NULL,$2,'user') RETURNING id",
+        "INSERT INTO odometrix.users(email, password_hash, auth_methods, role) VALUES($1,NULL,$2,'user') RETURNING id",
     )
     .bind(email)
     .bind(&methods)
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("INSERT INTO riviamigo.user_preferences(user_id) VALUES($1)")
+    sqlx::query("INSERT INTO odometrix.user_preferences(user_id) VALUES($1)")
         .bind(user_id)
         .execute(&mut *db)
         .await?;
-    let mut vehicle_ids: Vec<Uuid> = sqlx::query_scalar("SELECT vehicle_id FROM riviamigo.account_invitation_vehicles WHERE invitation_id=$1 ORDER BY vehicle_id")
+    let mut vehicle_ids: Vec<Uuid> = sqlx::query_scalar("SELECT vehicle_id FROM odometrix.account_invitation_vehicles WHERE invitation_id=$1 ORDER BY vehicle_id")
         .bind(invitation_id).fetch_all(&mut *db).await?;
     if vehicle_ids.is_empty() {
         vehicle_ids.extend(invitation.get::<Option<Uuid>, _>("vehicle_id"));
     }
     for vehicle_id in vehicle_ids {
-        sqlx::query("INSERT INTO riviamigo.vehicle_memberships(vehicle_id,user_id,role,is_default) VALUES($1,$2,'viewer',FALSE)")
+        sqlx::query("INSERT INTO odometrix.vehicle_memberships(vehicle_id,user_id,role,is_default) VALUES($1,$2,'viewer',FALSE)")
             .bind(vehicle_id).bind(user_id).execute(&mut *db).await?;
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_user_settings(vehicle_id,user_id) VALUES($1,$2)",
+            "INSERT INTO odometrix.vehicle_user_settings(vehicle_id,user_id) VALUES($1,$2)",
         )
         .bind(vehicle_id)
         .bind(user_id)
         .execute(&mut *db)
         .await?;
     }
-    sqlx::query("INSERT INTO riviamigo.user_oidc_identities(user_id,issuer,subject,email,last_login_at) VALUES($1,$2,$3,$4,now())")
+    sqlx::query("INSERT INTO odometrix.user_oidc_identities(user_id,issuer,subject,email,last_login_at) VALUES($1,$2,$3,$4,now())")
         .bind(user_id).bind(&identity.issuer).bind(&identity.subject).bind(email).execute(&mut *db).await?;
-    sqlx::query("UPDATE riviamigo.account_invitations SET accepted_at=now(),created_user_id=$2,updated_at=now() WHERE id=$1")
+    sqlx::query("UPDATE odometrix.account_invitations SET accepted_at=now(),created_user_id=$2,updated_at=now() WHERE id=$1")
         .bind(invitation_id).bind(user_id).execute(&mut *db).await?;
     SecurityAuditEvent::success("account_invitation_accepted", Some(user_id))
         .target(format!("account_invitation:{invitation_id}"))
@@ -1091,7 +1091,7 @@ async fn resolve_oidc_identity(
         .bind(lock_key)
         .execute(&mut *db)
         .await?;
-    let linked: Option<(Uuid, bool, String)> = sqlx::query_as("SELECT i.user_id,u.is_disabled,u.auth_methods FROM riviamigo.user_oidc_identities i JOIN riviamigo.users u ON u.id=i.user_id WHERE i.issuer=$1 AND i.subject=$2 FOR UPDATE OF i,u")
+    let linked: Option<(Uuid, bool, String)> = sqlx::query_as("SELECT i.user_id,u.is_disabled,u.auth_methods FROM odometrix.user_oidc_identities i JOIN odometrix.users u ON u.id=i.user_id WHERE i.issuer=$1 AND i.subject=$2 FOR UPDATE OF i,u")
         .bind(&identity.issuer).bind(&identity.subject).fetch_optional(&mut *db).await?;
     let mut auto_provisioned = false;
     let user_id = if let Some((user_id, is_disabled, auth_methods)) = linked {
@@ -1118,7 +1118,7 @@ async fn resolve_oidc_identity(
                 "this SSO identity is already linked to another account".into(),
             ));
         }
-        sqlx::query("UPDATE riviamigo.user_oidc_identities SET last_login_at=now(), email=$3 WHERE issuer=$1 AND subject=$2").bind(&identity.issuer).bind(&identity.subject).bind(&identity.email).execute(&mut *db).await?;
+        sqlx::query("UPDATE odometrix.user_oidc_identities SET last_login_at=now(), email=$3 WHERE issuer=$1 AND subject=$2").bind(&identity.issuer).bind(&identity.subject).bind(&identity.email).execute(&mut *db).await?;
         user_id
     } else if transaction.link {
         // An initial-password operation is OIDC reauthentication, not a link
@@ -1143,7 +1143,7 @@ async fn resolve_oidc_identity(
             AppError::Unauthorized
         })?;
         let account: Option<String> = sqlx::query_scalar(
-            "SELECT auth_methods FROM riviamigo.users WHERE id=$1 AND NOT is_disabled",
+            "SELECT auth_methods FROM odometrix.users WHERE id=$1 AND NOT is_disabled",
         )
         .bind(user_id)
         .fetch_optional(&mut *db)
@@ -1160,7 +1160,7 @@ async fn resolve_oidc_identity(
             );
             return Err(AppError::Forbidden);
         }
-        sqlx::query("INSERT INTO riviamigo.user_oidc_identities(user_id,issuer,subject,email,last_login_at) VALUES($1,$2,$3,$4,now())")
+        sqlx::query("INSERT INTO odometrix.user_oidc_identities(user_id,issuer,subject,email,last_login_at) VALUES($1,$2,$3,$4,now())")
             .bind(user_id).bind(&identity.issuer).bind(&identity.subject).bind(&identity.email).execute(&mut *db).await?;
         user_id
     } else {
@@ -1187,7 +1187,7 @@ async fn resolve_oidc_identity(
             return Err(AppError::Forbidden);
         }
         let existing: Option<(Uuid, bool, String)> = sqlx::query_as(
-            "SELECT id,is_disabled,auth_methods FROM riviamigo.users WHERE lower(email)=lower($1) FOR UPDATE",
+            "SELECT id,is_disabled,auth_methods FROM odometrix.users WHERE lower(email)=lower($1) FOR UPDATE",
         )
         .bind(email)
         .fetch_optional(&mut *db)
@@ -1220,7 +1220,7 @@ async fn resolve_oidc_identity(
                 // activation flow. Lock the invitation row while checking so
                 // ordinary OIDC auto-signup cannot consume or strand it.
                 let pending_invitation: Option<Uuid> = sqlx::query_scalar(
-                    "SELECT id FROM riviamigo.account_invitations
+                    "SELECT id FROM odometrix.account_invitations
                      WHERE lower(invitee_email)=lower($1)
                        AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>now()
                      ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
@@ -1235,7 +1235,7 @@ async fn resolve_oidc_identity(
                 // concurrent disable/delete cannot remove the last owner
                 // between this first-owner boundary and provisioning.
                 let super_user: Option<Uuid> = sqlx::query_scalar(
-                    "SELECT id FROM riviamigo.users WHERE role='super_user' AND NOT is_disabled LIMIT 1 FOR KEY SHARE",
+                    "SELECT id FROM odometrix.users WHERE role='super_user' AND NOT is_disabled LIMIT 1 FOR KEY SHARE",
                 )
                 .fetch_optional(&mut *db)
                 .await?;
@@ -1249,8 +1249,8 @@ async fn resolve_oidc_identity(
                     return Err(AppError::Forbidden);
                 }
                 auto_provisioned = true;
-                let user_id: Uuid = sqlx::query_scalar("INSERT INTO riviamigo.users(email,password_hash,role) VALUES($1,NULL,'user') RETURNING id").bind(email).fetch_one(&mut *db).await?;
-                sqlx::query("INSERT INTO riviamigo.user_preferences(user_id) VALUES($1)")
+                let user_id: Uuid = sqlx::query_scalar("INSERT INTO odometrix.users(email,password_hash,role) VALUES($1,NULL,'user') RETURNING id").bind(email).fetch_one(&mut *db).await?;
+                sqlx::query("INSERT INTO odometrix.user_preferences(user_id) VALUES($1)")
                     .bind(user_id)
                     .execute(&mut *db)
                     .await?;
@@ -1266,7 +1266,7 @@ async fn resolve_oidc_identity(
                 return Err(AppError::Forbidden);
             }
         };
-        sqlx::query("INSERT INTO riviamigo.user_oidc_identities(user_id,issuer,subject,email,last_login_at) VALUES($1,$2,$3,$4,now())")
+        sqlx::query("INSERT INTO odometrix.user_oidc_identities(user_id,issuer,subject,email,last_login_at) VALUES($1,$2,$3,$4,now())")
             .bind(user_id).bind(&identity.issuer).bind(&identity.subject).bind(email).execute(&mut *db).await?;
         user_id
     };
@@ -1376,11 +1376,11 @@ async fn register(
     let hash = argon2_hash(&body.password)?;
     let email = body.email.to_lowercase();
     let mut tx = state.pool.begin().await?;
-    sqlx::query("LOCK TABLE riviamigo.users IN SHARE ROW EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE odometrix.users IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
 
-    let user_count: i64 = sqlx::query_scalar!("SELECT COUNT(*) FROM riviamigo.users")
+    let user_count: i64 = sqlx::query_scalar!("SELECT COUNT(*) FROM odometrix.users")
         .fetch_one(&mut *tx)
         .await?
         .unwrap_or(0);
@@ -1399,7 +1399,7 @@ async fn register(
     let role = "super_user";
 
     let user_id: Uuid = sqlx::query_scalar!(
-        "INSERT INTO riviamigo.users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO odometrix.users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id",
         email.trim(),
         hash,
         role,
@@ -1415,7 +1415,7 @@ async fn register(
 
     // create default preferences row
     if let Err(error) = sqlx::query!(
-        "INSERT INTO riviamigo.user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+        "INSERT INTO odometrix.user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
         user_id
     )
     .execute(&mut *tx)
@@ -1463,7 +1463,7 @@ async fn preview_account_invitation(
     let token_hash = sha2_hash(body.token.trim());
     let invitation = sqlx::query(
         "SELECT invitee_email, auth_methods, expires_at, accepted_at, revoked_at
-         FROM riviamigo.account_invitations WHERE token_hash = $1",
+         FROM odometrix.account_invitations WHERE token_hash = $1",
     )
     .bind(token_hash)
     .fetch_optional(&state.pool)
@@ -1495,7 +1495,7 @@ async fn accept_account_invitation(
     let mut tx = state.pool.begin().await?;
     let invitation = sqlx::query(
         "SELECT id, invitee_email, vehicle_id, auth_methods, expires_at, accepted_at, revoked_at
-         FROM riviamigo.account_invitations WHERE token_hash = $1 FOR UPDATE",
+         FROM odometrix.account_invitations WHERE token_hash = $1 FOR UPDATE",
     )
     .bind(token_hash)
     .fetch_optional(&mut *tx)
@@ -1513,7 +1513,7 @@ async fn accept_account_invitation(
     let email: String = invitation.get("invitee_email");
     let vehicle_id: Option<Uuid> = invitation.get("vehicle_id");
     let mut vehicle_ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT vehicle_id FROM riviamigo.account_invitation_vehicles WHERE invitation_id=$1 ORDER BY vehicle_id",
+        "SELECT vehicle_id FROM odometrix.account_invitation_vehicles WHERE invitation_id=$1 ORDER BY vehicle_id",
     )
     .bind(invitation_id)
     .fetch_all(&mut *tx)
@@ -1522,7 +1522,7 @@ async fn accept_account_invitation(
         vehicle_ids.extend(vehicle_id);
     }
     let user_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.users (email, password_hash, auth_methods, role) VALUES ($1, $2, $3, 'user') RETURNING id",
+        "INSERT INTO odometrix.users (email, password_hash, auth_methods, role) VALUES ($1, $2, $3, 'user') RETURNING id",
     )
     .bind(&email)
     .bind(password_hash)
@@ -1535,13 +1535,13 @@ async fn accept_account_invitation(
         }
         other => AppError::Database(other),
     })?;
-    sqlx::query("INSERT INTO riviamigo.user_preferences (user_id) VALUES ($1)")
+    sqlx::query("INSERT INTO odometrix.user_preferences (user_id) VALUES ($1)")
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
     for vehicle_id in vehicle_ids {
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+            "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
              VALUES ($1, $2, 'viewer', FALSE)",
         )
         .bind(vehicle_id)
@@ -1549,7 +1549,7 @@ async fn accept_account_invitation(
         .execute(&mut *tx)
         .await?;
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_user_settings (vehicle_id, user_id)
+            "INSERT INTO odometrix.vehicle_user_settings (vehicle_id, user_id)
              VALUES ($1, $2)",
         )
         .bind(vehicle_id)
@@ -1558,7 +1558,7 @@ async fn accept_account_invitation(
         .await?;
     }
     sqlx::query(
-        "UPDATE riviamigo.account_invitations SET accepted_at = now(), created_user_id = $2, updated_at = now() WHERE id = $1",
+        "UPDATE odometrix.account_invitations SET accepted_at = now(), created_user_id = $2, updated_at = now() WHERE id = $1",
     )
     .bind(invitation_id)
     .bind(user_id)
@@ -1633,7 +1633,7 @@ async fn login(
     }
     let email = body.email.trim().to_lowercase();
     let row = sqlx::query(
-        "SELECT id, password_hash, auth_methods, is_disabled FROM riviamigo.users WHERE email = $1",
+        "SELECT id, password_hash, auth_methods, is_disabled FROM odometrix.users WHERE email = $1",
     )
     .bind(&email)
     .fetch_optional(&state.pool)
@@ -1747,8 +1747,8 @@ async fn refresh_from_request(
     // Always lock the family first, so a replay cannot race a descendant rotation.
     let Some((sid, user_id, family_revoked)) = sqlx::query_as::<_, (Uuid, Uuid, bool)>(
         "SELECT f.id, f.user_id, f.revoked_at IS NOT NULL
-         FROM riviamigo.session_families f
-         JOIN riviamigo.refresh_tokens t ON t.family_id=f.id
+         FROM odometrix.session_families f
+         JOIN odometrix.refresh_tokens t ON t.family_id=f.id
          WHERE t.token_hash=$1 FOR UPDATE OF f",
     )
     .bind(hash.as_slice())
@@ -1761,7 +1761,7 @@ async fn refresh_from_request(
 
     let (consumed, revoked, expired) = sqlx::query_as::<_, (bool, bool, bool)>(
         "SELECT consumed_at IS NOT NULL, revoked_at IS NOT NULL, expires_at <= now()
-         FROM riviamigo.refresh_tokens WHERE token_hash=$1 FOR UPDATE",
+         FROM odometrix.refresh_tokens WHERE token_hash=$1 FOR UPDATE",
     )
     .bind(hash.as_slice())
     .fetch_one(&mut *tx)
@@ -1797,7 +1797,7 @@ async fn refresh_from_request(
     }
 
     let enabled: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM riviamigo.users WHERE id=$1 AND NOT is_disabled)",
+        "SELECT EXISTS(SELECT 1 FROM odometrix.users WHERE id=$1 AND NOT is_disabled)",
     )
     .bind(user_id)
     .fetch_one(&mut *tx)
@@ -1808,19 +1808,19 @@ async fn refresh_from_request(
     }
 
     let default_vehicle_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT COALESCE((SELECT vehicle_id FROM riviamigo.vehicle_memberships
+        "SELECT COALESCE((SELECT vehicle_id FROM odometrix.vehicle_memberships
                          WHERE user_id=$1 AND is_default LIMIT 1), default_vehicle_id)
-         FROM riviamigo.users WHERE id=$1",
+         FROM odometrix.users WHERE id=$1",
     )
     .bind(user_id)
     .fetch_one(&mut *tx)
     .await?;
 
     let new_refresh = random_refresh_token();
-    sqlx::query("UPDATE riviamigo.refresh_tokens SET consumed_at=now(), revoked_at=now() WHERE token_hash=$1")
+    sqlx::query("UPDATE odometrix.refresh_tokens SET consumed_at=now(), revoked_at=now() WHERE token_hash=$1")
         .bind(hash.as_slice()).execute(&mut *tx).await?;
     sqlx::query(
-        "INSERT INTO riviamigo.refresh_tokens(token_hash,user_id,family_id,parent_hash,expires_at)
+        "INSERT INTO odometrix.refresh_tokens(token_hash,user_id,family_id,parent_hash,expires_at)
                  VALUES($1,$2,$3,$4,now()+INTERVAL '30 days')",
     )
     .bind(sha2_hash(&new_refresh).as_slice())
@@ -1869,8 +1869,8 @@ async fn logout(
         let hash = sha2_hash(&token);
         let mut tx = state.pool.begin().await?;
         let family = sqlx::query_as::<_, (Uuid, Uuid)>(
-            "SELECT f.id, f.user_id FROM riviamigo.session_families f
-             JOIN riviamigo.refresh_tokens t ON t.family_id=f.id
+            "SELECT f.id, f.user_id FROM odometrix.session_families f
+             JOIN odometrix.refresh_tokens t ON t.family_id=f.id
              WHERE t.token_hash=$1 FOR UPDATE OF f",
         )
         .bind(hash.as_slice())
@@ -1900,7 +1900,7 @@ async fn change_password(
 
     let mut tx = state.pool.begin().await?;
     let account = sqlx::query(
-        "SELECT password_hash, auth_methods FROM riviamigo.users WHERE id = $1 FOR UPDATE",
+        "SELECT password_hash, auth_methods FROM odometrix.users WHERE id = $1 FOR UPDATE",
     )
     .bind(auth.user_id)
     .fetch_optional(&mut *tx)
@@ -1917,7 +1917,7 @@ async fn change_password(
         .map_err(|_| AppError::Validation("current password is incorrect".into()))?;
 
     let new_password_hash = hash_password(&body.new_password)?;
-    sqlx::query("UPDATE riviamigo.users SET password_hash = $1 WHERE id = $2")
+    sqlx::query("UPDATE odometrix.users SET password_hash = $1 WHERE id = $2")
         .bind(new_password_hash)
         .bind(auth.user_id)
         .execute(&mut *tx)
@@ -1944,7 +1944,7 @@ async fn set_initial_password_after_oidc(
 ) -> Result<(), AppError> {
     let mut tx = pool.begin().await?;
     let account = sqlx::query(
-        "SELECT password_hash, auth_methods FROM riviamigo.users WHERE id=$1 FOR UPDATE",
+        "SELECT password_hash, auth_methods FROM odometrix.users WHERE id=$1 FOR UPDATE",
     )
     .bind(user_id)
     .fetch_optional(&mut *tx)
@@ -1959,7 +1959,7 @@ async fn set_initial_password_after_oidc(
             "this account already has a password".into(),
         ));
     }
-    sqlx::query("UPDATE riviamigo.users SET password_hash=$1 WHERE id=$2")
+    sqlx::query("UPDATE odometrix.users SET password_hash=$1 WHERE id=$2")
         .bind(password_hash)
         .bind(user_id)
         .execute(&mut *tx)
@@ -1977,7 +1977,7 @@ async fn set_initial_password_after_oidc(
 }
 
 async fn me(State(state): State<AppState>, auth: AuthUser) -> Result<impl IntoResponse, AppError> {
-    let row = sqlx::query("SELECT email, role, password_hash IS NOT NULL AS password_configured, EXISTS(SELECT 1 FROM riviamigo.user_oidc_identities WHERE user_id=$1) AS oidc_linked FROM riviamigo.users WHERE id = $1")
+    let row = sqlx::query("SELECT email, role, password_hash IS NOT NULL AS password_configured, EXISTS(SELECT 1 FROM odometrix.user_oidc_identities WHERE user_id=$1) AS oidc_linked FROM odometrix.users WHERE id = $1")
         .bind(auth.user_id)
         .fetch_optional(&state.pool)
         .await?
@@ -2004,7 +2004,7 @@ async fn get_preferences(
                 custom_pressure_unit, custom_altitude_unit, custom_place_radius_unit, \
                 custom_efficiency_display, theme_mode, theme_palette, map_style, \
                 ownership_enabled, overview_view, overview_map_expanded \
-         FROM riviamigo.user_preferences WHERE user_id = $1",
+         FROM odometrix.user_preferences WHERE user_id = $1",
     )
     .bind(auth.user_id)
     .fetch_optional(&state.pool)
@@ -2135,7 +2135,7 @@ async fn update_preferences(
         };
 
         sqlx::query(
-            "INSERT INTO riviamigo.user_preferences (
+            "INSERT INTO odometrix.user_preferences (
                 user_id, unit_mode, distance_unit, temperature_unit,
                 custom_distance_unit, custom_speed_unit, custom_temperature_unit,
                 custom_pressure_unit, custom_altitude_unit, custom_place_radius_unit,
@@ -2176,7 +2176,7 @@ async fn update_preferences(
 
     if let Some(theme) = theme.as_ref() {
         sqlx::query(
-            "INSERT INTO riviamigo.user_preferences (
+            "INSERT INTO odometrix.user_preferences (
                 user_id, theme_mode, theme_palette,
                 theme_selection_kind, theme_builtin_id,
                 theme_custom_id, theme_custom_revision, theme_etag_version, updated_at
@@ -2186,26 +2186,26 @@ async fn update_preferences(
                 theme_mode = EXCLUDED.theme_mode,
                 theme_palette = EXCLUDED.theme_palette,
                 theme_selection_kind = CASE
-                    WHEN riviamigo.user_preferences.theme_palette = EXCLUDED.theme_palette
-                    THEN riviamigo.user_preferences.theme_selection_kind
+                    WHEN odometrix.user_preferences.theme_palette = EXCLUDED.theme_palette
+                    THEN odometrix.user_preferences.theme_selection_kind
                     ELSE 'builtin'
                 END,
                 theme_builtin_id = CASE
-                    WHEN riviamigo.user_preferences.theme_palette = EXCLUDED.theme_palette
-                    THEN riviamigo.user_preferences.theme_builtin_id
+                    WHEN odometrix.user_preferences.theme_palette = EXCLUDED.theme_palette
+                    THEN odometrix.user_preferences.theme_builtin_id
                     ELSE EXCLUDED.theme_palette
                 END,
                 theme_custom_id = CASE
-                    WHEN riviamigo.user_preferences.theme_palette = EXCLUDED.theme_palette
-                    THEN riviamigo.user_preferences.theme_custom_id
+                    WHEN odometrix.user_preferences.theme_palette = EXCLUDED.theme_palette
+                    THEN odometrix.user_preferences.theme_custom_id
                     ELSE NULL
                 END,
                 theme_custom_revision = CASE
-                    WHEN riviamigo.user_preferences.theme_palette = EXCLUDED.theme_palette
-                    THEN riviamigo.user_preferences.theme_custom_revision
+                    WHEN odometrix.user_preferences.theme_palette = EXCLUDED.theme_palette
+                    THEN odometrix.user_preferences.theme_custom_revision
                     ELSE NULL
                 END,
-                theme_etag_version = riviamigo.user_preferences.theme_etag_version + 1,
+                theme_etag_version = odometrix.user_preferences.theme_etag_version + 1,
                 updated_at = now()",
         )
         .bind(auth.user_id)
@@ -2233,7 +2233,7 @@ async fn update_map_style(
         return Err(AppError::Validation("invalid map style".into()));
     }
     sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id, map_style, updated_at) \
+        "INSERT INTO odometrix.user_preferences (user_id, map_style, updated_at) \
          VALUES ($1, $2, now()) \
          ON CONFLICT (user_id) DO UPDATE SET map_style = EXCLUDED.map_style, updated_at = now()",
     )
@@ -2253,7 +2253,7 @@ async fn update_ownership_preference(
     Json(body): Json<OwnershipPreferenceBody>,
 ) -> Result<Json<OwnershipPreferenceBody>, AppError> {
     sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id, ownership_enabled, updated_at) \
+        "INSERT INTO odometrix.user_preferences (user_id, ownership_enabled, updated_at) \
          VALUES ($1, $2, now()) \
          ON CONFLICT (user_id) DO UPDATE SET ownership_enabled = EXCLUDED.ownership_enabled, updated_at = now()",
     )
@@ -2278,7 +2278,7 @@ async fn update_overview_view(
         return Err(AppError::Validation("invalid overview view".into()));
     }
     sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id, overview_view, updated_at) \
+        "INSERT INTO odometrix.user_preferences (user_id, overview_view, updated_at) \
          VALUES ($1, $2, now()) \
          ON CONFLICT (user_id) DO UPDATE SET overview_view = EXCLUDED.overview_view, updated_at = now()",
     )
@@ -2296,7 +2296,7 @@ async fn update_overview_map_expanded(
     Json(body): Json<OverviewMapExpandedBody>,
 ) -> Result<Json<OverviewMapExpandedBody>, AppError> {
     sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id, overview_map_expanded, updated_at) \
+        "INSERT INTO odometrix.user_preferences (user_id, overview_map_expanded, updated_at) \
          VALUES ($1, $2, now()) \
          ON CONFLICT (user_id) DO UPDATE SET overview_map_expanded = EXCLUDED.overview_map_expanded, updated_at = now()",
     )
@@ -2317,7 +2317,7 @@ async fn get_chart_favorites(
     auth: AuthUser,
 ) -> Result<Json<DashboardChartFavoritesResponse>, AppError> {
     let favorites = sqlx::query_scalar::<_, serde_json::Value>(
-        "SELECT COALESCE(dashboard_chart_favorites, '{}'::jsonb) FROM riviamigo.user_preferences WHERE user_id = $1",
+        "SELECT COALESCE(dashboard_chart_favorites, '{}'::jsonb) FROM odometrix.user_preferences WHERE user_id = $1",
     )
     .bind(auth.user_id)
     .fetch_optional(&state.pool)
@@ -2345,10 +2345,10 @@ async fn update_chart_favorite(
     }
 
     sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id, dashboard_chart_favorites, updated_at)
+        "INSERT INTO odometrix.user_preferences (user_id, dashboard_chart_favorites, updated_at)
          VALUES ($1, jsonb_build_object($2, $3), now())
          ON CONFLICT (user_id) DO UPDATE SET
-           dashboard_chart_favorites = COALESCE(riviamigo.user_preferences.dashboard_chart_favorites, '{}'::jsonb) || EXCLUDED.dashboard_chart_favorites,
+           dashboard_chart_favorites = COALESCE(odometrix.user_preferences.dashboard_chart_favorites, '{}'::jsonb) || EXCLUDED.dashboard_chart_favorites,
            updated_at = now()",
     )
     .bind(auth.user_id)
@@ -2554,11 +2554,11 @@ where
     let expires_at = chrono::Utc::now() + chrono::Duration::days(30);
     let issued = sqlx::query(
         "WITH account AS MATERIALIZED (
-             SELECT id FROM riviamigo.users WHERE id=$2 AND NOT is_disabled FOR SHARE
+             SELECT id FROM odometrix.users WHERE id=$2 AND NOT is_disabled FOR SHARE
          ), family AS (
-             INSERT INTO riviamigo.session_families(id,user_id)
+             INSERT INTO odometrix.session_families(id,user_id)
                SELECT $4,id FROM account RETURNING id
-         ) INSERT INTO riviamigo.refresh_tokens(token_hash,user_id,expires_at,family_id)
+         ) INSERT INTO odometrix.refresh_tokens(token_hash,user_id,expires_at,family_id)
            SELECT $1,$2,$3,id FROM family",
     )
     .bind(hash.as_slice())
@@ -2848,7 +2848,7 @@ mod tests {
             .expect("create_pool");
         let password_hash = argon2_hash(password).expect("hash test password");
         sqlx::query(
-            "INSERT INTO riviamigo.users (email, password_hash, role) VALUES ($1, $2, 'user')",
+            "INSERT INTO odometrix.users (email, password_hash, role) VALUES ($1, $2, 'user')",
         )
         .bind(email)
         .bind(password_hash)
@@ -2863,7 +2863,7 @@ mod tests {
         let pool = crate::db::pool::create_pool(&database_url)
             .await
             .expect("create_pool");
-        sqlx::query("DELETE FROM riviamigo.users WHERE email = $1")
+        sqlx::query("DELETE FROM odometrix.users WHERE email = $1")
             .bind(email)
             .execute(&pool)
             .await
@@ -2878,7 +2878,7 @@ mod tests {
             oidc_enabled: true,
             password_login_enabled: true,
             issuer_url: Some("https://issuer.example".into()),
-            public_base_url: Some("https://riviamigo.example".into()),
+            public_base_url: Some("https://odometrix.example".into()),
             client_id: Some("client".into()),
             client_secret: Some("secret".into()),
             button_label: "Sign in with SSO".into(),
@@ -3496,7 +3496,7 @@ mod tests {
             .expect("create_pool");
         let email = format!("oidc_disabled_{}@example.com", Uuid::new_v4());
         seed_test_user(&email, "correctpassword123").await;
-        sqlx::query("UPDATE riviamigo.users SET is_disabled=TRUE WHERE email=$1")
+        sqlx::query("UPDATE odometrix.users SET is_disabled=TRUE WHERE email=$1")
             .bind(&email)
             .execute(&pool)
             .await
@@ -3510,7 +3510,7 @@ mod tests {
                 .await;
         assert!(matches!(result, Err(AppError::Forbidden)));
         let mapping_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.user_oidc_identities WHERE issuer=$1 AND subject=$2",
+            "SELECT count(*) FROM odometrix.user_oidc_identities WHERE issuer=$1 AND subject=$2",
         )
         .bind(&identity.issuer)
         .bind(&identity.subject)
@@ -3519,7 +3519,7 @@ mod tests {
         .expect("count identity mappings");
         assert_eq!(mapping_count, 0);
 
-        sqlx::query("UPDATE riviamigo.users SET is_disabled=FALSE WHERE email=$1")
+        sqlx::query("UPDATE odometrix.users SET is_disabled=FALSE WHERE email=$1")
             .bind(&email)
             .execute(&pool)
             .await
@@ -3529,7 +3529,7 @@ mod tests {
                 .await
                 .expect("verified email should link an enabled account");
         let expected_user: Uuid =
-            sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email=$1")
+            sqlx::query_scalar("SELECT id FROM odometrix.users WHERE email=$1")
                 .bind(&email)
                 .fetch_one(&pool)
                 .await
@@ -3550,7 +3550,7 @@ mod tests {
         let user_email = format!("oidc_signup_{}@example.com", Uuid::new_v4());
         let owner_hash = argon2_hash("correctpassword123").expect("hash owner password");
         let owner_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.users(email,password_hash,role) VALUES($1,$2,'super_user') RETURNING id",
+            "INSERT INTO odometrix.users(email,password_hash,role) VALUES($1,$2,'super_user') RETURNING id",
         )
         .bind(&owner_email)
         .bind(owner_hash)
@@ -3558,7 +3558,7 @@ mod tests {
         .await
         .expect("seed super user");
         let invitation_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.account_invitations(invited_by,invitee_email,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day') RETURNING id",
+            "INSERT INTO odometrix.account_invitations(invited_by,invitee_email,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day') RETURNING id",
         )
         .bind(owner_id)
         .bind(&user_email)
@@ -3577,14 +3577,14 @@ mod tests {
         .await;
         assert!(matches!(result, Err(AppError::Forbidden)));
         let user_count: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM riviamigo.users WHERE lower(email)=lower($1)")
+            sqlx::query_scalar("SELECT count(*) FROM odometrix.users WHERE lower(email)=lower($1)")
                 .bind(&user_email)
                 .fetch_one(&pool)
                 .await
                 .expect("count blocked auto-signup account");
         assert_eq!(user_count, 0);
         let invitation: (Option<chrono::DateTime<chrono::Utc>>, Option<Uuid>) = sqlx::query_as(
-            "SELECT accepted_at,created_user_id FROM riviamigo.account_invitations WHERE id=$1",
+            "SELECT accepted_at,created_user_id FROM odometrix.account_invitations WHERE id=$1",
         )
         .bind(invitation_id)
         .fetch_one(&pool)
@@ -3608,7 +3608,7 @@ mod tests {
         let owner_email = format!("oidc_invite_owner_{}@example.com", Uuid::new_v4());
         let invitee_email = format!("oidc_invitee_{}@example.com", Uuid::new_v4());
         let owner_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.users(email,password_hash,role) VALUES($1,$2,'super_user') RETURNING id",
+            "INSERT INTO odometrix.users(email,password_hash,role) VALUES($1,$2,'super_user') RETURNING id",
         )
         .bind(&owner_email)
         .bind(argon2_hash("correctpassword123").expect("hash owner password"))
@@ -3616,7 +3616,7 @@ mod tests {
         .await
         .expect("seed owner");
         let vehicle_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.vehicles(user_id,rivian_vehicle_id,model,name) VALUES($1,$2,'R1T','Invited R1T') RETURNING id",
+            "INSERT INTO odometrix.vehicles(user_id,rivian_vehicle_id,model,name) VALUES($1,$2,'R1T','Invited R1T') RETURNING id",
         )
         .bind(owner_id)
         .bind(format!("oidc-invite-{}", Uuid::new_v4()))
@@ -3624,7 +3624,7 @@ mod tests {
         .await
         .expect("seed vehicle");
         let invitation_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.account_invitations(invited_by,invitee_email,vehicle_id,token_hash,expires_at,auth_methods) VALUES($1,$2,$3,$4,now()+interval '1 day','sso') RETURNING id",
+            "INSERT INTO odometrix.account_invitations(invited_by,invitee_email,vehicle_id,token_hash,expires_at,auth_methods) VALUES($1,$2,$3,$4,now()+interval '1 day','sso') RETURNING id",
         )
         .bind(owner_id)
         .bind(&invitee_email)
@@ -3639,7 +3639,7 @@ mod tests {
             Err(AppError::Forbidden)
         ));
         let still_pending: bool = sqlx::query_scalar(
-            "SELECT accepted_at IS NULL FROM riviamigo.account_invitations WHERE id=$1",
+            "SELECT accepted_at IS NULL FROM odometrix.account_invitations WHERE id=$1",
         )
         .bind(invitation_id)
         .fetch_one(&pool)
@@ -3652,7 +3652,7 @@ mod tests {
             .await
             .expect("accept SSO invitation");
         let account: (Option<String>, String) =
-            sqlx::query_as("SELECT password_hash,auth_methods FROM riviamigo.users WHERE id=$1")
+            sqlx::query_as("SELECT password_hash,auth_methods FROM odometrix.users WHERE id=$1")
                 .bind(user_id)
                 .fetch_one(&pool)
                 .await
@@ -3660,7 +3660,7 @@ mod tests {
         assert!(account.0.is_none());
         assert_eq!(account.1, "sso");
         let linked_user: Uuid = sqlx::query_scalar(
-            "SELECT user_id FROM riviamigo.user_oidc_identities WHERE issuer=$1 AND subject=$2",
+            "SELECT user_id FROM odometrix.user_oidc_identities WHERE issuer=$1 AND subject=$2",
         )
         .bind(&wrong_identity.issuer)
         .bind(&wrong_identity.subject)
@@ -3669,7 +3669,7 @@ mod tests {
         .expect("linked identity");
         assert_eq!(linked_user, user_id);
         let role: String = sqlx::query_scalar(
-            "SELECT role FROM riviamigo.vehicle_memberships WHERE vehicle_id=$1 AND user_id=$2",
+            "SELECT role FROM odometrix.vehicle_memberships WHERE vehicle_id=$1 AND user_id=$2",
         )
         .bind(vehicle_id)
         .bind(user_id)
@@ -3678,7 +3678,7 @@ mod tests {
         .expect("viewer membership");
         assert_eq!(role, "viewer");
         let vehicle_settings: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.vehicle_user_settings WHERE vehicle_id=$1 AND user_id=$2",
+            "SELECT count(*) FROM odometrix.vehicle_user_settings WHERE vehicle_id=$1 AND user_id=$2",
         )
         .bind(vehicle_id)
         .bind(user_id)
@@ -3687,7 +3687,7 @@ mod tests {
         .expect("vehicle settings");
         assert_eq!(vehicle_settings, 1);
         let accepted_user: Uuid = sqlx::query_scalar(
-            "SELECT created_user_id FROM riviamigo.account_invitations WHERE id=$1 AND accepted_at IS NOT NULL",
+            "SELECT created_user_id FROM odometrix.account_invitations WHERE id=$1 AND accepted_at IS NOT NULL",
         )
         .bind(invitation_id)
         .fetch_one(&pool)
@@ -3695,7 +3695,7 @@ mod tests {
         .expect("accepted invitation");
         assert_eq!(accepted_user, user_id);
         let audit_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.security_events WHERE event_type='account_invitation_accepted' AND user_id=$1",
+            "SELECT count(*) FROM odometrix.security_events WHERE event_type='account_invitation_accepted' AND user_id=$1",
         )
         .bind(user_id)
         .fetch_one(&pool)
@@ -3722,7 +3722,7 @@ mod tests {
             .expect("create_pool");
         let email = format!("oidc_password_{}@example.com", Uuid::new_v4());
         let user_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.users(email,password_hash,role) \
+            "INSERT INTO odometrix.users(email,password_hash,role) \
              VALUES($1,NULL,'user') RETURNING id",
         )
         .bind(&email)
@@ -3730,7 +3730,7 @@ mod tests {
         .await
         .expect("seed passwordless user");
         sqlx::query(
-            "INSERT INTO riviamigo.user_oidc_identities(user_id,issuer,subject,email) \
+            "INSERT INTO odometrix.user_oidc_identities(user_id,issuer,subject,email) \
              VALUES($1,'https://issuer.example','linked-subject',$2)",
         )
         .bind(user_id)
@@ -3748,7 +3748,7 @@ mod tests {
             .expect("set initial password after OIDC reauthentication");
 
         let stored_hash: String =
-            sqlx::query_scalar("SELECT password_hash FROM riviamigo.users WHERE id=$1")
+            sqlx::query_scalar("SELECT password_hash FROM odometrix.users WHERE id=$1")
                 .bind(user_id)
                 .fetch_one(&pool)
                 .await
@@ -3756,7 +3756,7 @@ mod tests {
         verify_password("newrecoverypassword123", &stored_hash)
             .expect("new recovery password should verify");
         let active_refresh_sessions: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.refresh_tokens \
+            "SELECT count(*) FROM odometrix.refresh_tokens \
              WHERE user_id=$1 AND revoked_at IS NULL",
         )
         .bind(user_id)
@@ -3784,7 +3784,7 @@ mod tests {
         .await;
         assert!(matches!(result, Err(AppError::Forbidden)));
         let unexpected_mapping: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM riviamigo.user_oidc_identities WHERE subject=$1",
+            "SELECT count(*) FROM odometrix.user_oidc_identities WHERE subject=$1",
         )
         .bind(&different_identity.subject)
         .fetch_one(&pool)

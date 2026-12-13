@@ -238,7 +238,7 @@ pub async fn load_settings(pool: &PgPool, vehicle_id: Uuid) -> Result<OwnershipS
         "SELECT purchase_price_usd, purchase_date, purchase_odometer_mi, resale_value_usd, insurance_monthly_usd,
                 tire_set_cost_usd, gas_price_usd_per_gallon, projection_years, comparisons,
                 maintenance
-         FROM riviamigo.vehicle_ownership_settings
+         FROM odometrix.vehicle_ownership_settings
          WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
@@ -416,7 +416,7 @@ pub async fn save_settings(
     let maintenance = serde_json::to_value(&settings.maintenance)
         .map_err(|error| AppError::Internal(error.into()))?;
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_ownership_settings
+        "INSERT INTO odometrix.vehicle_ownership_settings
            (vehicle_id, purchase_price_usd, purchase_date, resale_value_usd,
             insurance_monthly_usd, tire_set_cost_usd, gas_price_usd_per_gallon,
             projection_years, comparisons, maintenance, purchase_odometer_mi,

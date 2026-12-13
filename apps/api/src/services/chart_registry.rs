@@ -9,9 +9,9 @@ pub const BUNDLED_CHART_BASELINE_REVISION: i32 = 5;
 const BUNDLED_CHART_DEFAULTS: &str = include_str!("../../charts/defaults.json");
 const RETIRED_BUNDLED_CHART_SLUGS: &[&str] = &["charge-session-curve"];
 const DELETE_RETIRED_BUNDLED_CHART_SQL: &str =
-    "DELETE FROM riviamigo.charts WHERE owner_id IS NULL AND slug = $1";
+    "DELETE FROM odometrix.charts WHERE owner_id IS NULL AND slug = $1";
 const UPSERT_BUNDLED_CHART_SQL: &str =
-    "INSERT INTO riviamigo.charts (owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision) VALUES (NULL,$1,$2,$3,TRUE,FALSE,$4,$5,$6) ON CONFLICT (slug) WHERE owner_id IS NULL DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,is_enabled=EXCLUDED.is_enabled,config=EXCLUDED.config,baseline_revision=EXCLUDED.baseline_revision,updated_at=NOW() WHERE COALESCE(riviamigo.charts.baseline_revision,0) < COALESCE(EXCLUDED.baseline_revision,0)";
+    "INSERT INTO odometrix.charts (owner_id,slug,name,description,is_default,is_locked,is_enabled,config,baseline_revision) VALUES (NULL,$1,$2,$3,TRUE,FALSE,$4,$5,$6) ON CONFLICT (slug) WHERE owner_id IS NULL DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,is_enabled=EXCLUDED.is_enabled,config=EXCLUDED.config,baseline_revision=EXCLUDED.baseline_revision,updated_at=NOW() WHERE COALESCE(odometrix.charts.baseline_revision,0) < COALESCE(EXCLUDED.baseline_revision,0)";
 
 /// Seed installation-wide chart rows without touching personal overrides.
 /// The JSON file is generated from the canonical dashboard package defaults.
@@ -58,7 +58,7 @@ mod tests {
         assert!(UPSERT_BUNDLED_CHART_SQL.contains("VALUES (NULL"));
         assert!(UPSERT_BUNDLED_CHART_SQL.contains("ON CONFLICT (slug) WHERE owner_id IS NULL"));
         assert!(UPSERT_BUNDLED_CHART_SQL.contains(
-            "COALESCE(riviamigo.charts.baseline_revision,0) < COALESCE(EXCLUDED.baseline_revision,0)"
+            "COALESCE(odometrix.charts.baseline_revision,0) < COALESCE(EXCLUDED.baseline_revision,0)"
         ));
         assert!(DELETE_RETIRED_BUNDLED_CHART_SQL.contains("owner_id IS NULL"));
         assert!(DELETE_RETIRED_BUNDLED_CHART_SQL.contains("slug = $1"));

@@ -20,7 +20,7 @@ async fn run() -> Result<()> {
 }
 
 async fn backfill_software_versions(pool: &PgPool) -> Result<()> {
-    let vehicles = sqlx::query_scalar!("SELECT id FROM riviamigo.vehicles")
+    let vehicles = sqlx::query_scalar!("SELECT id FROM odometrix.vehicles")
         .fetch_all(pool)
         .await?;
 
@@ -35,7 +35,7 @@ async fn rebuild_vehicle_versions(pool: &PgPool, vehicle_id: Uuid) -> Result<()>
     info!(%vehicle_id, "rebuilding software version history");
 
     sqlx::query!(
-        "DELETE FROM riviamigo.software_versions WHERE vehicle_id = $1",
+        "DELETE FROM odometrix.software_versions WHERE vehicle_id = $1",
         vehicle_id
     )
     .execute(pool)
@@ -64,7 +64,7 @@ async fn rebuild_vehicle_versions(pool: &PgPool, vehicle_id: Uuid) -> Result<()>
                 (current_version.take(), installed_at.take())
             {
                 sqlx::query!(
-                    r#"INSERT INTO riviamigo.software_versions
+                    r#"INSERT INTO odometrix.software_versions
                        (vehicle_id, version, installed_at, observed_until)
                        VALUES ($1, $2, $3, $4)"#,
                     vehicle_id,
@@ -83,7 +83,7 @@ async fn rebuild_vehicle_versions(pool: &PgPool, vehicle_id: Uuid) -> Result<()>
 
     if let (Some(version), Some(installed_at)) = (current_version, installed_at) {
         sqlx::query!(
-            r#"INSERT INTO riviamigo.software_versions
+            r#"INSERT INTO odometrix.software_versions
                (vehicle_id, version, installed_at, observed_until)
                VALUES ($1, $2, $3, NULL)"#,
             vehicle_id,

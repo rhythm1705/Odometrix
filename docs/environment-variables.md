@@ -24,19 +24,19 @@ Most installations need only `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `ALLOWED
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `RIVIAMIGO_IMAGE` | Unset | Complete image reference override, including an optional `@sha256:` digest. When set, it takes precedence over `RIVIAMIGO_IMAGE_REGISTRY` and `IMAGE_TAG`. |
-| `RIVIAMIGO_IMAGE_REGISTRY` | `ghcr.io/bballdavis` | Registry namespace containing the unified `riviamigo` image. |
+| `ODOMETRIX_IMAGE` | Unset | Complete image reference override, including an optional `@sha256:` digest. When set, it takes precedence over `ODOMETRIX_IMAGE_REGISTRY` and `IMAGE_TAG`. |
+| `ODOMETRIX_IMAGE_REGISTRY` | `ghcr.io/bballdavis` | Registry namespace containing the unified `riviamigo` image. |
 | `IMAGE_TAG` | `latest` | Image tag; use a Calendar Version for repeatable deployments. |
-| `RIVIAMIGO_ORIGIN_PORT` | `8080` | Host port mapped to the unified app container. Protect it with host firewall rules when using a remote gateway. |
-| `RIVIAMIGO_HOST_BIND_ADDRESS` | `127.0.0.1` | Docker host-side address for the published origin port. Prefer the loopback default or remove host publication when the gateway shares the Docker network. A non-loopback override needs an explicit firewall boundary. |
-| `RIVIAMIGO_BIND_ADDRESS` | `127.0.0.1` | Application listener address inside the container. It is not the Docker host publication address. |
-| `ALLOW_PUBLIC_ORIGIN_BIND` | `false` | Required, with the literal value `true`, before a non-loopback application `RIVIAMIGO_BIND_ADDRESS` is accepted. This is an explicit exposure opt-in, not a substitute for the authenticated gateway and firewall. |
+| `ODOMETRIX_ORIGIN_PORT` | `8080` | Host port mapped to the unified app container. Protect it with host firewall rules when using a remote gateway. |
+| `ODOMETRIX_HOST_BIND_ADDRESS` | `127.0.0.1` | Docker host-side address for the published origin port. Prefer the loopback default or remove host publication when the gateway shares the Docker network. A non-loopback override needs an explicit firewall boundary. |
+| `ODOMETRIX_BIND_ADDRESS` | `127.0.0.1` | Application listener address inside the container. It is not the Docker host publication address. |
+| `ALLOW_PUBLIC_ORIGIN_BIND` | `false` | Required, with the literal value `true`, before a non-loopback application `ODOMETRIX_BIND_ADDRESS` is accepted. This is an explicit exposure opt-in, not a substitute for the authenticated gateway and firewall. |
 | `ALLOW_INSECURE_LAN_HTTP_AUTH` | `false` | **LAN-only exception.** With the literal value `true`, permits non-Secure refresh cookies only when `ALLOW_PUBLIC_ORIGIN_BIND=true`, the API binds to an unspecified/private/loopback/link-local IP, and every `ALLOWED_ORIGINS` entry is an exact `http://` private/loopback/link-local IP literal. It rejects hostnames, public IPs, HTTPS/HTTP mixes, paths, and credentials. Browser credentials and telemetry can be intercepted; prefer HTTPS. |
-| `RIVIAMIGO_ENV_FILE` | `../.env` relative to `compose/docker-compose.yml` | Alternate dotenv file injected into the app container. For a downloaded Synology project, set this to `.env` in the Container Manager project settings. |
-| `RIVIAMIGO_DB_SOURCE` | `${RIVIAMIGO_DATA_DIR:-../data}/db` | Database volume source. Set to `riviamigo-db` for a Docker-managed volume on new installs. |
-| `RIVIAMIGO_REDIS_SOURCE` | `${RIVIAMIGO_DATA_DIR:-../data}/redis` | Redis volume source. Set to `riviamigo-redis` for a Docker-managed volume on new installs. |
-| `RIVIAMIGO_BACKUPS_SOURCE` | `${RIVIAMIGO_DATA_DIR:-../data}/backups` | Backup artifact volume source. Set to `riviamigo-backups` for a Docker-managed volume on new installs. |
-| `RIVIAMIGO_CACHE_SOURCE` | `${RIVIAMIGO_DATA_DIR:-../data}/cache` | Application cache volume source. Set to `riviamigo-cache` for a Docker-managed volume on new installs. |
+| `ODOMETRIX_ENV_FILE` | `../.env` relative to `compose/docker-compose.yml` | Alternate dotenv file injected into the app container. For a downloaded Synology project, set this to `.env` in the Container Manager project settings. |
+| `ODOMETRIX_DB_SOURCE` | `${ODOMETRIX_DATA_DIR:-../data}/db` | Database volume source. Set to `riviamigo-db` for a Docker-managed volume on new installs. |
+| `ODOMETRIX_REDIS_SOURCE` | `${ODOMETRIX_DATA_DIR:-../data}/redis` | Redis volume source. Set to `riviamigo-redis` for a Docker-managed volume on new installs. |
+| `ODOMETRIX_BACKUPS_SOURCE` | `${ODOMETRIX_DATA_DIR:-../data}/backups` | Backup artifact volume source. Set to `riviamigo-backups` for a Docker-managed volume on new installs. |
+| `ODOMETRIX_CACHE_SOURCE` | `${ODOMETRIX_DATA_DIR:-../data}/cache` | Application cache volume source. Set to `riviamigo-cache` for a Docker-managed volume on new installs. |
 
 ## Application security and runtime
 
@@ -45,16 +45,16 @@ Most installations need only `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `ALLOWED
 | `JWT_SECRET` | Generated and stored in PostgreSQL | RSA private signing key. If overridden, the public and age keys must also be supplied. |
 | `JWT_PUBLIC_KEY` | Generated and stored in PostgreSQL | RSA public verification key. Supply only as part of the complete three-key override. |
 | `AGE_ENCRYPTION_KEY` | Generated and stored in PostgreSQL | age X25519 identity used to encrypt provider credentials. Supply only as part of the complete three-key override. |
-| `RIVIAMIGO_SETUP_TOKEN` | Unset | One-time first-owner proof for production registration. Mutually exclusive with `RIVIAMIGO_SETUP_TOKEN_FILE`; must be at least 32 bytes. Known example placeholders are rejected. Keep this value out of shell history where possible. |
-| `RIVIAMIGO_SETUP_TOKEN_FILE` | Unset | File containing the one-time first-owner proof. Mutually exclusive with `RIVIAMIGO_SETUP_TOKEN`; one trailing line ending is accepted. Prefer a mounted secret file. |
-| `RIVIAMIGO_ENV` | `production` | Enables production configuration validation. Use `development` only for local development. |
+| `ODOMETRIX_SETUP_TOKEN` | Unset | One-time first-owner proof for production registration. Mutually exclusive with `ODOMETRIX_SETUP_TOKEN_FILE`; must be at least 32 bytes. Known example placeholders are rejected. Keep this value out of shell history where possible. |
+| `ODOMETRIX_SETUP_TOKEN_FILE` | Unset | File containing the one-time first-owner proof. Mutually exclusive with `ODOMETRIX_SETUP_TOKEN`; one trailing line ending is accepted. Prefer a mounted secret file. |
+| `ODOMETRIX_ENV` | `production` | Enables production configuration validation. Use `development` only for local development. |
 | `PORT` | `3001` | Internal API listener port. The unified production nginx expects `3001`. |
 | `RUST_LOG` | `info,tower_http=warn` | Rust tracing filter. Structured `[riviamigo][LEVEL]` key-value logs are written to stdout. `info` is the quiet default; use `riviamigo_api=debug,info` for the decision trail and `riviamigo_api=trace,info` for per-frame detail. See [Logging conventions](./architecture/logging.md). |
 | `TZ` | UTC | Docker/container timezone used by nginx and other runtime processes. This does not control Odometrix’s user-facing application timezone, which is configured in Settings → Units. |
-| `COOKIE_INSECURE` | Unset; `true` in `compose/docker-compose.dev.yml` | Strict local-development-only boolean for non-Secure refresh cookies. `true` enables it in `RIVIAMIGO_ENV=development`; `false` keeps cookies Secure; production rejects the variable when explicitly set. It is required when the local/test browser origin is plain HTTP, otherwise refresh after a page reload can appear as a logout. Use `ALLOW_INSECURE_LAN_HTTP_AUTH=true` only for the separately documented trusted-LAN production exception. |
-| `RIVIAMIGO_RIVIAN_WORKERS_ENABLED` | `true` | Runs the background Rivian connection: live vehicle data, charge history sync, and artwork repair. Set `false` on a second server that holds a copy of the same data, such as a development copy of production, so two servers never poll one Rivian account. Pages still load recorded data. To pause a single vehicle instead, use its pause button in **Settings > Vehicles**. |
+| `COOKIE_INSECURE` | Unset; `true` in `compose/docker-compose.dev.yml` | Strict local-development-only boolean for non-Secure refresh cookies. `true` enables it in `ODOMETRIX_ENV=development`; `false` keeps cookies Secure; production rejects the variable when explicitly set. It is required when the local/test browser origin is plain HTTP, otherwise refresh after a page reload can appear as a logout. Use `ALLOW_INSECURE_LAN_HTTP_AUTH=true` only for the separately documented trusted-LAN production exception. |
+| `ODOMETRIX_RIVIAN_WORKERS_ENABLED` | `true` | Runs the background Rivian connection: live vehicle data, charge history sync, and artwork repair. Set `false` on a second server that holds a copy of the same data, such as a development copy of production, so two servers never poll one Rivian account. Pages still load recorded data. To pause a single vehicle instead, use its pause button in **Settings > Vehicles**. |
 | `VEHICLE_IMAGE_CACHE_DIR` | Platform cache directory; `/data/cache/riviamigo/vehicle-images` in the production image | Persistent local artwork mirror. Standard Compose does not need to set it. |
-| `RIVIAMIGO_DATA_DIR` | `../data` relative to `compose/docker-compose.yml` | Overrides the host directory used for PostgreSQL, Redis, backups, and cache data. Primarily useful for isolated verification stacks. |
+| `ODOMETRIX_DATA_DIR` | `../data` relative to `compose/docker-compose.yml` | Overrides the host directory used for PostgreSQL, Redis, backups, and cache data. Primarily useful for isolated verification stacks. |
 | `BACKUP_DRIVER` | `pg_dump` | Recovery-package database exporter. Other values are rejected for full recovery packages. |
 | `BACKUP_ARTIFACT_DIR` | `/backups` | Directory containing generated, imported, safety, and restore-job recovery artifacts. Keep it on persistent storage with capacity for the uploaded package plus a required safety backup. |
 | `BACKUP_POLL_INTERVAL_SECONDS` | `60` | Number of seconds between backup-scheduler checks. |
@@ -116,30 +116,30 @@ and password login on. Automatic SSO starts are off by default.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `RIVIAMIGO_OIDC_ENABLED` | Database/default `false` | Show and enable the OIDC SSO login flow. |
-| `RIVIAMIGO_PASSWORD_LOGIN_ENABLED` | Database/default `true` | Keep the local password form and password endpoint available. Set `false` only after testing SSO and recording break-glass recovery. |
-| `RIVIAMIGO_OIDC_AUTO_LOGIN` | Database/default `false` | Automatically start SSO from the login page when the provider is ready, regardless of the password-login setting. A failed or cancelled callback stays on the login page for a manual retry. |
-| `RIVIAMIGO_OIDC_ISSUER_URL` | Database/unset | OIDC issuer URL used for discovery and token validation. The runtime requires an absolute HTTPS URL. |
-| `RIVIAMIGO_OIDC_PUBLIC_BASE_URL` | Database/unset | Public HTTPS base URL used to derive the exact `/v1/auth/oidc/callback` redirect URI. |
-| `RIVIAMIGO_OIDC_CLIENT_ID` | Database/unset | Confidential OIDC client identifier. |
-| `RIVIAMIGO_OIDC_CLIENT_SECRET` | Database/unset | Client secret override. Mutually exclusive with `_FILE`; never returned by the API. |
-| `RIVIAMIGO_OIDC_CLIENT_SECRET_FILE` | Unset | Optional overlay-only path to a mounted file containing the client secret. Mutually exclusive with the direct secret variable; the standard Compose file does not mount this path, so setting it without the overlay fails startup. The supplied OIDC secret Compose overlay sets it automatically. |
-| `RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE` | Unset | Optional overlay-only host file consumed by `compose/docker-compose.oidc-secret.yml`. Compose also passes this non-secret path through the shared dotenv environment, but Odometrix does not read it; setting it without the overlay is inert. |
-| `RIVIAMIGO_OIDC_BUTTON_LABEL` | `Sign in with SSO` | Text shown on the SSO button. |
-| `RIVIAMIGO_OIDC_SCOPES` | `openid email profile` | Space-separated provider scopes. `openid` is mandatory; Odometrix rejects or hides an OIDC configuration that omits it. |
-| `RIVIAMIGO_OIDC_TOKEN_AUTH_METHOD` | `auto` | Token endpoint authentication: `auto`, `client_secret_basic`, or `client_secret_post`. |
-| `RIVIAMIGO_OIDC_AUTO_SIGNUP` | Database/default `false` | Permit a qualifying new OIDC identity to create a basic user. |
-| `RIVIAMIGO_OIDC_AUTO_LINK_VERIFIED_EMAIL` | Database/default `false` | Permit a verified provider email to link to one matching existing account. With no domain or extra claim restriction, any verified email domain from this provider qualifies. |
-| `RIVIAMIGO_OIDC_ALLOWED_EMAIL_DOMAINS` | Database/unset | Optional comma-separated, case-insensitive email domains allowed by auto-link/auto-signup policy. Unset accepts all verified email domains. |
-| `RIVIAMIGO_OIDC_REQUIRED_CLAIM_NAME` | Database/unset | Optional exact claim name required for OIDC login. Must be set together with the claim value. |
-| `RIVIAMIGO_OIDC_REQUIRED_CLAIM_VALUE` | Database/unset | Optional exact value for the required claim. Must be set together with the claim name. |
+| `ODOMETRIX_OIDC_ENABLED` | Database/default `false` | Show and enable the OIDC SSO login flow. |
+| `ODOMETRIX_PASSWORD_LOGIN_ENABLED` | Database/default `true` | Keep the local password form and password endpoint available. Set `false` only after testing SSO and recording break-glass recovery. |
+| `ODOMETRIX_OIDC_AUTO_LOGIN` | Database/default `false` | Automatically start SSO from the login page when the provider is ready, regardless of the password-login setting. A failed or cancelled callback stays on the login page for a manual retry. |
+| `ODOMETRIX_OIDC_ISSUER_URL` | Database/unset | OIDC issuer URL used for discovery and token validation. The runtime requires an absolute HTTPS URL. |
+| `ODOMETRIX_OIDC_PUBLIC_BASE_URL` | Database/unset | Public HTTPS base URL used to derive the exact `/v1/auth/oidc/callback` redirect URI. |
+| `ODOMETRIX_OIDC_CLIENT_ID` | Database/unset | Confidential OIDC client identifier. |
+| `ODOMETRIX_OIDC_CLIENT_SECRET` | Database/unset | Client secret override. Mutually exclusive with `_FILE`; never returned by the API. |
+| `ODOMETRIX_OIDC_CLIENT_SECRET_FILE` | Unset | Optional overlay-only path to a mounted file containing the client secret. Mutually exclusive with the direct secret variable; the standard Compose file does not mount this path, so setting it without the overlay fails startup. The supplied OIDC secret Compose overlay sets it automatically. |
+| `ODOMETRIX_OIDC_CLIENT_SECRET_SOURCE` | Unset | Optional overlay-only host file consumed by `compose/docker-compose.oidc-secret.yml`. Compose also passes this non-secret path through the shared dotenv environment, but Odometrix does not read it; setting it without the overlay is inert. |
+| `ODOMETRIX_OIDC_BUTTON_LABEL` | `Sign in with SSO` | Text shown on the SSO button. |
+| `ODOMETRIX_OIDC_SCOPES` | `openid email profile` | Space-separated provider scopes. `openid` is mandatory; Odometrix rejects or hides an OIDC configuration that omits it. |
+| `ODOMETRIX_OIDC_TOKEN_AUTH_METHOD` | `auto` | Token endpoint authentication: `auto`, `client_secret_basic`, or `client_secret_post`. |
+| `ODOMETRIX_OIDC_AUTO_SIGNUP` | Database/default `false` | Permit a qualifying new OIDC identity to create a basic user. |
+| `ODOMETRIX_OIDC_AUTO_LINK_VERIFIED_EMAIL` | Database/default `false` | Permit a verified provider email to link to one matching existing account. With no domain or extra claim restriction, any verified email domain from this provider qualifies. |
+| `ODOMETRIX_OIDC_ALLOWED_EMAIL_DOMAINS` | Database/unset | Optional comma-separated, case-insensitive email domains allowed by auto-link/auto-signup policy. Unset accepts all verified email domains. |
+| `ODOMETRIX_OIDC_REQUIRED_CLAIM_NAME` | Database/unset | Optional exact claim name required for OIDC login. Must be set together with the claim value. |
+| `ODOMETRIX_OIDC_REQUIRED_CLAIM_VALUE` | Database/unset | Optional exact value for the required claim. Must be set together with the claim name. |
 
 The first-owner setup proof remains required for a new production installation.
 For recovery, remove malformed or stale OIDC overrides from the root `.env`,
-including any `RIVIAMIGO_OIDC_CLIENT_SECRET_FILE` and
-`RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE` values, then set
-`RIVIAMIGO_PASSWORD_LOGIN_ENABLED=true` and
-`RIVIAMIGO_OIDC_ENABLED=false`. Recreate only the app container without
+including any `ODOMETRIX_OIDC_CLIENT_SECRET_FILE` and
+`ODOMETRIX_OIDC_CLIENT_SECRET_SOURCE` values, then set
+`ODOMETRIX_PASSWORD_LOGIN_ENABLED=true` and
+`ODOMETRIX_OIDC_ENABLED=false`. Recreate only the app container without
 including the optional OIDC secret overlay: committed startup code parses OIDC
 environment values before the application can serve the recovery login. Repair
 and test the provider as a local super-user, remove the temporary overrides,
@@ -216,9 +216,9 @@ These values do not change the standard production topology.
 | `DEV_DATABASE_READY_TIMEOUT_SECONDS` | `600` | Maximum wait for TimescaleDB startup or crash recovery before `pnpm dev:stack` fails. Minimum `60`. |
 | `DEV_CARGO_BUILD_JOBS` | `4` on Windows; unused elsewhere | Maximum concurrent Cargo jobs while Windows `pnpm dev:stack` builds the API and restore supervisor. Set a positive integer to override. |
 | `COMPOSE_PROJECT_NAME` | `riviamigo` | Optional general Compose project-name override used when `DEV_COMPOSE_PROJECT_NAME` is unset. Use a unique value for deliberate checkout isolation. |
-| `VITE_RIVIAMIGO_API_BASE_URL` | Current browser origin in production | Preferred frontend API base URL override. |
-| `VITE_RIVIAMIGO_DEV_API_KEY` | Unset | Development-only integration key used by supported local tooling. |
-| `VITE_RIVIAMIGO_RUN_LIVE_CONTRACT` | `0` | Enables explicitly requested live frontend contract tests. |
+| `VITE_ODOMETRIX_API_BASE_URL` | Current browser origin in production | Preferred frontend API base URL override. |
+| `VITE_ODOMETRIX_DEV_API_KEY` | Unset | Development-only integration key used by supported local tooling. |
+| `VITE_ODOMETRIX_RUN_LIVE_CONTRACT` | `0` | Enables explicitly requested live frontend contract tests. |
 | `VITE_API_URL` | Unset | Legacy frontend API URL compatibility override. |
 | `VITE_WS_URL` | Unset | Legacy frontend websocket URL compatibility override. |
 | `VITE_PWA_DISABLED` | Unset | Build-time escape hatch. `true` produces a web build that unregisters the installed-app service worker instead of registering it. See [Installable app and offline browsing](./frontend/pwa.md). |

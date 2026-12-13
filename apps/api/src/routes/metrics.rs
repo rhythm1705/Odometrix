@@ -966,7 +966,7 @@ async fn summary_value(
     let value = match metric {
         "total_miles" => sqlx::query_scalar(
             "SELECT COALESCE(SUM(distance_miles), 0)::float8
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3
                AND distance_miles > 0",
         )
@@ -977,7 +977,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "total_trips" => sqlx::query_scalar(
-            "SELECT COUNT(*)::float8 FROM riviamigo.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
+            "SELECT COUNT(*)::float8 FROM odometrix.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
         )
         .bind(vid)
         .bind(from)
@@ -986,7 +986,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "trip_miles" => sqlx::query_scalar(
-            "SELECT COALESCE(SUM(distance_miles), 0)::float8 FROM riviamigo.trips
+            "SELECT COALESCE(SUM(distance_miles), 0)::float8 FROM odometrix.trips
              WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3
                AND distance_miles > 0",
         )
@@ -997,7 +997,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "energy_charged" => sqlx::query_scalar(
-            "SELECT COALESCE(SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)), 0)::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
+            "SELECT COALESCE(SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)), 0)::float8 FROM odometrix.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
         )
         .bind(vid)
         .bind(from)
@@ -1006,7 +1006,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "charging_sessions" => sqlx::query_scalar(
-            "SELECT COUNT(*)::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
+            "SELECT COUNT(*)::float8 FROM odometrix.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
         )
         .bind(vid)
         .bind(from)
@@ -1015,7 +1015,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "total_cost" => sqlx::query_scalar(
-            "SELECT COALESCE(SUM(cost_usd), 0)::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
+            "SELECT COALESCE(SUM(cost_usd), 0)::float8 FROM odometrix.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
         )
         .bind(vid)
         .bind(from)
@@ -1024,7 +1024,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "avg_session_energy" => sqlx::query_scalar(
-            "SELECT AVG(COALESCE(kwh_added, energy_added_wh / 1000.0))::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
+            "SELECT AVG(COALESCE(kwh_added, energy_added_wh / 1000.0))::float8 FROM odometrix.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
         )
         .bind(vid)
         .bind(from)
@@ -1037,7 +1037,7 @@ async fn summary_value(
                 $3 AS ts,
                 SUM(distance_miles)::float8 AS total_distance_miles,
                 SUM(distance_miles * efficiency_wh_per_mile)::float8 AS weighted_efficiency_wh_mi
-             FROM riviamigo.trips
+             FROM odometrix.trips
               WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3
                AND efficiency_wh_per_mile IS NOT NULL
                AND distance_miles > 0",
@@ -1054,7 +1054,7 @@ async fn summary_value(
             )
         }),
         "avg_gross_efficiency" => sqlx::query_scalar(
-            "SELECT CASE WHEN SUM(distance_miles) > 0 THEN SUM(energy_wh + COALESCE(regen_wh, 0)) / SUM(distance_miles) ELSE NULL END FROM riviamigo.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND energy_wh IS NOT NULL AND distance_miles > 0",
+            "SELECT CASE WHEN SUM(distance_miles) > 0 THEN SUM(energy_wh + COALESCE(regen_wh, 0)) / SUM(distance_miles) ELSE NULL END FROM odometrix.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND energy_wh IS NOT NULL AND distance_miles > 0",
         )
         .bind(vid)
         .bind(from)
@@ -1066,7 +1066,7 @@ async fn summary_value(
             "SELECT CASE WHEN SUM(duration_seconds) > 0
                     THEN SUM(outside_temp_c * duration_seconds) / SUM(duration_seconds)
                     ELSE NULL END::float8
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3
                AND outside_temp_c IS NOT NULL AND duration_seconds > 0",
         )
@@ -1077,7 +1077,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "avg_trip_duration" => sqlx::query_scalar(
-            "SELECT AVG(duration_seconds / 60.0)::float8 FROM riviamigo.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND duration_seconds IS NOT NULL",
+            "SELECT AVG(duration_seconds / 60.0)::float8 FROM odometrix.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND duration_seconds IS NOT NULL",
         )
         .bind(vid)
         .bind(from)
@@ -1103,51 +1103,51 @@ fn summary_series(
         let sql = match metric {
             "total_miles" | "trip_miles" =>
                 "SELECT started_at AS ts, distance_miles::float8 AS value
-                 FROM riviamigo.trips
+                 FROM odometrix.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  ORDER BY started_at, id",
             "total_trips" =>
                 "SELECT started_at AS ts, 1.0::float8 AS value
-                 FROM riviamigo.trips
+                 FROM odometrix.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  ORDER BY started_at, id",
             "energy_charged" | "avg_session_energy" =>
                 "SELECT started_at AS ts, COALESCE(kwh_added, energy_added_wh / 1000.0)::float8 AS value
-                 FROM riviamigo.charge_sessions
+                 FROM odometrix.charge_sessions
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  ORDER BY started_at, id",
             "charging_sessions" =>
                 "SELECT started_at AS ts, 1.0::float8 AS value
-                 FROM riviamigo.charge_sessions
+                 FROM odometrix.charge_sessions
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  ORDER BY started_at, id",
             "total_cost" =>
                 "SELECT started_at AS ts, cost_usd::float8 AS value
-                 FROM riviamigo.charge_sessions
+                 FROM odometrix.charge_sessions
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  ORDER BY started_at, id",
             "avg_efficiency" =>
                 "SELECT started_at AS ts, efficiency_wh_per_mile::float8 AS value
-                 FROM riviamigo.trips
+                 FROM odometrix.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  AND efficiency_wh_per_mile IS NOT NULL AND distance_miles > 0
                  ORDER BY started_at, id",
             "avg_gross_efficiency" =>
                 "SELECT started_at AS ts,
                         (energy_wh + COALESCE(regen_wh, 0)) / NULLIF(distance_miles, 0)::float8 AS value
-                 FROM riviamigo.trips
+                 FROM odometrix.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  AND energy_wh IS NOT NULL AND distance_miles > 0
                  ORDER BY started_at, id",
             "avg_outside_temp_c" =>
                 "SELECT started_at AS ts, outside_temp_c::float8 AS value
-                 FROM riviamigo.trips
+                 FROM odometrix.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  AND outside_temp_c IS NOT NULL
                  ORDER BY started_at, id",
             "avg_trip_duration" =>
                 "SELECT started_at AS ts, (duration_seconds / 60.0)::float8 AS value
-                 FROM riviamigo.trips
+                 FROM odometrix.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  AND duration_seconds IS NOT NULL
                  ORDER BY started_at, id",
@@ -1175,7 +1175,7 @@ fn summary_series(
              WHERE vehicle_id = $1 AND day >= $2 AND day <= $3
              UNION ALL
              SELECT date_trunc('day', started_at) AS ts, SUM(distance_miles)::float8 AS value
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              AND NOT EXISTS (
                SELECT 1 FROM timeseries.odometer_daily
@@ -1187,37 +1187,37 @@ fn summary_series(
         }
         "total_trips" => format!(
             "SELECT {summary_bucket_expr} AS ts, COUNT(*)::float8 AS value
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              GROUP BY 1 ORDER BY 1"
         ),
         "trip_miles" => format!(
             "SELECT {summary_bucket_expr} AS ts, SUM(distance_miles)::float8 AS value
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              GROUP BY 1 ORDER BY 1"
         ),
         "energy_charged" => format!(
             "SELECT {summary_bucket_expr} AS ts, SUM(COALESCE(kwh_added, energy_added_wh / 1000.0))::float8 AS value
-             FROM riviamigo.charge_sessions
+             FROM odometrix.charge_sessions
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              GROUP BY 1 ORDER BY 1"
         ),
         "charging_sessions" => format!(
             "SELECT {summary_bucket_expr} AS ts, COUNT(*)::float8 AS value
-             FROM riviamigo.charge_sessions
+             FROM odometrix.charge_sessions
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              GROUP BY 1 ORDER BY 1"
         ),
         "total_cost" => format!(
             "SELECT {summary_bucket_expr} AS ts, SUM(cost_usd)::float8 AS value
-             FROM riviamigo.charge_sessions
+             FROM odometrix.charge_sessions
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              GROUP BY 1 ORDER BY 1"
         ),
         "avg_session_energy" => format!(
             "SELECT {summary_bucket_expr} AS ts, AVG(COALESCE(kwh_added, energy_added_wh / 1000.0))::float8 AS value
-             FROM riviamigo.charge_sessions
+             FROM odometrix.charge_sessions
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              GROUP BY 1 ORDER BY 1"
         ),
@@ -1225,7 +1225,7 @@ fn summary_series(
             "SELECT {summary_bucket_expr} AS ts,
                     SUM(distance_miles)::float8 AS total_distance_miles,
                     SUM(distance_miles * efficiency_wh_per_mile)::float8 AS weighted_efficiency_wh_mi
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              AND efficiency_wh_per_mile IS NOT NULL
              AND distance_miles > 0
@@ -1234,7 +1234,7 @@ fn summary_series(
         "avg_gross_efficiency" => format!(
             "SELECT {summary_bucket_expr} AS ts,
                     (SUM(energy_wh + COALESCE(regen_wh, 0)) / NULLIF(SUM(distance_miles), 0))::float8 AS value
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              AND energy_wh IS NOT NULL AND distance_miles > 0
              GROUP BY 1 ORDER BY 1"
@@ -1244,14 +1244,14 @@ fn summary_series(
                     CASE WHEN SUM(duration_seconds) > 0
                          THEN SUM(outside_temp_c * duration_seconds) / SUM(duration_seconds)
                          ELSE NULL END::float8 AS value
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              AND outside_temp_c IS NOT NULL AND duration_seconds > 0
              GROUP BY 1 ORDER BY 1"
         ),
         "avg_trip_duration" => format!(
             "SELECT {summary_bucket_expr} AS ts, AVG(duration_seconds / 60.0)::float8 AS value
-             FROM riviamigo.trips
+             FROM odometrix.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              AND duration_seconds IS NOT NULL
              GROUP BY 1 ORDER BY 1"
@@ -1281,7 +1281,7 @@ fn is_trip_metric(metric: &str) -> bool {
 
 fn filtered_trip_scope() -> String {
     format!(
-        "WITH filtered_trips AS (SELECT t.* FROM riviamigo.trips t \
+        "WITH filtered_trips AS (SELECT t.* FROM odometrix.trips t \
          WHERE t.vehicle_id=$1 AND t.started_at >= $2 AND t.started_at <= $3{}) ",
         sql_predicate("t", 4, 5, 6)
     )

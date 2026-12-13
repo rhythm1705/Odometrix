@@ -104,7 +104,7 @@ pub async fn load_charge_readings(
                      AND power_kw NOT IN ('NaN', 'Infinity', '-Infinity')
                    UNION ALL
                    SELECT ts, power_kw, 1 AS precedence
-                   FROM riviamigo.rivian_charge_curve_points
+                   FROM odometrix.rivian_charge_curve_points
                    WHERE vehicle_id = $1 AND charge_session_id = $4
                      AND power_kw NOT IN ('NaN', 'Infinity', '-Infinity')
                ) graph

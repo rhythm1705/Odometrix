@@ -92,4 +92,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Restore registered release checkpoint
         shell: pwsh
-        run: pnpm verify:restore-compatibility -- --package $env:RIVIAMIGO_RESTORE_FIXTURE --source-build
+        run: pnpm verify:restore-compatibility -- --package $env:ODOMETRIX_RESTORE_FIXTURE --source-build

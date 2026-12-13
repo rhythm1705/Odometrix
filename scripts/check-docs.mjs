@@ -394,16 +394,16 @@ function checkProductionDeploymentContract() {
   const nginxConfig = readFile("compose/nginx/nginx.conf");
   const compactEnv = readFile("compose/.env.example");
 
-  if (/^RIVIAMIGO_SETUP_TOKEN=/m.test(compactEnv)) {
+  if (/^ODOMETRIX_SETUP_TOKEN=/m.test(compactEnv)) {
     fail("compact production env must not ship an active first-owner setup token");
   }
 
   for (const requiredSnippet of [
-    '"${RIVIAMIGO_HOST_BIND_ADDRESS:-127.0.0.1}:${RIVIAMIGO_ORIGIN_PORT:-8080}:8080"',
+    '"${ODOMETRIX_HOST_BIND_ADDRESS:-127.0.0.1}:${ODOMETRIX_ORIGIN_PORT:-8080}:8080"',
     "ghcr.io/rhythm1705}/odometrix:${IMAGE_TAG:-latest}",
-    "RIVIAMIGO_DB_SOURCE",
-    "RIVIAMIGO_BACKUPS_SOURCE",
-    "RIVIAMIGO_CACHE_SOURCE",
+    "ODOMETRIX_DB_SOURCE",
+    "ODOMETRIX_BACKUPS_SOURCE",
+    "ODOMETRIX_CACHE_SOURCE",
     "start_period: 300s",
     "redis:",
   ]) {

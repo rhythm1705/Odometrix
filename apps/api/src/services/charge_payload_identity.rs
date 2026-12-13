@@ -20,16 +20,16 @@ const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
 const RETENTION_RECONCILE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const RETENTION_RECONCILE_BATCH_SIZE: i64 = 1_000;
 const DROP_PENDING_INDEX_SQL: &str =
-    "DROP INDEX CONCURRENTLY IF EXISTS riviamigo.rivian_charge_payloads_identity_pending_idx";
+    "DROP INDEX CONCURRENTLY IF EXISTS odometrix.rivian_charge_payloads_identity_pending_idx";
 const DROP_PENDING_INDEX_LOCKING_SQL: &str =
-    "DROP INDEX IF EXISTS riviamigo.rivian_charge_payloads_identity_pending_idx";
+    "DROP INDEX IF EXISTS odometrix.rivian_charge_payloads_identity_pending_idx";
 const CREATE_PENDING_INDEX_SQL: &str =
     "CREATE INDEX CONCURRENTLY IF NOT EXISTS rivian_charge_payloads_identity_pending_idx
-     ON riviamigo.rivian_charge_payloads (captured_at, id)
+     ON odometrix.rivian_charge_payloads (captured_at, id)
      WHERE payload_fingerprint IS NULL";
 const CREATE_PENDING_INDEX_LOCKING_SQL: &str =
     "CREATE INDEX IF NOT EXISTS rivian_charge_payloads_identity_pending_idx
-     ON riviamigo.rivian_charge_payloads (captured_at, id)
+     ON odometrix.rivian_charge_payloads (captured_at, id)
      WHERE payload_fingerprint IS NULL";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -292,17 +292,17 @@ async fn process_batch(pool: &PgPool, batch_size: i64) -> Result<(i64, i64)> {
         r#"WITH pending AS MATERIALIZED (
                SELECT id, vehicle_id, operation, rivian_transaction_id,
                       rivian_vehicle_id, payload
-               FROM riviamigo.rivian_charge_payloads
+               FROM odometrix.rivian_charge_payloads
                WHERE payload_fingerprint IS NULL
                ORDER BY captured_at ASC, id ASC
                FOR UPDATE SKIP LOCKED
                LIMIT $1
            ), hashed AS MATERIALIZED (
                SELECT pending.*,
-                      riviamigo.charge_payload_fingerprint(pending.payload) AS fingerprint
+                      odometrix.charge_payload_fingerprint(pending.payload) AS fingerprint
                FROM pending
            ), updated AS (
-               UPDATE riviamigo.rivian_charge_payloads payload
+               UPDATE odometrix.rivian_charge_payloads payload
                SET payload_fingerprint = hashed.fingerprint
                FROM hashed
                WHERE payload.id = hashed.id
@@ -311,14 +311,14 @@ async fn process_batch(pool: &PgPool, batch_size: i64) -> Result<(i64, i64)> {
                          payload.rivian_transaction_id, payload.rivian_vehicle_id,
                          payload.payload_fingerprint
            ), inserted AS (
-               INSERT INTO riviamigo.rivian_charge_payload_identities (
+               INSERT INTO odometrix.rivian_charge_payload_identities (
                    identity_key,
                    vehicle_id,
                    operation,
                    payload_fingerprint,
                    canonical_payload_id
                )
-               SELECT riviamigo.charge_payload_identity_key(
+               SELECT odometrix.charge_payload_identity_key(
                           updated.vehicle_id,
                           updated.operation,
                           updated.rivian_transaction_id,
@@ -342,7 +342,7 @@ async fn process_batch(pool: &PgPool, batch_size: i64) -> Result<(i64, i64)> {
     .await?;
 
     sqlx::query(
-        "UPDATE riviamigo.charge_payload_identity_backfill_status
+        "UPDATE odometrix.charge_payload_identity_backfill_status
          SET status = 'running',
              rows_scanned = rows_scanned + $1,
              fingerprints_filled = fingerprints_filled + $1,
@@ -373,8 +373,8 @@ pub(crate) async fn reconcile_retained_payload_references(
     let (identities_cleared, aliases_cleared): (i64, i64) = sqlx::query_as(
         r#"WITH orphaned_identities AS MATERIALIZED (
                SELECT identity.identity_key, identity.canonical_payload_id
-               FROM riviamigo.rivian_charge_payload_identities identity
-               LEFT JOIN riviamigo.rivian_charge_payloads payload
+               FROM odometrix.rivian_charge_payload_identities identity
+               LEFT JOIN odometrix.rivian_charge_payloads payload
                  ON payload.id = identity.canonical_payload_id
                WHERE identity.canonical_payload_id IS NOT NULL
                  AND payload.id IS NULL
@@ -383,8 +383,8 @@ pub(crate) async fn reconcile_retained_payload_references(
                LIMIT $1
            ), orphaned_aliases AS MATERIALIZED (
                SELECT alias.charge_session_id, alias.external_id
-               FROM riviamigo.charge_session_external_aliases alias
-               LEFT JOIN riviamigo.rivian_charge_payloads payload
+               FROM odometrix.charge_session_external_aliases alias
+               LEFT JOIN odometrix.rivian_charge_payloads payload
                  ON payload.id = alias.latest_payload_id
                WHERE alias.latest_payload_id IS NOT NULL
                  AND payload.id IS NULL
@@ -392,13 +392,13 @@ pub(crate) async fn reconcile_retained_payload_references(
                FOR UPDATE OF alias SKIP LOCKED
                LIMIT $2
            ), cleared_identities AS (
-               UPDATE riviamigo.rivian_charge_payload_identities identity
+               UPDATE odometrix.rivian_charge_payload_identities identity
                SET canonical_payload_id = NULL
                FROM orphaned_identities orphaned
                WHERE identity.identity_key = orphaned.identity_key
                RETURNING 1
            ), cleared_aliases AS (
-               UPDATE riviamigo.charge_session_external_aliases alias
+               UPDATE odometrix.charge_session_external_aliases alias
                SET latest_payload_id = NULL,
                    latest_payload_captured_at = NULL
                FROM orphaned_aliases orphaned
@@ -436,7 +436,7 @@ pub(crate) async fn reconcile_retained_payload_references(
 async fn pending_count(pool: &PgPool) -> Result<i64> {
     Ok(sqlx::query_scalar(
         "SELECT COUNT(*)::bigint
-         FROM riviamigo.rivian_charge_payloads
+         FROM odometrix.rivian_charge_payloads
          WHERE payload_fingerprint IS NULL",
     )
     .fetch_one(pool)
@@ -445,7 +445,7 @@ async fn pending_count(pool: &PgPool) -> Result<i64> {
 
 async fn mark_started(pool: &PgPool) -> Result<()> {
     sqlx::query(
-        "UPDATE riviamigo.charge_payload_identity_backfill_status
+        "UPDATE odometrix.charge_payload_identity_backfill_status
          SET status = 'running',
              last_error = NULL,
              started_at = now(),
@@ -462,7 +462,7 @@ async fn mark_started(pool: &PgPool) -> Result<()> {
 
 async fn mark_complete(pool: &PgPool) -> Result<()> {
     sqlx::query(
-        "UPDATE riviamigo.charge_payload_identity_backfill_status
+        "UPDATE odometrix.charge_payload_identity_backfill_status
          SET status = 'complete',
              last_error = NULL,
              completed_at = COALESCE(completed_at, now()),
@@ -478,7 +478,7 @@ async fn mark_complete(pool: &PgPool) -> Result<()> {
 
 async fn mark_error(pool: &PgPool, error: &str) -> Result<()> {
     sqlx::query(
-        "UPDATE riviamigo.charge_payload_identity_backfill_status
+        "UPDATE odometrix.charge_payload_identity_backfill_status
          SET status = 'error',
              last_error = $1,
              heartbeat_at = now(),

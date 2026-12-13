@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO odometrix.geofences\n           (user_id, name, latitude, longitude, radius_m, address_id, is_home, is_work, cost_profile_id)\n           VALUES ($1, $2, $3, $4, $5, $6, true, false, $7)\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "geofences",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e51264477b70192dfbce2ce9d4dd4f27b36cad19ae5f6679fad0c1d0c203232b"
+}

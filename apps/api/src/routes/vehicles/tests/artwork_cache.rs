@@ -8,7 +8,7 @@ async fn vehicle_images_ignore_foreign_and_unidentified_legacy_cache_entries() {
         .expect("test database");
     let mut tx = pool.begin().await.expect("test transaction");
     let user_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO riviamigo.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
+    sqlx::query("INSERT INTO odometrix.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
         .bind(user_id)
         .bind(format!("artwork-{user_id}@example.com"))
         .execute(&mut *tx)
@@ -25,7 +25,7 @@ async fn vehicle_images_ignore_foreign_and_unidentified_legacy_cache_entries() {
         let vehicle_id = Uuid::new_v4();
         let provider_id = format!("provider-{vehicle_id}");
         sqlx::query(
-            "INSERT INTO riviamigo.vehicles (id, user_id, rivian_vehicle_id, model, color)
+            "INSERT INTO odometrix.vehicles (id, user_id, rivian_vehicle_id, model, color)
              VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(vehicle_id)
@@ -57,7 +57,7 @@ async fn vehicle_images_ignore_foreign_and_unidentified_legacy_cache_entries() {
             }
             for (image_paint, metadata) in entries {
                 sqlx::query(
-                    "INSERT INTO riviamigo.vehicle_images
+                    "INSERT INTO odometrix.vehicle_images
                      (vehicle_id, placement, design, size, url, metadata, overlays)
                      VALUES ($1, $2, 'light', 'large', $3, $4, $5)",
                 )
@@ -96,7 +96,7 @@ async fn insert_artwork_test_vehicle(
 ) -> Uuid {
     let vehicle_id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO riviamigo.vehicles (id, user_id, rivian_vehicle_id, model, color)
+        "INSERT INTO odometrix.vehicles (id, user_id, rivian_vehicle_id, model, color)
          VALUES ($1, $2, $3, 'R1S', 'forest-green')",
     )
     .bind(vehicle_id)
@@ -110,7 +110,7 @@ async fn insert_artwork_test_vehicle(
 
 async fn insert_artwork_test_user(conn: &mut sqlx::PgConnection) -> Uuid {
     let user_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO riviamigo.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
+    sqlx::query("INSERT INTO odometrix.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
         .bind(user_id)
         .bind(format!("artwork-{user_id}@example.com"))
         .execute(&mut *conn)
@@ -127,7 +127,7 @@ async fn set_artwork_cache_state(
     last_attempt_offset_secs: Option<f64>,
 ) {
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_artwork_cache_state
+        "INSERT INTO odometrix.vehicle_artwork_cache_state
            (vehicle_id, status, next_attempt_at, last_repair_attempt_at)
          VALUES ($1, $2, now() + make_interval(secs => $3),
                  now() + make_interval(secs => $4))
@@ -161,7 +161,7 @@ async fn artwork_repair_claim_respects_failure_backoff_unless_forced() {
             .unwrap()
     );
     let status: String = sqlx::query_scalar(
-        "SELECT status FROM riviamigo.vehicle_artwork_cache_state WHERE vehicle_id = $1",
+        "SELECT status FROM odometrix.vehicle_artwork_cache_state WHERE vehicle_id = $1",
     )
     .bind(vehicle_id)
     .fetch_one(&mut *tx)
@@ -236,7 +236,7 @@ async fn artwork_cache_state_schedules_backoff_by_failure_kind() {
             "SELECT status, attempts,
                     EXTRACT(EPOCH FROM next_attempt_at - now())::bigint,
                     last_error
-             FROM riviamigo.vehicle_artwork_cache_state WHERE vehicle_id = $1",
+             FROM odometrix.vehicle_artwork_cache_state WHERE vehicle_id = $1",
         )
         .bind(vehicle_id)
         .fetch_one(&mut *conn)
@@ -328,7 +328,7 @@ async fn empty_provider_manifest_cleans_only_the_target_vehicle() {
                 serde_json::json!({ "rivian_vehicle_id": provider_id })
             };
             sqlx::query(
-                "INSERT INTO riviamigo.vehicle_images
+                "INSERT INTO odometrix.vehicle_images
                  (vehicle_id, placement, design, size, url, metadata, overlays)
                  VALUES ($1, 'side', 'light', 'large', $2, $3, '[]'::jsonb)",
             )
@@ -347,7 +347,7 @@ async fn empty_provider_manifest_cleans_only_the_target_vehicle() {
 
     let urls_for = |vehicle_id| {
         sqlx::query_scalar::<_, String>(
-            "SELECT url FROM riviamigo.vehicle_images WHERE vehicle_id = $1 ORDER BY url",
+            "SELECT url FROM odometrix.vehicle_images WHERE vehicle_id = $1 ORDER BY url",
         )
         .bind(vehicle_id)
     };
@@ -389,7 +389,7 @@ fn artwork_repair_follows_the_pause_and_rivian_connection_switches() {
 
 async fn artwork_cache_state_exists(pool: &sqlx::PgPool, vehicle_id: Uuid) -> bool {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM riviamigo.vehicle_artwork_cache_state WHERE vehicle_id = $1)",
+        "SELECT EXISTS (SELECT 1 FROM odometrix.vehicle_artwork_cache_state WHERE vehicle_id = $1)",
     )
     .bind(vehicle_id)
     .fetch_one(pool)
@@ -408,14 +408,14 @@ async fn paused_vehicles_and_vehicle_listing_never_claim_an_artwork_repair() {
     let paused = insert_artwork_test_vehicle(&mut conn, user_id, "provider-paused").await;
     let active = insert_artwork_test_vehicle(&mut conn, user_id, "provider-listed").await;
     drop(conn);
-    sqlx::query("UPDATE riviamigo.vehicles SET collection_paused = TRUE WHERE id = $1")
+    sqlx::query("UPDATE odometrix.vehicles SET collection_paused = TRUE WHERE id = $1")
         .bind(paused)
         .execute(&pool)
         .await
         .unwrap();
     for vehicle_id in [paused, active] {
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role)
+            "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role)
              VALUES ($1, $2, 'owner')",
         )
         .bind(vehicle_id)
@@ -452,7 +452,7 @@ async fn paused_vehicles_and_vehicle_listing_never_claim_an_artwork_repair() {
     assert!(!artwork_cache_state_exists(&pool, active).await);
     assert!(!artwork_cache_state_exists(&pool, paused).await);
 
-    sqlx::query("DELETE FROM riviamigo.users WHERE id = $1")
+    sqlx::query("DELETE FROM odometrix.users WHERE id = $1")
         .bind(user_id)
         .execute(&pool)
         .await

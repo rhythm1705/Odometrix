@@ -220,7 +220,7 @@ pub async fn create(
 
 pub async fn snapshot_catalog(pool: &PgPool) -> Result<BackupCatalogSnapshot, AppError> {
     let runs = sqlx::query_as::<_, (Uuid, String, String, String, i16, Option<String>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<String>, DateTime<Utc>, DateTime<Utc>)>(
-        "SELECT id, trigger, status, phase, progress_percent, artifact_key, started_at, completed_at, error_message, created_at, updated_at FROM riviamigo.backup_runs ORDER BY created_at",
+        "SELECT id, trigger, status, phase, progress_percent, artifact_key, started_at, completed_at, error_message, created_at, updated_at FROM odometrix.backup_runs ORDER BY created_at",
     )
     .fetch_all(pool)
     .await?
@@ -240,7 +240,7 @@ pub async fn snapshot_catalog(pool: &PgPool) -> Result<BackupCatalogSnapshot, Ap
     })
     .collect();
     let artifacts = sqlx::query_as::<_, (Uuid, Option<Uuid>, String, String, String, i64, String, Value, DateTime<Utc>)>(
-        "SELECT id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at FROM riviamigo.backup_artifacts ORDER BY created_at",
+        "SELECT id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at FROM odometrix.backup_artifacts ORDER BY created_at",
     )
     .fetch_all(pool)
     .await?
@@ -248,7 +248,7 @@ pub async fn snapshot_catalog(pool: &PgPool) -> Result<BackupCatalogSnapshot, Ap
     .map(|row| BackupArtifactSnapshot { id: row.0, run_id: row.1, storage_type: row.2, file_name: row.3, storage_path: row.4, size_bytes: row.5, checksum_sha256: row.6, manifest: row.7, created_at: row.8 })
     .collect();
     let restore_requests = sqlx::query_as::<_, (Uuid, Uuid, String, String, Option<String>, Option<String>, DateTime<Utc>, DateTime<Utc>)>(
-        "SELECT id, artifact_id, status, confirmation_phrase, notes, error_message, requested_at, updated_at FROM riviamigo.backup_restore_requests ORDER BY requested_at",
+        "SELECT id, artifact_id, status, confirmation_phrase, notes, error_message, requested_at, updated_at FROM odometrix.backup_restore_requests ORDER BY requested_at",
     )
     .fetch_all(pool)
     .await?
@@ -460,7 +460,7 @@ pub async fn reconcile_completed_jobs(pool: &PgPool, config: &Config) -> Result<
         };
         sqlx::query(
             r#"
-            INSERT INTO riviamigo.backup_restore_requests (
+            INSERT INTO odometrix.backup_restore_requests (
                 id, artifact_id, requested_by, status, confirmation_phrase, notes, error_message, requested_at, updated_at
             ) VALUES ($1, $2, NULL, $3, 'RESTORE', 'Automated in-app restore', $4, $5, now())
             ON CONFLICT (id) DO UPDATE SET
@@ -488,7 +488,7 @@ pub async fn merge_catalog_snapshot(
     for run in &snapshot.runs {
         let (phase, progress_percent) = normalized_backup_run_progress(run);
         sqlx::query(r#"
-            INSERT INTO riviamigo.backup_runs (id, trigger, status, phase, progress_percent, requested_by, artifact_key, started_at, completed_at, error_message, created_at, updated_at)
+            INSERT INTO odometrix.backup_runs (id, trigger, status, phase, progress_percent, requested_by, artifact_key, started_at, completed_at, error_message, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10, $11)
             ON CONFLICT (id) DO UPDATE SET trigger = EXCLUDED.trigger, status = EXCLUDED.status,
                 phase = EXCLUDED.phase, progress_percent = EXCLUDED.progress_percent,
@@ -505,11 +505,11 @@ pub async fn merge_catalog_snapshot(
         // The target catalog is merged last. Preserve older history/FKs but
         // never let an imported ID claim the unique operational S3 locator.
         if artifact.storage_type == "s3" {
-            sqlx::query("UPDATE riviamigo.backup_artifacts SET manifest = CASE WHEN jsonb_typeof(manifest)='object' THEN manifest ELSE '{}'::jsonb END || jsonb_build_object('historical_storage_path',storage_path,'restore_availability','unavailable'), storage_path = 'unavailable:' || id::text WHERE storage_type='s3' AND storage_path=$1 AND id<>$2")
+            sqlx::query("UPDATE odometrix.backup_artifacts SET manifest = CASE WHEN jsonb_typeof(manifest)='object' THEN manifest ELSE '{}'::jsonb END || jsonb_build_object('historical_storage_path',storage_path,'restore_availability','unavailable'), storage_path = 'unavailable:' || id::text WHERE storage_type='s3' AND storage_path=$1 AND id<>$2")
                 .bind(&artifact.storage_path).bind(artifact.id).execute(&mut *tx).await?;
         }
         sqlx::query(r#"
-            INSERT INTO riviamigo.backup_artifacts (id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at)
+            INSERT INTO odometrix.backup_artifacts (id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest, created_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (id) DO UPDATE SET run_id = EXCLUDED.run_id, storage_type = EXCLUDED.storage_type,
                 file_name = EXCLUDED.file_name, storage_path = EXCLUDED.storage_path,
@@ -523,7 +523,7 @@ pub async fn merge_catalog_snapshot(
     }
     for request in &snapshot.restore_requests {
         sqlx::query(r#"
-            INSERT INTO riviamigo.backup_restore_requests (id, artifact_id, requested_by, status, confirmation_phrase, notes, error_message, requested_at, updated_at)
+            INSERT INTO odometrix.backup_restore_requests (id, artifact_id, requested_by, status, confirmation_phrase, notes, error_message, requested_at, updated_at)
             VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (id) DO UPDATE SET artifact_id = EXCLUDED.artifact_id, status = EXCLUDED.status,
                 confirmation_phrase = EXCLUDED.confirmation_phrase, notes = EXCLUDED.notes,
@@ -617,7 +617,7 @@ async fn insert_reconciled_artifact(
         .to_string();
     sqlx::query(
         r#"
-        INSERT INTO riviamigo.backup_runs (
+        INSERT INTO odometrix.backup_runs (
             id, trigger, status, phase, progress_percent, requested_by, artifact_key, started_at, completed_at, created_at, updated_at
         ) VALUES ($1, $2, 'succeeded', 'completed', 100, NULL, $3, now(), now(), now(), now())
         ON CONFLICT (id) DO NOTHING
@@ -630,7 +630,7 @@ async fn insert_reconciled_artifact(
     .await?;
     sqlx::query(
         r#"
-        INSERT INTO riviamigo.backup_artifacts (
+        INSERT INTO odometrix.backup_artifacts (
             id, run_id, storage_type, file_name, storage_path, size_bytes, checksum_sha256, manifest
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         ON CONFLICT (id) DO NOTHING

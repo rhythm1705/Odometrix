@@ -35,8 +35,8 @@ unreadable.
 
 Before the first production registration, set exactly one setup proof:
 
-- `RIVIAMIGO_SETUP_TOKEN` for a securely injected value, or
-- `RIVIAMIGO_SETUP_TOKEN_FILE` for a mounted secret file (preferred).
+- `ODOMETRIX_SETUP_TOKEN` for a securely injected value, or
+- `ODOMETRIX_SETUP_TOKEN_FILE` for a mounted secret file (preferred).
 Synology uses the same `compose/.env.example` template and universal Compose
 file as every other Docker host. The template leaves the setup token commented
 out so an unclaimed production stack fails closed until a unique proof is
@@ -54,17 +54,17 @@ for the exact variable contract.
 
 Weather, geocoding, basemap, Iconify, fuel price, and vehicle lookup policies are configured in **Settings > External Connections** and stored in the database. Do not add provider URLs or API keys to `.env`; custom connection secrets are encrypted with the installation age key and remain write-only. See [external connections](./external-connections.md).
 
-- `RIVIAMIGO_ORIGIN_PORT` changes the published app port from `8080`.
-- `RIVIAMIGO_HOST_BIND_ADDRESS` controls Docker's host-side published address;
+- `ODOMETRIX_ORIGIN_PORT` changes the published app port from `8080`.
+- `ODOMETRIX_HOST_BIND_ADDRESS` controls Docker's host-side published address;
   it defaults to `127.0.0.1`. A gateway on the same Docker network can reach
   container port 8080 without host publication. Remote-gateway publication
   requires an explicit interface override and firewall rule.
-- `RIVIAMIGO_BIND_ADDRESS` controls the application's internal listener and
+- `ODOMETRIX_BIND_ADDRESS` controls the application's internal listener and
   defaults to `127.0.0.1`; it is not the Docker host publication address. A
   non-loopback internal listener requires `ALLOW_PUBLIC_ORIGIN_BIND=true`.
 - `IMAGE_TAG` selects a published release and defaults to `latest`.
-- `RIVIAMIGO_IMAGE_REGISTRY` defaults to `ghcr.io/bballdavis`.
-- `RIVIAMIGO_IMAGE` overrides both values with one complete reference. Use the
+- `ODOMETRIX_IMAGE_REGISTRY` defaults to `ghcr.io/bballdavis`.
+- `ODOMETRIX_IMAGE` overrides both values with one complete reference. Use the
   `ghcr.io/bballdavis/riviamigo@sha256:...` value from `images.lock` when an
   installation must pull the exact verified release manifest.
 - `BACKUP_DRIVER`, `BACKUP_ARTIFACT_DIR`, and `BACKUP_POLL_INTERVAL_SECONDS` tune recovery packages; normal Compose already uses `/backups`.
@@ -81,7 +81,7 @@ The local development stack is started with `pnpm dev:stack` and uses
 `compose/docker-compose.dev.yml`. It deliberately sets:
 
 ```dotenv
-RIVIAMIGO_ENV=development
+ODOMETRIX_ENV=development
 COOKIE_INSECURE=true
 ```
 

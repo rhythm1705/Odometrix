@@ -250,7 +250,7 @@ fn settings() -> EffectiveAuthenticationSettings {
         oidc_enabled: true,
         password_login_enabled: true,
         issuer_url: Some(ISSUER.into()),
-        public_base_url: Some("https://riviamigo.example.test".into()),
+        public_base_url: Some("https://odometrix.example.test".into()),
         client_id: Some(CLIENT_ID.into()),
         client_secret: Some(CLIENT_SECRET.into()),
         button_label: "Sign in with SSO".into(),

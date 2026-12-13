@@ -87,12 +87,12 @@ struct HomePlanRow {
 pub async fn load_home_plan(pool: &PgPool, vehicle_id: Uuid) -> Result<Option<HomePlan>, AppError> {
     let row = sqlx::query_as::<_, HomePlanRow>(
         "SELECT cp.name, cp.billing_type, cp.rate, cp.tou_periods
-         FROM riviamigo.cost_profiles cp
+         FROM odometrix.cost_profiles cp
          WHERE cp.id = COALESCE(
-           (SELECT cs.cost_profile_id FROM riviamigo.charge_sessions cs
+           (SELECT cs.cost_profile_id FROM odometrix.charge_sessions cs
             WHERE cs.vehicle_id = $1 AND cs.is_home AND cs.cost_profile_id IS NOT NULL
             ORDER BY cs.started_at DESC LIMIT 1),
-           (SELECT v.cost_profile_id FROM riviamigo.vehicles v WHERE v.id = $1))",
+           (SELECT v.cost_profile_id FROM odometrix.vehicles v WHERE v.id = $1))",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
@@ -118,7 +118,7 @@ pub async fn load_home_plan(pool: &PgPool, vehicle_id: Uuid) -> Result<Option<Ho
 /// The tracked vehicle's model name, such as `R1S`.
 pub async fn load_model(pool: &PgPool, vehicle_id: Uuid) -> Result<Option<String>, AppError> {
     Ok(
-        sqlx::query_scalar::<_, String>("SELECT model FROM riviamigo.vehicles WHERE id = $1")
+        sqlx::query_scalar::<_, String>("SELECT model FROM odometrix.vehicles WHERE id = $1")
             .bind(vehicle_id)
             .fetch_optional(pool)
             .await?,
@@ -136,7 +136,7 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
                   (COALESCE(SUM(energy_wh), 0) / 1000.0)::float8 AS drive_energy_kwh,
                   MIN(start_odometer_mi) FILTER (WHERE start_odometer_mi BETWEEN 0 AND $2)::float8 AS odometer_start_mi,
                   MAX(end_odometer_mi) FILTER (WHERE end_odometer_mi BETWEEN 0 AND $2)::float8 AS odometer_end_mi
-           FROM riviamigo.trips
+           FROM odometrix.trips
            WHERE vehicle_id = $1
            GROUP BY 1
          ), charge AS (
@@ -166,7 +166,7 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
                                  AND NOT COALESCE(lower(trim(rivian_charger_type)) = ANY($5), false)
                                  AND regexp_replace(lower(COALESCE(network_vendor, '')), '[^a-z0-9]', '', 'g') ~ $3),
                              false) AS is_fast
-             FROM riviamigo.charge_sessions
+             FROM odometrix.charge_sessions
              WHERE vehicle_id = $1 AND ended_at IS NOT NULL
            ) sessions
            GROUP BY 1
@@ -198,15 +198,15 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
         _,
         (Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<f64>),
     >(
-        "SELECT LEAST((SELECT MIN(started_at) FROM riviamigo.trips WHERE vehicle_id = $1),
-                      (SELECT MIN(started_at) FROM riviamigo.charge_sessions WHERE vehicle_id = $1)),
-                GREATEST((SELECT MAX(ended_at) FROM riviamigo.trips WHERE vehicle_id = $1),
-                         (SELECT MAX(ended_at) FROM riviamigo.charge_sessions WHERE vehicle_id = $1)),
+        "SELECT LEAST((SELECT MIN(started_at) FROM odometrix.trips WHERE vehicle_id = $1),
+                      (SELECT MIN(started_at) FROM odometrix.charge_sessions WHERE vehicle_id = $1)),
+                GREATEST((SELECT MAX(ended_at) FROM odometrix.trips WHERE vehicle_id = $1),
+                         (SELECT MAX(ended_at) FROM odometrix.charge_sessions WHERE vehicle_id = $1)),
                 (WITH trip AS (
-                   SELECT MAX(end_odometer_mi) AS mi FROM riviamigo.trips
+                   SELECT MAX(end_odometer_mi) AS mi FROM odometrix.trips
                    WHERE vehicle_id = $1 AND end_odometer_mi BETWEEN 0 AND $2
                  ), live AS (
-                   SELECT odometer_miles AS mi FROM riviamigo.vehicle_latest_status
+                   SELECT odometer_miles AS mi FROM odometrix.vehicle_latest_status
                    WHERE vehicle_id = $1 AND odometer_miles BETWEEN 0 AND $2
                  )
                  -- A live reading far past the last trip is a glitch, not driving.
@@ -224,11 +224,11 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
 
     let odometer_readings = sqlx::query_as::<_, OdometerReadings>(
         "WITH readings AS (
-           SELECT started_at AS at, start_odometer_mi AS mi FROM riviamigo.trips
+           SELECT started_at AS at, start_odometer_mi AS mi FROM odometrix.trips
            WHERE vehicle_id = $1 AND started_at > now() - interval '365 days'
              AND start_odometer_mi BETWEEN 0 AND $2
            UNION ALL
-           SELECT ended_at, end_odometer_mi FROM riviamigo.trips
+           SELECT ended_at, end_odometer_mi FROM odometrix.trips
            WHERE vehicle_id = $1 AND ended_at > now() - interval '365 days'
              AND end_odometer_mi BETWEEN 0 AND $2
          ), first AS (
@@ -237,7 +237,7 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
            SELECT at, mi FROM readings ORDER BY at DESC LIMIT 1
          ), live AS (
            SELECT odometer_miles_ts AS at, odometer_miles AS mi
-           FROM riviamigo.vehicle_latest_status
+           FROM odometrix.vehicle_latest_status
            WHERE vehicle_id = $1 AND odometer_miles_ts IS NOT NULL
              AND odometer_miles BETWEEN 0 AND $2
          ), last AS (

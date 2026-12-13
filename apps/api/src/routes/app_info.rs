@@ -21,7 +21,7 @@ fn current_build_version(value: Option<String>) -> String {
 
 async fn get_app_version(_auth: AuthUser) -> Result<Json<AppVersionResponse>, AppError> {
     Ok(Json(AppVersionResponse {
-        version: current_build_version(std::env::var("RIVIAMIGO_BUILD_VERSION").ok()),
+        version: current_build_version(std::env::var("ODOMETRIX_BUILD_VERSION").ok()),
     }))
 }
 

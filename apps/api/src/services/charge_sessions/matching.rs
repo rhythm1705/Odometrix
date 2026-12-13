@@ -31,13 +31,13 @@ pub(super) async fn find_session_by_external_alias<'e>(
         SELECT
             cs.id,
             cs.source
-        FROM riviamigo.charge_sessions cs
+        FROM odometrix.charge_sessions cs
         WHERE cs.vehicle_id = $1
           AND (
               cs.rivian_session_id = ANY($2)
               OR EXISTS (
                   SELECT 1
-                  FROM riviamigo.charge_session_external_aliases alias
+                  FROM odometrix.charge_session_external_aliases alias
                   WHERE alias.charge_session_id = cs.id
                     AND alias.external_id = ANY($2)
               )
@@ -79,11 +79,11 @@ pub(super) async fn find_session_by_grouping_key<'e>(
         SELECT
             cs.id,
             cs.source
-        FROM riviamigo.charge_sessions cs
+        FROM odometrix.charge_sessions cs
         WHERE cs.vehicle_id = $1
           AND EXISTS (
               SELECT 1
-              FROM riviamigo.charge_session_external_aliases alias
+              FROM odometrix.charge_session_external_aliases alias
               WHERE alias.charge_session_id = cs.id
                 AND alias.transaction_id_grouping_key = $2
           )
@@ -124,7 +124,7 @@ pub(super) async fn find_overlapping_session(
         SELECT
             cs.id,
             cs.source
-        FROM riviamigo.charge_sessions cs
+        FROM odometrix.charge_sessions cs
         WHERE cs.vehicle_id = $1
           AND cs.started_at <= $3
           AND COALESCE(cs.ended_at, cs.started_at) >= $2
@@ -191,7 +191,7 @@ pub(super) async fn find_time_window_session(
                         cs.started_at ASC,
                         cs.id ASC
                 ) AS next_delta_secs
-            FROM riviamigo.charge_sessions cs
+            FROM odometrix.charge_sessions cs
             WHERE cs.vehicle_id = $1
               AND cs.started_at BETWEEN $2 AND $3
         )

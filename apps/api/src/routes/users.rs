@@ -95,8 +95,8 @@ async fn list_users(
     let rows = sqlx::query(
         "SELECT u.id, u.email, u.role, u.is_disabled, u.created_at, u.updated_at,
                 COUNT(vm.vehicle_id)::INT AS vehicle_count
-         FROM riviamigo.users u
-         LEFT JOIN riviamigo.vehicle_memberships vm ON vm.user_id = u.id
+         FROM odometrix.users u
+         LEFT JOIN odometrix.vehicle_memberships vm ON vm.user_id = u.id
          WHERE lower(u.email) LIKE $1
          GROUP BY u.id
          ORDER BY u.created_at DESC",
@@ -131,7 +131,7 @@ async fn list_admin_vehicle_options(
 
     let rows = sqlx::query(
         "SELECT id, COALESCE(name, model) AS display_name, model
-         FROM riviamigo.vehicles
+         FROM odometrix.vehicles
          ORDER BY created_at DESC",
     )
     .fetch_all(&state.pool)
@@ -190,7 +190,7 @@ async fn create_account_invitation(
     vehicle_ids.sort_unstable();
     vehicle_ids.dedup();
     let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM riviamigo.users WHERE lower(email) = $1)")
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM odometrix.users WHERE lower(email) = $1)")
             .bind(&email)
             .fetch_one(&mut *tx)
             .await?;
@@ -198,7 +198,7 @@ async fn create_account_invitation(
         return Err(AppError::Validation("email already registered".into()));
     }
     let valid_vehicle_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM riviamigo.vehicles WHERE id = ANY($1)")
+        sqlx::query_scalar("SELECT COUNT(*) FROM odometrix.vehicles WHERE id = ANY($1)")
             .bind(&vehicle_ids)
             .fetch_one(&mut *tx)
             .await?;
@@ -241,7 +241,7 @@ async fn create_account_invitation(
     let expires_at = chrono::Utc::now() + chrono::Duration::days(i64::from(days));
     let legacy_vehicle_id = vehicle_ids.first().copied();
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.account_invitations (invited_by, invitee_email, vehicle_id, token_hash, expires_at, auth_methods)
+        "INSERT INTO odometrix.account_invitations (invited_by, invitee_email, vehicle_id, token_hash, expires_at, auth_methods)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(auth.user_id)
@@ -259,7 +259,7 @@ async fn create_account_invitation(
         other => AppError::Database(other),
     })?;
     for vehicle_id in &vehicle_ids {
-        sqlx::query("INSERT INTO riviamigo.account_invitation_vehicles (invitation_id, vehicle_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+        sqlx::query("INSERT INTO odometrix.account_invitation_vehicles (invitation_id, vehicle_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
             .bind(id)
             .bind(vehicle_id)
             .execute(&mut *tx)
@@ -294,10 +294,10 @@ async fn list_account_invitations(
                 COALESCE(array_agg(aiv.vehicle_id ORDER BY aiv.vehicle_id) FILTER (WHERE aiv.vehicle_id IS NOT NULL), ARRAY[]::uuid[]) AS vehicle_ids,
                 COALESCE(array_agg(COALESCE(v2.name, v2.model) ORDER BY aiv.vehicle_id) FILTER (WHERE v2.id IS NOT NULL), ARRAY[]::text[]) AS vehicle_names,
                 ai.expires_at, ai.accepted_at, ai.revoked_at, ai.created_at, ai.auth_methods
-         FROM riviamigo.account_invitations ai
-         LEFT JOIN riviamigo.vehicles v ON v.id = ai.vehicle_id
-         LEFT JOIN riviamigo.account_invitation_vehicles aiv ON aiv.invitation_id = ai.id
-         LEFT JOIN riviamigo.vehicles v2 ON v2.id = aiv.vehicle_id
+         FROM odometrix.account_invitations ai
+         LEFT JOIN odometrix.vehicles v ON v.id = ai.vehicle_id
+         LEFT JOIN odometrix.account_invitation_vehicles aiv ON aiv.invitation_id = ai.id
+         LEFT JOIN odometrix.vehicles v2 ON v2.id = aiv.vehicle_id
          GROUP BY ai.id, v.name, v.model
          ORDER BY ai.created_at DESC",
     )
@@ -312,7 +312,7 @@ async fn revoke_account_invitation(
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
-    sqlx::query("UPDATE riviamigo.account_invitations SET revoked_at = now(), updated_at = now() WHERE id = $1 AND accepted_at IS NULL")
+    sqlx::query("UPDATE odometrix.account_invitations SET revoked_at = now(), updated_at = now() WHERE id = $1 AND accepted_at IS NULL")
         .bind(id).execute(&state.pool).await?;
     tracing::info!(
         actor_user_id = %auth.user_id,
@@ -380,7 +380,7 @@ async fn update_user(
 
     if target_role == UserRole::SuperUser && body.is_disabled == Some(true) {
         let super_user_count: i64 = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM riviamigo.users WHERE role = 'super_user' AND is_disabled = FALSE",
+            "SELECT COUNT(*) FROM odometrix.users WHERE role = 'super_user' AND is_disabled = FALSE",
         )
         .fetch_one(&state.pool)
         .await?;
@@ -401,7 +401,7 @@ async fn update_user(
 
     let mut tx = state.pool.begin().await?;
     sqlx::query(
-        "UPDATE riviamigo.users
+        "UPDATE odometrix.users
          SET email = COALESCE($2, email),
              role = COALESCE($3, role),
              is_disabled = COALESCE($4, is_disabled),
@@ -448,7 +448,7 @@ async fn delete_user(
     let target_role = get_user_role(&state.pool, target_user_id).await?;
     if target_role == UserRole::SuperUser {
         let super_user_count: i64 = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM riviamigo.users WHERE role = 'super_user'",
+            "SELECT COUNT(*) FROM odometrix.users WHERE role = 'super_user'",
         )
         .fetch_one(&state.pool)
         .await?;
@@ -463,36 +463,36 @@ async fn delete_user(
     // user_preferences has historically not had an account FK. Clear it
     // before the custom-theme revisions so its deferred revision reference
     // cannot prevent the owner cleanup.
-    sqlx::query("DELETE FROM riviamigo.user_preferences WHERE user_id = $1")
+    sqlx::query("DELETE FROM odometrix.user_preferences WHERE user_id = $1")
         .bind(target_user_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("SELECT set_config('riviamigo.allow_theme_revision_delete', 'on', true)")
+    sqlx::query("SELECT set_config('odometrix.allow_theme_revision_delete', 'on', true)")
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "DELETE FROM riviamigo.user_theme_publications
+        "DELETE FROM odometrix.user_theme_publications
          WHERE theme_id IN (
-             SELECT id FROM riviamigo.user_themes WHERE owner_id = $1
+             SELECT id FROM odometrix.user_themes WHERE owner_id = $1
          )",
     )
     .bind(target_user_id)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "DELETE FROM riviamigo.user_theme_revisions
+        "DELETE FROM odometrix.user_theme_revisions
          WHERE theme_id IN (
-             SELECT id FROM riviamigo.user_themes WHERE owner_id = $1
+             SELECT id FROM odometrix.user_themes WHERE owner_id = $1
          )",
     )
     .bind(target_user_id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM riviamigo.user_themes WHERE owner_id = $1")
+    sqlx::query("DELETE FROM odometrix.user_themes WHERE owner_id = $1")
         .bind(target_user_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM riviamigo.users WHERE id = $1")
+    sqlx::query("DELETE FROM odometrix.users WHERE id = $1")
         .bind(target_user_id)
         .execute(&mut *tx)
         .await?;
@@ -520,7 +520,7 @@ async fn get_user_detail(
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
     let user_row = sqlx::query(
         "SELECT id, email, role, is_disabled, created_at, updated_at
-         FROM riviamigo.users
+         FROM odometrix.users
          WHERE id = $1",
     )
     .bind(target_user_id)
@@ -563,7 +563,7 @@ async fn list_user_invites(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
     let email =
-        sqlx::query_scalar::<_, Option<String>>("SELECT email FROM riviamigo.users WHERE id = $1")
+        sqlx::query_scalar::<_, Option<String>>("SELECT email FROM odometrix.users WHERE id = $1")
             .bind(target_user_id)
             .fetch_optional(&state.pool)
             .await?
@@ -580,7 +580,7 @@ async fn revoke_user_invite(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
     let email =
-        sqlx::query_scalar::<_, Option<String>>("SELECT email FROM riviamigo.users WHERE id = $1")
+        sqlx::query_scalar::<_, Option<String>>("SELECT email FROM odometrix.users WHERE id = $1")
             .bind(target_user_id)
             .fetch_optional(&state.pool)
             .await?
@@ -588,7 +588,7 @@ async fn revoke_user_invite(
             .ok_or(AppError::NotFound)?;
 
     sqlx::query(
-        "UPDATE riviamigo.vehicle_invites
+        "UPDATE odometrix.vehicle_invites
          SET revoked_at = now(), updated_at = now()
          WHERE id = $1 AND lower(invitee_email) = lower($2) AND accepted_at IS NULL",
     )
@@ -621,7 +621,7 @@ async fn grant_user_vehicle_membership(
     let role = parse_membership_role(&body.role)?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+        "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
          VALUES ($1, $2, $3, FALSE)
          ON CONFLICT (vehicle_id, user_id) DO UPDATE
          SET role = EXCLUDED.role, updated_at = now()",
@@ -633,7 +633,7 @@ async fn grant_user_vehicle_membership(
     .await?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_user_settings (vehicle_id, user_id)
+        "INSERT INTO odometrix.vehicle_user_settings (vehicle_id, user_id)
          VALUES ($1, $2)
          ON CONFLICT (vehicle_id, user_id) DO NOTHING",
     )
@@ -667,7 +667,7 @@ async fn update_user_vehicle_membership(
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
     let role = parse_membership_role(&body.role)?;
     sqlx::query(
-        "UPDATE riviamigo.vehicle_memberships
+        "UPDATE odometrix.vehicle_memberships
          SET role = $3, updated_at = now()
          WHERE user_id = $1 AND vehicle_id = $2",
     )
@@ -700,7 +700,7 @@ async fn remove_user_vehicle_membership(
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
 
     let current_role = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT role FROM riviamigo.vehicle_memberships WHERE user_id = $1 AND vehicle_id = $2",
+        "SELECT role FROM odometrix.vehicle_memberships WHERE user_id = $1 AND vehicle_id = $2",
     )
     .bind(target_user_id)
     .bind(vehicle_id)
@@ -711,7 +711,7 @@ async fn remove_user_vehicle_membership(
 
     if current_role == "owner" {
         let owner_count: i64 = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM riviamigo.vehicle_memberships WHERE vehicle_id = $1 AND role = 'owner'",
+            "SELECT COUNT(*) FROM odometrix.vehicle_memberships WHERE vehicle_id = $1 AND role = 'owner'",
         )
         .bind(vehicle_id)
         .fetch_one(&state.pool)
@@ -723,7 +723,7 @@ async fn remove_user_vehicle_membership(
         }
     }
 
-    sqlx::query("DELETE FROM riviamigo.vehicle_memberships WHERE user_id = $1 AND vehicle_id = $2")
+    sqlx::query("DELETE FROM odometrix.vehicle_memberships WHERE user_id = $1 AND vehicle_id = $2")
         .bind(target_user_id)
         .bind(vehicle_id)
         .execute(&state.pool)
@@ -750,9 +750,9 @@ async fn list_user_memberships_payload(
 ) -> Result<Vec<serde_json::Value>, AppError> {
     let rows = sqlx::query(
         "SELECT vm.vehicle_id, vm.role, vm.is_default, vm.created_at, v.model, COALESCE(vus.display_name, v.name) AS display_name
-         FROM riviamigo.vehicle_memberships vm
-         JOIN riviamigo.vehicles v ON v.id = vm.vehicle_id
-         LEFT JOIN riviamigo.vehicle_user_settings vus ON vus.vehicle_id = vm.vehicle_id AND vus.user_id = vm.user_id
+         FROM odometrix.vehicle_memberships vm
+         JOIN odometrix.vehicles v ON v.id = vm.vehicle_id
+         LEFT JOIN odometrix.vehicle_user_settings vus ON vus.vehicle_id = vm.vehicle_id AND vus.user_id = vm.user_id
          WHERE vm.user_id = $1
          ORDER BY vm.created_at DESC",
     )
@@ -782,8 +782,8 @@ async fn list_user_invites_payload(
     let rows = sqlx::query(
         "SELECT i.id, i.vehicle_id, i.invitee_email, i.role, i.expires_at, i.accepted_at, i.revoked_at,
                 i.created_at, COALESCE(v.name, v.model) AS vehicle_name
-         FROM riviamigo.vehicle_invites i
-         JOIN riviamigo.vehicles v ON v.id = i.vehicle_id
+         FROM odometrix.vehicle_invites i
+         JOIN odometrix.vehicles v ON v.id = i.vehicle_id
          WHERE lower(i.invitee_email) = lower($1)
          ORDER BY i.created_at DESC",
     )

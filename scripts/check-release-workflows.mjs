@@ -180,10 +180,10 @@ if (dockerfile.indexOf(themesSourceCopy) > webBuildIndex) {
   fail('production Dockerfile must copy the themes workspace source before the web build');
 }
 const compose = read('compose/docker-compose.yml');
-requireText(compose, /image: \$\{RIVIAMIGO_IMAGE:-/, 'production Compose must accept an exact image reference');
+requireText(compose, /image: \$\{ODOMETRIX_IMAGE:-/, 'production Compose must accept an exact image reference');
 const freshInstall = read('scripts/verify-fresh-install.mjs');
 requireText(freshInstall, /const imageRef = value\('--image-ref'\)/, 'fresh-install verification must accept --image-ref');
-requireText(freshInstall, /RIVIAMIGO_IMAGE: imageRef/, 'fresh-install verification must pass the exact image reference to Compose');
+requireText(freshInstall, /ODOMETRIX_IMAGE: imageRef/, 'fresh-install verification must pass the exact image reference to Compose');
 requireText(
   freshInstall,
   /restart', 'riviamigo'[\s\S]*?verifyBundledDashboards\(baseUrl, accessToken\)/,
@@ -192,7 +192,7 @@ requireText(
 const runtime = read('.github/workflows/runtime.yml');
 requireText(
   runtime,
-  /RIVIAMIGO_ENV:\s*development/,
+  /ODOMETRIX_ENV:\s*development/,
   'runtime workflow must explicitly classify its local dependency stack as development',
 );
 requireText(

@@ -83,10 +83,10 @@ function readEnvValue(file, name) {
 }
 
 function readSetupToken(file) {
-  const inline = readEnvValue(file, 'RIVIAMIGO_SETUP_TOKEN');
+  const inline = readEnvValue(file, 'ODOMETRIX_SETUP_TOKEN');
   if (inline) return inline;
 
-  const tokenFile = readEnvValue(file, 'RIVIAMIGO_SETUP_TOKEN_FILE');
+  const tokenFile = readEnvValue(file, 'ODOMETRIX_SETUP_TOKEN_FILE');
   if (tokenFile && existsSync(tokenFile)) return readFileSync(tokenFile, 'utf8').trimEnd();
   return undefined;
 }
@@ -98,7 +98,7 @@ async function verifyOwnerSetup(baseUrl) {
   const setupToken = setup.setup_proof_required ? readSetupToken(productionEnv) : undefined;
   if (setup.setup_proof_required && !setupToken)
     throw new Error(
-      'Production first-owner verification requires RIVIAMIGO_SETUP_TOKEN in the supplied env file.'
+      'Production first-owner verification requires ODOMETRIX_SETUP_TOKEN in the supplied env file.'
     );
   const first = await fetch(`${baseUrl}/v1/auth/register`, {
     method: 'POST',
@@ -175,11 +175,11 @@ async function verifyProduction() {
   productionDataRoot = mkdtempSync(join(tmpdir(), 'riviamigo-fresh-data-'));
   const environment = {
     ...process.env,
-    RIVIAMIGO_ORIGIN_PORT: port,
-    RIVIAMIGO_ENV_FILE: resolve(productionEnv),
-    RIVIAMIGO_DATA_DIR: productionDataRoot.replaceAll('\\', '/'),
+    ODOMETRIX_ORIGIN_PORT: port,
+    ODOMETRIX_ENV_FILE: resolve(productionEnv),
+    ODOMETRIX_DATA_DIR: productionDataRoot.replaceAll('\\', '/'),
     ...(imageTag ? { IMAGE_TAG: imageTag } : {}),
-    ...(imageRef ? { RIVIAMIGO_IMAGE: imageRef } : {}),
+    ...(imageRef ? { ODOMETRIX_IMAGE: imageRef } : {}),
   };
   productionEnvironment = environment;
   run('docker', [...compose, '--env-file', productionEnv, 'config', '--quiet'], {

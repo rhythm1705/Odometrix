@@ -34,7 +34,7 @@ if (!existsSync(packagePath)) throw new Error(`Recovery package does not exist: 
 if (!existsSync(envFile)) throw new Error(`Compose env file does not exist: ${envFile}`);
 if (!existsSync(composeFile)) throw new Error(`Compose file does not exist: ${composeFile}`);
 
-const environment = { ...process.env, RIVIAMIGO_ENV_FILE: envFile };
+const environment = { ...process.env, ODOMETRIX_ENV_FILE: envFile };
 const compose = [
   'compose', '-p', project, '--env-file', envFile,
   '-f', composeFile,
@@ -106,8 +106,8 @@ try {
   candidateActivated = true;
 
   run('docker', [...compose, 'up', '-d', 'riviamigo']);
-  const port = readEnvValue('RIVIAMIGO_ORIGIN_PORT') ?? '8080';
-  const healthHost = readEnvValue('RIVIAMIGO_HEALTH_HOST') ?? 'localhost';
+  const port = readEnvValue('ODOMETRIX_ORIGIN_PORT') ?? '8080';
+  const healthHost = readEnvValue('ODOMETRIX_HEALTH_HOST') ?? 'localhost';
   const origin = `http://${healthHost}:${port}`;
   await waitForHealth(`${origin}/health`);
   const setup = await fetch(`${origin}/v1/auth/setup`).then((response) => response.json());

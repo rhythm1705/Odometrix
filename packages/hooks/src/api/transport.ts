@@ -252,10 +252,10 @@ export function resolveApiBaseUrl(
   configuredBaseUrl = (() => {
     const env =
       typeof import.meta !== 'undefined'
-        ? (import.meta as { env?: { VITE_API_URL?: string; VITE_RIVIAMIGO_API_BASE_URL?: string } })
+        ? (import.meta as { env?: { VITE_API_URL?: string; VITE_ODOMETRIX_API_BASE_URL?: string } })
             .env
         : undefined;
-    return env?.VITE_API_URL ?? env?.VITE_RIVIAMIGO_API_BASE_URL ?? '';
+    return env?.VITE_API_URL ?? env?.VITE_ODOMETRIX_API_BASE_URL ?? '';
   })(),
   location: Pick<Location, 'hostname' | 'origin'> | undefined = typeof window === 'undefined'
     ? undefined
@@ -2291,13 +2291,13 @@ function buildTripTagFilterParams(filters?: { tagIds?: string[]; tagMatch?: 'all
 }
 
 function parseRateLimitHeaders(headers: Headers, method: string, path: string) {
-  const rateLimitSource = headers.get('x-riviamigo-ratelimit-source') ?? undefined;
+  const rateLimitSource = headers.get('x-odometrix-ratelimit-source') ?? undefined;
   const rateLimitClass =
-    headers.get('x-riviamigo-ratelimit-class') ?? inferClientRateLimitClass(method, path);
+    headers.get('x-odometrix-ratelimit-class') ?? inferClientRateLimitClass(method, path);
   const rateLimitLimit = parsePositiveNumberHeader(headers.get('x-ratelimit-limit'));
   const rateLimitRemaining = parsePositiveNumberHeader(headers.get('x-ratelimit-remaining'));
   const rateLimitResetSeconds = parsePositiveNumberHeader(
-    headers.get('x-riviamigo-ratelimit-reset') ?? headers.get('x-ratelimit-after')
+    headers.get('x-odometrix-ratelimit-reset') ?? headers.get('x-ratelimit-after')
   );
   const retryAfterSeconds =
     parsePositiveNumberHeader(headers.get('retry-after')) ?? rateLimitResetSeconds;

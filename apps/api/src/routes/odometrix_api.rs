@@ -230,10 +230,10 @@ async fn list_vehicles(
             v.capabilities,
             vc.status AS connection_status,
             v.last_seen_at AS last_telemetry_at
-         FROM riviamigo.vehicles v
-         JOIN riviamigo.vehicle_memberships vm
+         FROM odometrix.vehicles v
+         JOIN odometrix.vehicle_memberships vm
            ON vm.vehicle_id = v.id AND vm.user_id = $1
-         LEFT JOIN riviamigo.vehicle_connections vc
+         LEFT JOIN odometrix.vehicle_connections vc
            ON vc.vehicle_id = v.id
          ORDER BY v.created_at ASC",
     )
@@ -280,7 +280,7 @@ async fn create_vehicle(
     let mut tx = state.pool.begin().await?;
 
     let vehicle_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.vehicles
+        "INSERT INTO odometrix.vehicles
             (user_id, model, vin, name, provider, provider_vehicle_id, vehicle_type, powertrain, connection_mode, display_name, capabilities)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id",
@@ -300,7 +300,7 @@ async fn create_vehicle(
     .await?;
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role)
+        "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role)
          VALUES ($1, $2, 'owner')
          ON CONFLICT (vehicle_id, user_id) DO NOTHING",
     )
@@ -316,7 +316,7 @@ async fn create_vehicle(
     };
     if connection_mode == ConnectionMode::ClientPush {
         sqlx::query(
-            "INSERT INTO riviamigo.vehicle_connections
+            "INSERT INTO odometrix.vehicle_connections
                 (vehicle_id, user_id, provider, connection_mode, status)
              VALUES ($1, $2, $3, $4, $5)",
         )
@@ -374,7 +374,7 @@ async fn list_energy_sessions(
             primary_energy_start_pct, primary_energy_end_pct,
             energy_added_kwh, energy_used_kwh, peak_kw, avg_kw, charger_type,
             fuel_added_liters, fuel_grade, odometer_km, total_cost, currency_code
-         FROM riviamigo.energy_sessions
+         FROM odometrix.energy_sessions
          WHERE vehicle_id = $1
            AND ($2::text IS NULL OR session_kind = $2)
          ORDER BY started_at DESC
@@ -406,7 +406,7 @@ async fn create_energy_session(
     validate_energy_session_request(&req)?;
 
     let row = sqlx::query_as::<_, EnergySessionRow>(
-        "INSERT INTO riviamigo.energy_sessions (
+        "INSERT INTO odometrix.energy_sessions (
             vehicle_id, user_id, session_kind, started_at, ended_at,
             latitude, longitude, location_name,
             primary_energy_start_pct, primary_energy_end_pct,

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE odometrix.refresh_tokens SET revoked_at = now() WHERE token_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "011a87c82ef76b6972d108ab8853bc2d631dcdda6909af933c52b1ddf724c1c9"
+}

@@ -62,7 +62,7 @@ function environmentFile(name, port) {
     `REDIS_PASSWORD=${name}-redis-password`,
     `REDIS_URL=redis://default:${name}-redis-password@redis:6379`,
     `ALLOWED_ORIGINS=http://localhost:${port}`,
-    'RIVIAMIGO_ENV=development',
+    'ODOMETRIX_ENV=development',
     `S3_ENDPOINT=http://host.docker.internal:${garagePort}`,
     'S3_ALLOW_DEVELOPMENT_GARAGE=true',
     'COOKIE_INSECURE=true',
@@ -110,7 +110,7 @@ function backupSettings(endpoint) {
 }
 
 function startStack(project, dataDir, envFile, port) {
-  const env = { ...process.env, RIVIAMIGO_DATA_DIR: dataDir.replaceAll('\\', '/'), RIVIAMIGO_ENV_FILE: envFile, RIVIAMIGO_ORIGIN_PORT: String(port) };
+  const env = { ...process.env, ODOMETRIX_DATA_DIR: dataDir.replaceAll('\\', '/'), ODOMETRIX_ENV_FILE: envFile, ODOMETRIX_ORIGIN_PORT: String(port) };
   projects.push({ project, envFile, env });
   run('docker', [...composeArgs(project, envFile), 'up', ...(sourceBuild ? ['--build'] : []), '-d'], { env });
 }
@@ -228,7 +228,7 @@ try {
   while (Date.now() < deadline) {
     let job;
     try {
-      const response = await fetch(`${targetUrl}/v1/restore-runtime/jobs/${started.job.id}`, { headers: { 'x-riviamigo-restore-token': started.capability_token } });
+      const response = await fetch(`${targetUrl}/v1/restore-runtime/jobs/${started.job.id}`, { headers: { 'x-odometrix-restore-token': started.capability_token } });
       if (!response.ok) throw new Error(`restore job status returned HTTP ${response.status}`);
       job = await response.json();
     } catch {

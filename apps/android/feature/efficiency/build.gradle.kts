@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.feature.efficiency"
+    namespace = "app.odometrix.feature.efficiency"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

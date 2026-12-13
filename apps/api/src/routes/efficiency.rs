@@ -219,7 +219,7 @@ async fn get_summary(
                 COALESCE(SUM(distance_miles) FILTER (WHERE efficiency_wh_per_mile IS NOT NULL), 0)::float8 AS efficiency_miles,
                 PERCENTILE_CONT(0.1) WITHIN GROUP (ORDER BY efficiency_wh_per_mile) FILTER (WHERE efficiency_wh_per_mile IS NOT NULL) AS p10,
                 PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY efficiency_wh_per_mile) FILTER (WHERE efficiency_wh_per_mile IS NOT NULL) AS p90
-         FROM riviamigo.trips t
+         FROM odometrix.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.distance_miles > 0{}", sql_predicate("t", 4, 5, 6));
     let row = sqlx::query_as::<_, SummaryRow>(sqlx::AssertSqlSafe(sql.as_str()))
@@ -269,7 +269,7 @@ async fn get_by_mode(
     let sql = format!("SELECT t.drive_mode, COUNT(*) AS trip_count,
                 COALESCE(SUM(distance_miles), 0)::float8 AS total_miles,
                 (SUM(distance_miles * efficiency_wh_per_mile) / NULLIF(SUM(distance_miles), 0))::float8 AS avg_wh_per_mi
-         FROM riviamigo.trips t
+         FROM odometrix.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.drive_mode IS NOT NULL AND t.efficiency_wh_per_mile IS NOT NULL AND t.distance_miles > 0{}
          GROUP BY t.drive_mode ORDER BY avg_wh_per_mi", sql_predicate("t", 4, 5, 6));
@@ -316,7 +316,7 @@ async fn get_vs_temp_binned(
            CASE WHEN sum(t.duration_seconds) > 0
                 THEN sum(t.distance_miles) / (sum(t.duration_seconds) / 3600.0)
                 END AS avg_speed_mph
-         FROM riviamigo.trips t
+         FROM odometrix.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.outside_temp_c IS NOT NULL AND t.efficiency_wh_per_mile IS NOT NULL
            AND t.distance_miles > 0
@@ -352,7 +352,7 @@ async fn get_trend(
              t.started_at AS ts,
              t.efficiency_wh_per_mile AS trip_efficiency_wh_mi,
              t.distance_miles
-         FROM riviamigo.trips t
+         FROM odometrix.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.efficiency_wh_per_mile IS NOT NULL
            AND t.distance_miles > 0
@@ -390,7 +390,7 @@ async fn get_range_vs_temp(
                 t.distance_miles,
                 t.efficiency_wh_per_mile,
                 t.outside_temp_c AS avg_temp_c
-         FROM riviamigo.trips t
+         FROM odometrix.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.efficiency_wh_per_mile IS NOT NULL AND t.distance_miles > 1.0
            AND t.outside_temp_c IS NOT NULL
@@ -433,19 +433,19 @@ async fn get_by_tag(
     let predicate = sql_predicate("t", 4, 5, 6);
     let sql = format!(
         "WITH cohort AS (
-           SELECT t.* FROM riviamigo.trips t
+           SELECT t.* FROM odometrix.trips t
            WHERE t.vehicle_id=$1 AND t.started_at >= $2 AND t.started_at <= $3
              AND t.distance_miles > 0 {predicate}
          ), grouped AS (
            SELECT tt.id AS tag_id, tt.name AS tag_name, c.id AS trip_id,
                   c.distance_miles, c.efficiency_wh_per_mile
            FROM cohort c
-           JOIN riviamigo.trip_tag_assignments tta ON tta.trip_id=c.id
-           JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id
+           JOIN odometrix.trip_tag_assignments tta ON tta.trip_id=c.id
+           JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id
            UNION ALL
            SELECT NULL::uuid, 'Untagged'::text, c.id, c.distance_miles, c.efficiency_wh_per_mile
            FROM cohort c
-           WHERE NOT EXISTS (SELECT 1 FROM riviamigo.trip_tag_assignments tta WHERE tta.trip_id=c.id)
+           WHERE NOT EXISTS (SELECT 1 FROM odometrix.trip_tag_assignments tta WHERE tta.trip_id=c.id)
          )
          SELECT tag_id, tag_name, COUNT(*)::bigint AS trip_count,
                 COALESCE(SUM(distance_miles), 0)::float8 AS total_miles,

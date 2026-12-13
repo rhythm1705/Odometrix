@@ -153,16 +153,16 @@ pub async fn vehicles_accepting_unidentified_summaries(
         r#"
         SELECT v.id, v.user_id, v.rivian_vehicle_id,
                EXISTS (
-                   SELECT 1 FROM riviamigo.rivian_charge_payloads p
+                   SELECT 1 FROM odometrix.rivian_charge_payloads p
                    WHERE p.vehicle_id = v.id
                      AND p.operation = 'getCompletedSessionSummaries'
                      AND p.rivian_vehicle_id IS NOT NULL
                      AND btrim(p.rivian_vehicle_id) <> ''
                      AND p.rivian_vehicle_id <> v.rivian_vehicle_id
                ) AS has_foreign_payloads
-        FROM riviamigo.vehicles v
+        FROM odometrix.vehicles v
         WHERE $1::uuid IS NULL
-           OR v.user_id = (SELECT target.user_id FROM riviamigo.vehicles target WHERE target.id = $1)
+           OR v.user_id = (SELECT target.user_id FROM odometrix.vehicles target WHERE target.id = $1)
         "#,
     )
     .bind(vehicle_id)
@@ -216,7 +216,7 @@ pub(super) const OTHER_VEHICLE_API_SESSION_CONDITION: &str = r#"
         (btrim(COALESCE(cs.rivian_vehicle_id, '')) <> ''
          AND cs.rivian_vehicle_id <> v.rivian_vehicle_id
          AND NOT EXISTS (
-             SELECT 1 FROM riviamigo.vehicles owner
+             SELECT 1 FROM odometrix.vehicles owner
              WHERE owner.user_id = v.user_id
                AND owner.rivian_vehicle_id = cs.rivian_vehicle_id
          ))
@@ -239,13 +239,13 @@ pub(super) const OTHER_VEHICLE_API_SESSION_CONDITION: &str = r#"
             )
             -- Nor was a vehicle-reported summary merged into it later.
             AND NOT EXISTS (
-                SELECT 1 FROM riviamigo.charge_session_external_aliases a
+                SELECT 1 FROM odometrix.charge_session_external_aliases a
                 WHERE a.charge_session_id = cs.id
                   AND a.alias_kind = 'vtxn'
             ))
     )
     AND NOT EXISTS (
-        SELECT 1 FROM riviamigo.rivian_charge_payloads p
+        SELECT 1 FROM odometrix.rivian_charge_payloads p
         WHERE p.vehicle_id = cs.vehicle_id
           AND p.charge_session_id = cs.id
           AND p.operation = 'getCompletedSessionSummaries'
@@ -255,7 +255,7 @@ pub(super) const OTHER_VEHICLE_API_SESSION_CONDITION: &str = r#"
         SELECT 1 FROM timeseries.telemetry t WHERE t.charge_session_id = cs.id
     )
     AND NOT EXISTS (
-        SELECT 1 FROM riviamigo.rivian_charge_curve_points p WHERE p.charge_session_id = cs.id
+        SELECT 1 FROM odometrix.rivian_charge_curve_points p WHERE p.charge_session_id = cs.id
     )
     AND NOT EXISTS (
         SELECT 1 FROM timeseries.parallax_charge_curve_points p WHERE p.charge_session_id = cs.id
@@ -289,8 +289,8 @@ pub async fn remove_other_vehicle_api_sessions(
     let mut transaction = pool.begin().await?;
     let removed = sqlx::query_as::<_, (Uuid, bool)>(sqlx::AssertSqlSafe(format!(
         r#"
-        DELETE FROM riviamigo.charge_sessions cs
-        USING riviamigo.vehicles v
+        DELETE FROM odometrix.charge_sessions cs
+        USING odometrix.vehicles v
         WHERE v.id = cs.vehicle_id
           AND cs.vehicle_id = $1
           AND {OTHER_VEHICLE_API_SESSION_CONDITION}
@@ -306,7 +306,7 @@ pub async fn remove_other_vehicle_api_sessions(
     let session_ids = removed.iter().map(|(id, _)| *id).collect::<Vec<_>>();
     if !session_ids.is_empty() {
         sqlx::query(
-            "UPDATE riviamigo.rivian_charge_payloads
+            "UPDATE odometrix.rivian_charge_payloads
              SET charge_session_id = NULL
              WHERE charge_session_id = ANY($1)",
         )

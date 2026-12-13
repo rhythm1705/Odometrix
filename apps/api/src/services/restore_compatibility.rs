@@ -18,15 +18,15 @@ pub const RECOVERY_FORMAT_V3: &str = "riviamigo-recovery-v3";
 pub const RESTORE_ENGINE_VERSION: u32 = 3;
 pub const SCHEMA_CONTRACT_VERSION: &str = "riviamigo-schema-contract-v1";
 const REQUIRED_SCHEMA_RELATIONS: &[&str] = &[
-    "riviamigo.users",
-    "riviamigo.vehicles",
-    "riviamigo.dashboards",
-    "riviamigo.charts",
-    "riviamigo.trips",
-    "riviamigo.charge_sessions",
-    "riviamigo.backup_runs",
-    "riviamigo.backup_artifacts",
-    "riviamigo.backup_restore_requests",
+    "odometrix.users",
+    "odometrix.vehicles",
+    "odometrix.dashboards",
+    "odometrix.charts",
+    "odometrix.trips",
+    "odometrix.charge_sessions",
+    "odometrix.backup_runs",
+    "odometrix.backup_artifacts",
+    "odometrix.backup_restore_requests",
     "timeseries.telemetry",
     "timeseries.telemetry_1min",
 ];
@@ -395,7 +395,7 @@ async fn validate_schema_contract_for_source(
         // Charts were added in migration 11, after the immutable baseline.
         // Historical candidates still need their fingerprint/ledger verified
         // before forward migrations; the final contract always requires charts.
-        if *relation == "riviamigo.charts" && !charts_required {
+        if *relation == "odometrix.charts" && !charts_required {
             continue;
         }
         let present: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
@@ -562,7 +562,7 @@ where
     E: Executor<'c, Database = Postgres>,
 {
     sqlx::query(
-        "INSERT INTO riviamigo.authentication_settings (id) VALUES (TRUE) ON CONFLICT (id) DO UPDATE SET oidc_enabled = FALSE, password_login_enabled = TRUE, issuer_url = NULL, public_base_url = NULL, client_id = NULL, client_secret_encrypted = NULL, button_label = DEFAULT, scopes = DEFAULT, token_auth_method = DEFAULT, auto_signup = FALSE, auto_link_verified_email = FALSE, allowed_email_domains = DEFAULT, required_claim_name = NULL, required_claim_value = NULL, last_validation_at = NULL, last_validation_fingerprint = NULL, updated_by = NULL, updated_at = now(), oidc_auto_login = FALSE",
+        "INSERT INTO odometrix.authentication_settings (id) VALUES (TRUE) ON CONFLICT (id) DO UPDATE SET oidc_enabled = FALSE, password_login_enabled = TRUE, issuer_url = NULL, public_base_url = NULL, client_id = NULL, client_secret_encrypted = NULL, button_label = DEFAULT, scopes = DEFAULT, token_auth_method = DEFAULT, auto_signup = FALSE, auto_link_verified_email = FALSE, allowed_email_domains = DEFAULT, required_claim_name = NULL, required_claim_value = NULL, last_validation_at = NULL, last_validation_fingerprint = NULL, updated_by = NULL, updated_at = now(), oidc_auto_login = FALSE",
     )
     .execute(executor)
     .await?;
@@ -615,7 +615,7 @@ async fn baseline_schema_fingerprint(candidate_database_url: &str) -> anyhow::Re
 }
 
 fn inject_candidate_fault(phase: &str) -> anyhow::Result<()> {
-    if std::env::var("RIVIAMIGO_RESTORE_FAULT_PHASE").as_deref() == Ok(phase) {
+    if std::env::var("ODOMETRIX_RESTORE_FAULT_PHASE").as_deref() == Ok(phase) {
         anyhow::bail!("restore fault injection triggered at {phase}");
     }
     Ok(())
@@ -925,7 +925,7 @@ mod tests {
 
     #[test]
     fn schema_contract_requires_chart_relation() {
-        assert!(REQUIRED_SCHEMA_RELATIONS.contains(&"riviamigo.charts"));
+        assert!(REQUIRED_SCHEMA_RELATIONS.contains(&"odometrix.charts"));
     }
 
     fn v3_manifest() -> Value {
@@ -1020,14 +1020,14 @@ mod tests {
             .expect("database connection");
         let name = charge_payload_identity::PENDING_INDEX_NAME;
         let existed: bool = sqlx::query_scalar(
-            "SELECT to_regclass('riviamigo.rivian_charge_payloads_identity_pending_idx') IS NOT NULL",
+            "SELECT to_regclass('odometrix.rivian_charge_payloads_identity_pending_idx') IS NOT NULL",
         )
         .fetch_one(&pool)
         .await
         .expect("probe index");
 
         sqlx::query(AssertSqlSafe(format!(
-            "DROP INDEX IF EXISTS riviamigo.{name}"
+            "DROP INDEX IF EXISTS odometrix.{name}"
         )))
         .execute(&pool)
         .await
@@ -1036,7 +1036,7 @@ mod tests {
         let without_legacy = legacy_schema_fingerprint(&pool).await.expect("legacy");
 
         sqlx::query(AssertSqlSafe(format!(
-            "CREATE INDEX {name} ON riviamigo.rivian_charge_payloads (captured_at, id) WHERE payload_fingerprint IS NULL"
+            "CREATE INDEX {name} ON odometrix.rivian_charge_payloads (captured_at, id) WHERE payload_fingerprint IS NULL"
         )))
         .execute(&pool)
         .await
@@ -1046,7 +1046,7 @@ mod tests {
 
         if !existed {
             sqlx::query(AssertSqlSafe(format!(
-                "DROP INDEX IF EXISTS riviamigo.{name}"
+                "DROP INDEX IF EXISTS odometrix.{name}"
             )))
             .execute(&pool)
             .await
@@ -1069,7 +1069,7 @@ mod tests {
             .expect("database connection");
 
         let mut transaction = pool.begin().await.expect("transaction");
-        sqlx::query("DELETE FROM riviamigo.authentication_settings")
+        sqlx::query("DELETE FROM odometrix.authentication_settings")
             .execute(&mut *transaction)
             .await
             .expect("delete singleton");
@@ -1077,7 +1077,7 @@ mod tests {
             .await
             .expect("recreate safe defaults");
         let defaults = sqlx::query(
-            "SELECT oidc_enabled,password_login_enabled,client_secret_encrypted,scopes FROM riviamigo.authentication_settings WHERE id=TRUE",
+            "SELECT oidc_enabled,password_login_enabled,client_secret_encrypted,scopes FROM odometrix.authentication_settings WHERE id=TRUE",
         )
         .fetch_one(&mut *transaction)
         .await
@@ -1090,7 +1090,7 @@ mod tests {
         assert_eq!(defaults.get::<String, _>("scopes"), "openid email profile");
 
         sqlx::query(
-            "UPDATE riviamigo.authentication_settings SET oidc_enabled=TRUE,password_login_enabled=FALSE,client_secret_encrypted=decode('c2VjcmV0','base64') WHERE id=TRUE",
+            "UPDATE odometrix.authentication_settings SET oidc_enabled=TRUE,password_login_enabled=FALSE,client_secret_encrypted=decode('c2VjcmV0','base64') WHERE id=TRUE",
         )
         .execute(&mut *transaction)
         .await
@@ -1099,7 +1099,7 @@ mod tests {
             .await
             .expect("sanitize existing settings");
         let preserved = sqlx::query(
-            "SELECT oidc_enabled,password_login_enabled,client_secret_encrypted FROM riviamigo.authentication_settings WHERE id=TRUE",
+            "SELECT oidc_enabled,password_login_enabled,client_secret_encrypted FROM odometrix.authentication_settings WHERE id=TRUE",
         )
         .fetch_one(&mut *transaction)
         .await

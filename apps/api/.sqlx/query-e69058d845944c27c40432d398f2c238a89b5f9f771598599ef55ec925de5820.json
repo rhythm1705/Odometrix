@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM odometrix.vehicle_state_periods",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e69058d845944c27c40432d398f2c238a89b5f9f771598599ef55ec925de5820"
+}

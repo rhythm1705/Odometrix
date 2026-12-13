@@ -168,7 +168,7 @@ async fn rebuild_vehicle_history(pool: &PgPool, client: &Client, args: Args) -> 
 }
 
 async fn clear_vehicle_history_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM riviamigo.trips WHERE vehicle_id = $1")
+    sqlx::query("DELETE FROM odometrix.trips WHERE vehicle_id = $1")
         .bind(vehicle_id)
         .execute(pool)
         .await?;
@@ -182,7 +182,7 @@ async fn load_vehicle_scope(pool: &PgPool, filter: Option<Uuid>) -> Result<Vec<U
     }
 
     let vehicle_ids =
-        sqlx::query_scalar::<_, Uuid>("SELECT id FROM riviamigo.vehicles ORDER BY created_at, id")
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM odometrix.vehicles ORDER BY created_at, id")
             .fetch_all(pool)
             .await?;
 
@@ -190,7 +190,7 @@ async fn load_vehicle_scope(pool: &PgPool, filter: Option<Uuid>) -> Result<Vec<U
 }
 
 async fn backfill_state_periods_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Result<u64> {
-    sqlx::query("DELETE FROM riviamigo.vehicle_state_periods WHERE vehicle_id = $1")
+    sqlx::query("DELETE FROM odometrix.vehicle_state_periods WHERE vehicle_id = $1")
         .bind(vehicle_id)
         .execute(pool)
         .await?;
@@ -270,7 +270,7 @@ async fn insert_state_period(
 
     let result = sqlx::query(
         r#"
-        INSERT INTO riviamigo.vehicle_state_periods
+        INSERT INTO odometrix.vehicle_state_periods
             (vehicle_id, state, started_at, ended_at)
         VALUES ($1, $2, $3, $4)
         ON CONFLICT DO NOTHING
@@ -364,7 +364,7 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
                 c.*,
                 cs.id AS existing_id
             FROM candidates c
-            JOIN riviamigo.charge_sessions cs
+            JOIN odometrix.charge_sessions cs
               ON cs.vehicle_id = c.vehicle_id
              AND cs.started_at <= c.ended_at
              AND COALESCE(cs.ended_at, cs.started_at) >= c.started_at
@@ -374,7 +374,7 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
                      cs.started_at
         ),
         updated AS (
-            UPDATE riviamigo.charge_sessions cs
+            UPDATE odometrix.charge_sessions cs
             SET
                 started_at = CASE
                     WHEN cs.source = 'rivian_api' THEN cs.started_at
@@ -460,7 +460,7 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
             RETURNING cs.id, cs.vehicle_id, cs.started_at, cs.ended_at
         ),
         inserted AS (
-            INSERT INTO riviamigo.charge_sessions (
+            INSERT INTO odometrix.charge_sessions (
                 id, vehicle_id, started_at, ended_at,
                 location_lat, location_lng, source_location_lat, source_location_lng,
                 soc_start, soc_end, charge_limit, duration_minutes,
@@ -498,7 +498,7 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
               )
               AND NOT EXISTS (
                   SELECT 1
-                  FROM riviamigo.charge_sessions cs
+                  FROM odometrix.charge_sessions cs
                   WHERE cs.vehicle_id = candidates.vehicle_id
                     AND cs.started_at <= candidates.ended_at
                     AND COALESCE(cs.ended_at, cs.started_at) >= candidates.started_at
@@ -522,7 +522,7 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
                   t.charge_session_id IS NULL
                   OR NOT EXISTS (
                       SELECT 1
-                      FROM riviamigo.charge_sessions existing
+                      FROM odometrix.charge_sessions existing
                       WHERE existing.id = t.charge_session_id
                   )
               )
@@ -546,7 +546,7 @@ async fn repair_charge_session_locations_for_vehicle(
     let sessions = sqlx::query_as::<_, ChargeLocationRow>(
         r#"
         SELECT id, vehicle_id, location_lat, location_lng
-        FROM riviamigo.charge_sessions
+        FROM odometrix.charge_sessions
         WHERE vehicle_id = $1
           AND geofence_id IS NULL
           AND location_lat IS NOT NULL
@@ -574,7 +574,7 @@ async fn repair_charge_session_locations_for_vehicle(
 
         let result = sqlx::query(
             r#"
-            UPDATE riviamigo.charge_sessions
+            UPDATE odometrix.charge_sessions
             SET geofence_id = COALESCE(geofence_id, $2),
                 address_id  = COALESCE(address_id,  $3),
                 is_home     = COALESCE(is_home,     $4)
@@ -598,7 +598,7 @@ async fn repair_charge_session_costs_for_vehicle(pool: &PgPool, vehicle_id: Uuid
     let session_ids = sqlx::query_scalar::<_, Uuid>(
         r#"
         SELECT id
-        FROM riviamigo.charge_sessions
+        FROM odometrix.charge_sessions
         WHERE vehicle_id = $1
         "#,
     )
@@ -789,7 +789,7 @@ async fn persist_replayed_trip(
     let overlap: Option<Uuid> = sqlx::query_scalar(
         r#"
         SELECT id
-        FROM riviamigo.trips
+        FROM odometrix.trips
         WHERE vehicle_id = $1
           AND started_at <= $3
           AND ended_at >= $2
@@ -873,7 +873,7 @@ async fn persist_replayed_trip(
 
     sqlx::query(
         r#"
-        INSERT INTO riviamigo.trips
+        INSERT INTO odometrix.trips
            (id, vehicle_id, started_at, ended_at,
             start_lat, start_lng, end_lat, end_lng,
             distance_miles, duration_seconds,
@@ -931,7 +931,7 @@ async fn persist_replayed_trip(
     if let Some(user_id) = owner_id {
         sqlx::query(
             r#"
-            INSERT INTO riviamigo.trip_user_annotations
+            INSERT INTO odometrix.trip_user_annotations
                (trip_id, user_id, start_geofence_id, end_geofence_id, start_address_id, end_address_id, matched_at)
                VALUES ($1, $2, $3, $4, $5, $6, now())
                ON CONFLICT (trip_id, user_id) DO UPDATE
@@ -960,7 +960,7 @@ async fn backfill_trip_ids_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Resul
     let trips = sqlx::query_as::<_, TripRangeRow>(
         r#"
         SELECT id, started_at, ended_at
-        FROM riviamigo.trips
+        FROM odometrix.trips
         WHERE vehicle_id = $1
           AND ended_at IS NOT NULL
         ORDER BY started_at
@@ -983,7 +983,7 @@ async fn backfill_trip_ids_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Resul
               trip_id IS NULL
               OR NOT EXISTS (
                   SELECT 1
-                  FROM riviamigo.trips existing
+                  FROM odometrix.trips existing
                   WHERE existing.id = timeseries.telemetry.trip_id
               )
           )

@@ -138,7 +138,7 @@ async fn write_batch(
     for record in &records {
         if !ledger.is_known(record.capture_id) {
             let stored = sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM riviamigo.vehicle_ingestion_capture_events WHERE capture_id = $1",
+                "SELECT count(*) FROM odometrix.vehicle_ingestion_capture_events WHERE capture_id = $1",
             )
             .bind(record.capture_id)
             .fetch_one(pool)
@@ -189,12 +189,12 @@ async fn write_batch(
     // Joining the current capture row drops records that were queued for a
     // capture that has since been replaced.
     let inserted = sqlx::query(
-        "INSERT INTO riviamigo.vehicle_ingestion_capture_events \
+        "INSERT INTO odometrix.vehicle_ingestion_capture_events \
              (vehicle_id, capture_id, recorded_at, kind, fields) \
          SELECT r.vehicle_id, r.capture_id, r.recorded_at, r.kind, r.fields \
          FROM unnest($1::uuid[], $2::uuid[], $3::timestamptz[], $4::text[], $5::jsonb[]) \
               AS r(vehicle_id, capture_id, recorded_at, kind, fields) \
-         JOIN riviamigo.vehicle_ingestion_diagnostics d \
+         JOIN odometrix.vehicle_ingestion_diagnostics d \
            ON d.vehicle_id = r.vehicle_id AND d.capture_id = r.capture_id",
     )
     .bind(vehicle_ids)

@@ -80,7 +80,7 @@ jobs:
           push: true
           provenance: false
           build-args: |
-            RIVIAMIGO_BUILD_VERSION=${{ steps.meta.outputs.build_version }}
+            ODOMETRIX_BUILD_VERSION=${{ steps.meta.outputs.build_version }}
           tags: |
             ${{ steps.meta.outputs.image }}:main
             ${{ steps.meta.outputs.image }}:sha-${{ steps.meta.outputs.short_sha }}

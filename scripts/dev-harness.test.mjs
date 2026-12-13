@@ -32,7 +32,7 @@ function packageFile(dir, files = {}) {
 const image = (name) => `registry.example/${name}:1@sha256:${'a'.repeat(64)}`;
 const base = (dir, overrides = {}) => {
   const composeFile = join(dir, 'docker-compose.test.yml');
-  writeFileSync(composeFile, 'services:\n  riviamigo:\n    image: ${RIVIAMIGO_IMAGE_REF:?}\n  timescaledb:\n    image: timescale/timescaledb:2@sha256:' + 'b'.repeat(64) + '\n  redis:\n    image: redis:8@sha256:' + 'c'.repeat(64) + '\nnetworks:\n  riviamigo-prod-test-internal:\n    internal: true\n');
+  writeFileSync(composeFile, 'services:\n  riviamigo:\n    image: ${ODOMETRIX_IMAGE_REF:?}\n  timescaledb:\n    image: timescale/timescaledb:2@sha256:' + 'b'.repeat(64) + '\n  redis:\n    image: redis:8@sha256:' + 'c'.repeat(64) + '\nnetworks:\n  riviamigo-prod-test-internal:\n    internal: true\n');
   return { packagePath: packageFile(dir), baselineImage: image('base'), devImage: image('dev'), productionRoot: join(dir, 'production'), productionPort: 18065, testRoot: join(dir, 'target-test'), envFile: join(dir, '.env.test'), composeFile, port: 18066, project: 'riviamigo-test', reset: false, ...overrides };
 };
 
@@ -56,9 +56,9 @@ test('accepts only the canonical production testing child and its mounts', () =>
   const productionRoot = join(dir, 'production');
   const testRoot = join(productionRoot, 'testing');
   const raw = base(dir, { productionRoot, testRoot, composeFile });
-  writeFileSync(composeFile, `services:\n  riviamigo:\n    image: \${RIVIAMIGO_IMAGE_REF:?}\n    volumes:\n      - ${join(testRoot, 'db')}:/db\n`);
+  writeFileSync(composeFile, `services:\n  riviamigo:\n    image: \${ODOMETRIX_IMAGE_REF:?}\n    volumes:\n      - ${join(testRoot, 'db')}:/db\n`);
   assert.doesNotThrow(() => buildPlan(raw));
-  writeFileSync(composeFile, `services:\n  riviamigo:\n    image: \${RIVIAMIGO_IMAGE_REF:?}\n    volumes:\n      - ${join(productionRoot, 'db')}:/db\n`);
+  writeFileSync(composeFile, `services:\n  riviamigo:\n    image: \${ODOMETRIX_IMAGE_REF:?}\n    volumes:\n      - ${join(productionRoot, 'db')}:/db\n`);
   assert.throws(() => buildPlan(raw), /Compose/);
 });
 test('rejects traversal archive and missing manifest', () => {
@@ -81,7 +81,7 @@ test('development harness env keeps HTTP refresh cookies across browser reloads'
   const dir = root();
   const source = join(dir, '.env.source');
   const destination = join(dir, '.harness', 'dev.env');
-  writeFileSync(source, 'RIVIAMIGO_ENV=development\nCOOKIE_INSECURE=false\n');
+  writeFileSync(source, 'ODOMETRIX_ENV=development\nCOOKIE_INSECURE=false\n');
   const plan = buildPlan(base(dir, { envFile: source }));
 
   writeHarnessEnv(source, destination, plan.images.dev, plan);

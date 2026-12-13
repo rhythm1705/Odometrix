@@ -9,7 +9,7 @@ changes the requirements in this runbook.
 
 Odometrix is not approved for direct Internet exposure. The standard production
 Compose stack publishes its web origin on port `8080` using normal Docker host
-publication bound to `127.0.0.1` by default; `RIVIAMIGO_HOST_BIND_ADDRESS`
+publication bound to `127.0.0.1` by default; `ODOMETRIX_HOST_BIND_ADDRESS`
 requires an explicit override for network sharing. It runs the app as UID/GID `1001`, with a read-only root filesystem, all Linux
 capabilities dropped, `no-new-privileges`, and a bounded `/tmp` tmpfs. Database
 initialization and migrations run inside that same unprivileged app container;
@@ -19,7 +19,7 @@ make an origin public.
 Place an authenticated tunnel or identity-aware reverse proxy and host firewall
 rule in front of that origin. A tunnel that only publishes the port
 without an access policy is not sufficient. A non-loopback bind requires both
-`RIVIAMIGO_BIND_ADDRESS` and the explicit
+`ODOMETRIX_BIND_ADDRESS` and the explicit
 `ALLOW_PUBLIC_ORIGIN_BIND=true` opt-in; it remains unsupported as a direct
 Internet exposure pattern.
 
@@ -31,9 +31,9 @@ the gateway itself is operated and patched by the self-hoster.
 
 ## Required production configuration
 
-- Odometrix defaults to production mode; use `RIVIAMIGO_ENV=development` only for local development.
+- Odometrix defaults to production mode; use `ODOMETRIX_ENV=development` only for local development.
 - Configure a 32-byte-or-longer production first-owner proof through exactly
-  one of `RIVIAMIGO_SETUP_TOKEN` or `RIVIAMIGO_SETUP_TOKEN_FILE`. The setup
+  one of `ODOMETRIX_SETUP_TOKEN` or `ODOMETRIX_SETUP_TOKEN_FILE`. The setup
   endpoint reports availability but never reveals which source is used. Before
   a user exists, registration fails closed without a valid proof; after the
   first owner claims the instance, remove or rotate the bootstrap proof.
@@ -57,8 +57,8 @@ HTTPS cannot be provided on an isolated trusted LAN, set all of these in the
 Compose environment file:
 
 ```dotenv
-RIVIAMIGO_HOST_BIND_ADDRESS=192.168.1.20
-RIVIAMIGO_BIND_ADDRESS=0.0.0.0
+ODOMETRIX_HOST_BIND_ADDRESS=192.168.1.20
+ODOMETRIX_BIND_ADDRESS=0.0.0.0
 ALLOW_PUBLIC_ORIGIN_BIND=true
 ALLOWED_ORIGINS=http://192.168.1.20:8080
 ALLOW_INSECURE_LAN_HTTP_AUTH=true
@@ -124,7 +124,7 @@ See the [Nginx command-line options](https://nginx.org/en/docs/switches.html) an
 
 1. Run `docker compose --env-file .env -f compose/docker-compose.yml config`
    and confirm the unified app publishes the intentionally selected
-   `RIVIAMIGO_HOST_BIND_ADDRESS` and `RIVIAMIGO_ORIGIN_PORT` values, with no
+   `ODOMETRIX_HOST_BIND_ADDRESS` and `ODOMETRIX_ORIGIN_PORT` values, with no
    database or Redis port.
 2. Start the stack and check `curl http://localhost:8080/health` locally.
 3. Confirm external access is denied by the gateway before reaching Odometrix,

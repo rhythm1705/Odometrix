@@ -94,7 +94,7 @@ pub async fn require_known_vehicle_tags(
         return Ok(());
     };
     let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM riviamigo.trip_tags WHERE vehicle_id=$1 AND id=ANY($2)",
+        "SELECT COUNT(*) FROM odometrix.trip_tags WHERE vehicle_id=$1 AND id=ANY($2)",
     )
     .bind(vehicle_id)
     .bind(tag_ids)
@@ -118,11 +118,11 @@ pub fn sql_predicate(
 ) -> String {
     format!(
         " AND (${tag_ids_param}::uuid[] IS NULL OR CASE WHEN ${match_all_param} THEN \
-         (SELECT COUNT(DISTINCT tta.tag_id) FROM riviamigo.trip_tag_assignments tta \
+         (SELECT COUNT(DISTINCT tta.tag_id) FROM odometrix.trip_tag_assignments tta \
           WHERE tta.trip_id={alias}.id AND tta.tag_id=ANY(${tag_ids_param})) = cardinality(${tag_ids_param}) \
-         ELSE EXISTS (SELECT 1 FROM riviamigo.trip_tag_assignments tta \
+         ELSE EXISTS (SELECT 1 FROM odometrix.trip_tag_assignments tta \
                       WHERE tta.trip_id={alias}.id AND tta.tag_id=ANY(${tag_ids_param})) END) \
-         AND (NOT ${untagged_param} OR NOT EXISTS (SELECT 1 FROM riviamigo.trip_tag_assignments tta \
+         AND (NOT ${untagged_param} OR NOT EXISTS (SELECT 1 FROM odometrix.trip_tag_assignments tta \
                                                    WHERE tta.trip_id={alias}.id))"
     )
 }

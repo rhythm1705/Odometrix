@@ -29,11 +29,11 @@ async fn run() -> Result<()> {
 }
 
 async fn backfill_state_periods(pool: &PgPool) -> Result<()> {
-    let vehicles = sqlx::query_scalar!("SELECT id FROM riviamigo.vehicles")
+    let vehicles = sqlx::query_scalar!("SELECT id FROM odometrix.vehicles")
         .fetch_all(pool)
         .await?;
 
-    sqlx::query!("DELETE FROM riviamigo.vehicle_state_periods")
+    sqlx::query!("DELETE FROM odometrix.vehicle_state_periods")
         .execute(pool)
         .await?;
 
@@ -110,7 +110,7 @@ async fn process_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Result<()> {
 
     for (state, started_at, ended_at) in periods {
         sqlx::query!(
-            r#"INSERT INTO riviamigo.vehicle_state_periods
+            r#"INSERT INTO odometrix.vehicle_state_periods
                (vehicle_id, state, started_at, ended_at)
                VALUES ($1, $2, $3, $4)
                ON CONFLICT DO NOTHING"#,

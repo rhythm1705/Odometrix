@@ -208,7 +208,7 @@ async fn insert_matching_session(
     grouping_key: &str,
 ) {
     sqlx::query(
-        "INSERT INTO riviamigo.charge_sessions (id, vehicle_id, started_at, source)
+        "INSERT INTO odometrix.charge_sessions (id, vehicle_id, started_at, source)
          VALUES ($1, $2, $3, $4)",
     )
     .bind(id)
@@ -221,7 +221,7 @@ async fn insert_matching_session(
     // Two alias rows per session: a join would see each session twice.
     for suffix in ["txn", "vtxn"] {
         sqlx::query(
-            "INSERT INTO riviamigo.charge_session_external_aliases
+            "INSERT INTO odometrix.charge_session_external_aliases
              (charge_session_id, external_id, alias_kind, transaction_id_grouping_key)
              VALUES ($1, $2, 'txn', $3)",
         )
@@ -242,7 +242,7 @@ async fn alias_and_grouping_matches_prefer_priority_then_closest_start_not_lowes
         .expect("test database");
     let mut tx = pool.begin().await.expect("test transaction");
     let user_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO riviamigo.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
+    sqlx::query("INSERT INTO odometrix.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
         .bind(user_id)
         .bind(format!("charge-match-{user_id}@example.test"))
         .execute(&mut *tx)
@@ -250,7 +250,7 @@ async fn alias_and_grouping_matches_prefer_priority_then_closest_start_not_lowes
         .unwrap();
     let vehicle_id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO riviamigo.vehicles (id, user_id, rivian_vehicle_id, model)
+        "INSERT INTO odometrix.vehicles (id, user_id, rivian_vehicle_id, model)
          VALUES ($1, $2, $3, 'R1S')",
     )
     .bind(vehicle_id)

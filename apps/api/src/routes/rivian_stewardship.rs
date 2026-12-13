@@ -35,7 +35,7 @@ async fn stewardship(
           COALESCE(SUM(telemetry_suppressed_threshold), 0)::BIGINT AS telemetry_suppressed_threshold,
           COALESCE(SUM(collector_lock_skips), 0)::BIGINT AS collector_lock_skips,
           COALESCE(SUM(raw_events_persisted), 0)::BIGINT AS raw_events_persisted
-        FROM riviamigo.rivian_stewardship_counters
+        FROM odometrix.rivian_stewardship_counters
         WHERE day >= CURRENT_DATE - 1
         "#,
     )
@@ -45,7 +45,7 @@ async fn stewardship(
     let active_collectors: i64 = sqlx::query_scalar::<_, i64>(
         r#"
         SELECT COUNT(*)::BIGINT
-        FROM riviamigo.vehicle_runtime_state
+        FROM odometrix.vehicle_runtime_state
         WHERE worker_health = 'connected'
           AND COALESCE(last_seen_at, last_event_at, updated_at) > now() - INTERVAL '10 minutes'
         "#,
@@ -54,7 +54,7 @@ async fn stewardship(
     .await?;
 
     let raw_events_retained: i64 = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*)::BIGINT FROM riviamigo.rivian_ws_raw_events WHERE received_at >= now() - ($1::int * INTERVAL '1 day')",
+        "SELECT COUNT(*)::BIGINT FROM odometrix.rivian_ws_raw_events WHERE received_at >= now() - ($1::int * INTERVAL '1 day')",
     )
     .bind(state.config.rivian_raw_event_retention_days.max(1) as i32)
     .fetch_one(&state.pool)
@@ -77,9 +77,9 @@ async fn stewardship(
           COALESCE(SUM(c.telemetry_writes_persisted), 0)::BIGINT AS telemetry_writes_persisted,
           COALESCE(SUM(c.telemetry_writes_suppressed), 0)::BIGINT AS telemetry_writes_suppressed,
           COALESCE(SUM(c.collector_lock_skips), 0)::BIGINT AS collector_lock_skips
-        FROM riviamigo.vehicles v
-        LEFT JOIN riviamigo.vehicle_runtime_state r ON r.vehicle_id = v.id
-        LEFT JOIN riviamigo.rivian_stewardship_counters c
+        FROM odometrix.vehicles v
+        LEFT JOIN odometrix.vehicle_runtime_state r ON r.vehicle_id = v.id
+        LEFT JOIN odometrix.rivian_stewardship_counters c
           ON c.vehicle_id = v.id AND c.day >= CURRENT_DATE - 1
         GROUP BY v.id, v.name, v.model, r.worker_health, r.last_seen_at, r.last_payload_at,
                  r.last_persisted_at, r.last_heartbeat_at
@@ -144,7 +144,7 @@ async fn require_jwt_admin(state: &AppState, auth: &AuthUser) -> Result<(), AppE
         return Err(AppError::Forbidden);
     }
 
-    let role: Option<String> = sqlx::query_scalar("SELECT role FROM riviamigo.users WHERE id = $1")
+    let role: Option<String> = sqlx::query_scalar("SELECT role FROM odometrix.users WHERE id = $1")
         .bind(auth.user_id)
         .fetch_optional(&state.pool)
         .await?

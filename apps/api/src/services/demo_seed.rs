@@ -235,12 +235,12 @@ async fn clear_seeded_history(
 ) -> Result<(), AppError> {
     for statement in [
         "DELETE FROM timeseries.telemetry WHERE vehicle_id = $1",
-        "DELETE FROM riviamigo.vehicle_state_periods WHERE vehicle_id = $1",
-        "DELETE FROM riviamigo.rivian_charge_curve_points WHERE vehicle_id = $1",
-        "DELETE FROM riviamigo.trips WHERE vehicle_id = $1",
-        "DELETE FROM riviamigo.charge_sessions WHERE vehicle_id = $1",
-        "DELETE FROM riviamigo.software_versions WHERE vehicle_id = $1",
-        "DELETE FROM riviamigo.vehicle_images WHERE vehicle_id = $1",
+        "DELETE FROM odometrix.vehicle_state_periods WHERE vehicle_id = $1",
+        "DELETE FROM odometrix.rivian_charge_curve_points WHERE vehicle_id = $1",
+        "DELETE FROM odometrix.trips WHERE vehicle_id = $1",
+        "DELETE FROM odometrix.charge_sessions WHERE vehicle_id = $1",
+        "DELETE FROM odometrix.software_versions WHERE vehicle_id = $1",
+        "DELETE FROM odometrix.vehicle_images WHERE vehicle_id = $1",
     ] {
         sqlx::query(statement)
             .bind(vehicle_id)
@@ -255,7 +255,7 @@ async fn ensure_demo_addresses(tx: &mut Transaction<'_, Postgres>) -> Result<Vec
     for (index, address) in DEMO_ADDRESSES.iter().enumerate() {
         let osm_id = DEMO_OSM_ID_BASE - index as i64;
         let id = sqlx::query_scalar::<_, Uuid>(
-            r#"INSERT INTO riviamigo.addresses
+            r#"INSERT INTO odometrix.addresses
                  (display_name, osm_id, latitude, longitude, road, city, state, country, raw)
                VALUES ($1, $2, $3, $4, $5, $6, 'DC', 'US',
                        jsonb_build_object('source', 'riviamigo_demo_fixture', 'fixture_version', 1))
@@ -319,7 +319,7 @@ async fn seed_trips(
         ]);
 
         let trip_id = sqlx::query_scalar::<_, Uuid>(
-            r#"INSERT INTO riviamigo.trips
+            r#"INSERT INTO odometrix.trips
                  (vehicle_id, started_at, ended_at, start_lat, start_lng, end_lat, end_lng,
                   distance_miles, duration_seconds, soc_start, soc_end, efficiency_wh_per_mile,
                   max_speed_mph, drive_mode, outside_temp_c, avg_speed_mph, energy_wh, regen_wh,
@@ -379,7 +379,7 @@ async fn seed_trips(
             let latitude = start.latitude + (end.latitude - start.latitude) * fraction;
             let longitude = start.longitude + (end.longitude - start.longitude) * fraction;
             sqlx::query(
-                r#"INSERT INTO riviamigo.trip_weather_samples
+                r#"INSERT INTO odometrix.trip_weather_samples
                      (trip_id, sampled_at, elapsed_seconds, provider_latitude,
                       provider_longitude, temperature_c, source)
                    VALUES ($1,$2,$3,$4,$5,$6,'open_meteo')"#,
@@ -395,7 +395,7 @@ async fn seed_trips(
         }
 
         sqlx::query(
-            r#"INSERT INTO riviamigo.weather_enrichment_jobs
+            r#"INSERT INTO odometrix.weather_enrichment_jobs
                  (trip_id, status, attempts, next_attempt_at, completed_at, updated_at)
                VALUES ($1, 'succeeded', 1, $2, $2, $2)"#,
         )
@@ -435,7 +435,7 @@ async fn seed_charges(
             11.2
         };
         let charge_id = sqlx::query_scalar::<_, Uuid>(
-            r#"INSERT INTO riviamigo.charge_sessions
+            r#"INSERT INTO odometrix.charge_sessions
                  (vehicle_id, started_at, ended_at, location_lat, location_lng, source_location_lat, source_location_lng, is_home,
                   charger_type, kwh_added, soc_start, soc_end, charge_limit, max_charge_rate_kw,
                   duration_minutes, cost_usd, outside_temp_c, energy_added_wh, energy_used_wh,
@@ -476,7 +476,7 @@ async fn seed_charges(
                 let fraction = f64::from(point) / 24.0;
                 let power_kw = 186.0 - fraction.powf(1.7) * 118.0;
                 sqlx::query(
-                    "INSERT INTO riviamigo.rivian_charge_curve_points
+                    "INSERT INTO odometrix.rivian_charge_curve_points
                        (vehicle_id, charge_session_id, ts, power_kw, captured_at)
                      VALUES ($1,$2,$3,$4,$5)",
                 )
@@ -531,13 +531,13 @@ async fn seed_telemetry(
                FROM samples
                LEFT JOIN LATERAL (
                  SELECT id, started_at, ended_at, start_lat, start_lng, end_lat, end_lng, drive_mode
-                 FROM riviamigo.trips
+                 FROM odometrix.trips
                  WHERE vehicle_id=$1 AND samples.ts BETWEEN started_at AND ended_at
                  ORDER BY started_at LIMIT 1
                ) tr ON TRUE
                LEFT JOIN LATERAL (
                  SELECT id, started_at, ended_at, charger_type
-                 FROM riviamigo.charge_sessions
+                 FROM odometrix.charge_sessions
                  WHERE vehicle_id=$1 AND samples.ts BETWEEN started_at AND ended_at
                  ORDER BY started_at LIMIT 1
                ) cs ON TRUE
@@ -699,10 +699,10 @@ async fn seed_state_periods(
     sqlx::query(
         r#"WITH anchors AS (
              SELECT started_at, ended_at, 'drive'::text AS state
-             FROM riviamigo.trips WHERE vehicle_id=$1
+             FROM odometrix.trips WHERE vehicle_id=$1
              UNION ALL
              SELECT started_at, ended_at, 'charging'::text AS state
-             FROM riviamigo.charge_sessions WHERE vehicle_id=$1
+             FROM odometrix.charge_sessions WHERE vehicle_id=$1
            ), ordered AS (
              SELECT *, lag(ended_at) OVER (ORDER BY started_at) AS previous_end
              FROM anchors
@@ -716,7 +716,7 @@ async fn seed_state_periods(
              FROM ordered
              WHERE previous_end IS NOT NULL AND started_at > previous_end
            )
-           INSERT INTO riviamigo.vehicle_state_periods (vehicle_id, state, started_at, ended_at)
+           INSERT INTO odometrix.vehicle_state_periods (vehicle_id, state, started_at, ended_at)
            SELECT $1, state, started_at, ended_at FROM periods
            WHERE ended_at > started_at ORDER BY started_at"#,
     )
@@ -732,7 +732,7 @@ async fn seed_software_history(
     anchor: DateTime<Utc>,
 ) -> Result<(), AppError> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.software_versions
+        r#"INSERT INTO odometrix.software_versions
              (vehicle_id, version, installed_at, observed_until)
            VALUES
              ($1, '2026.10.0', $2 - interval '120 days', $2 - interval '45 days'),
@@ -754,7 +754,7 @@ async fn seed_latest_status(
     profile: ModelProfile,
 ) -> Result<(), AppError> {
     sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_latest_status
+        r#"INSERT INTO odometrix.vehicle_latest_status
              (vehicle_id, ts, battery_level, battery_capacity_wh, distance_to_empty_mi,
               battery_limit, power_state, charger_state, charger_state_ts, charger_status,
               time_to_end_of_charge_min, drive_mode, gear_status, altitude_m, speed_mph,
@@ -792,7 +792,7 @@ async fn seed_latest_status(
               TRUE,TRUE,TRUE,TRUE,TRUE,'idle',FALSE,FALSE,FALSE,FALSE,$2)
            ON CONFLICT (vehicle_id) DO UPDATE SET
              facing_reversed=NULL,
-             facing_epoch=riviamigo.vehicle_latest_status.facing_epoch + 1,
+             facing_epoch=odometrix.vehicle_latest_status.facing_epoch + 1,
              ts=EXCLUDED.ts, battery_level=EXCLUDED.battery_level,
              battery_capacity_wh=EXCLUDED.battery_capacity_wh,
              distance_to_empty_mi=EXCLUDED.distance_to_empty_mi,
@@ -858,7 +858,7 @@ async fn seed_latest_status(
     .await?;
 
     sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_runtime_state
+        r#"INSERT INTO odometrix.vehicle_runtime_state
              (vehicle_id, is_online, last_event_at, worker_health, worker_health_msg, updated_at)
            VALUES ($1, FALSE, $2, 'passive', $3, $2)
            ON CONFLICT (vehicle_id) DO UPDATE SET
@@ -885,19 +885,19 @@ async fn read_seed_counts(
     .fetch_one(&mut **tx)
     .await?;
     let trips =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM riviamigo.trips WHERE vehicle_id=$1")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM odometrix.trips WHERE vehicle_id=$1")
             .bind(vehicle_id)
             .fetch_one(&mut **tx)
             .await?;
     let charges = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM riviamigo.charge_sessions WHERE vehicle_id=$1",
+        "SELECT count(*) FROM odometrix.charge_sessions WHERE vehicle_id=$1",
     )
     .bind(vehicle_id)
     .fetch_one(&mut **tx)
     .await?;
     let weather_samples = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM riviamigo.trip_weather_samples tw
-         JOIN riviamigo.trips t ON t.id=tw.trip_id WHERE t.vehicle_id=$1",
+        "SELECT count(*) FROM odometrix.trip_weather_samples tw
+         JOIN odometrix.trips t ON t.id=tw.trip_id WHERE t.vehicle_id=$1",
     )
     .bind(vehicle_id)
     .fetch_one(&mut **tx)
@@ -946,7 +946,7 @@ mod tests {
         let pool = sqlx::PgPool::connect(&database_url).await.unwrap();
         let test_email = format!("demo-seed-{}@example.com", Uuid::new_v4());
         let user_id = sqlx::query_scalar::<_, Uuid>(
-            "INSERT INTO riviamigo.users (email, password_hash, role)
+            "INSERT INTO odometrix.users (email, password_hash, role)
              VALUES ($1, 'demo-seed-test-only', 'user') RETURNING id",
         )
         .bind(&test_email)
@@ -957,7 +957,7 @@ mod tests {
         for model in ["R1T", "R1S", "R2"] {
             let mut tx = pool.begin().await.unwrap();
             let vehicle_id = sqlx::query_scalar::<_, Uuid>(
-                "INSERT INTO riviamigo.vehicles
+                "INSERT INTO odometrix.vehicles
                    (user_id, rivian_vehicle_id, model, battery_capacity_wh, name)
                  VALUES ($1,$2,$3,135000,$4) RETURNING id",
             )
@@ -979,7 +979,7 @@ mod tests {
             assert_eq!(summary.counts.weather_samples, 80);
 
             let unlinked_trips = sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM riviamigo.trips trip
+                "SELECT count(*) FROM odometrix.trips trip
                  WHERE trip.vehicle_id=$1 AND NOT EXISTS (
                    SELECT 1 FROM timeseries.telemetry telemetry WHERE telemetry.trip_id=trip.id
                  )",
@@ -991,7 +991,7 @@ mod tests {
             assert_eq!(unlinked_trips, 0, "every demo trip needs detail samples");
 
             let curve_points = sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM riviamigo.rivian_charge_curve_points WHERE vehicle_id=$1",
+                "SELECT count(*) FROM odometrix.rivian_charge_curve_points WHERE vehicle_id=$1",
             )
             .bind(vehicle_id)
             .fetch_one(&mut *tx)
@@ -1000,8 +1000,8 @@ mod tests {
             assert_eq!(curve_points, 25);
 
             let pending_weather_jobs = sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM riviamigo.weather_enrichment_jobs job
-                 JOIN riviamigo.trips trip ON trip.id=job.trip_id
+                "SELECT count(*) FROM odometrix.weather_enrichment_jobs job
+                 JOIN odometrix.trips trip ON trip.id=job.trip_id
                  WHERE trip.vehicle_id=$1 AND job.status <> 'succeeded'",
             )
             .bind(vehicle_id)
@@ -1022,7 +1022,7 @@ mod tests {
             assert_eq!(out_of_bounds_locations, 0);
 
             let states = sqlx::query_scalar::<_, String>(
-                "SELECT DISTINCT state FROM riviamigo.vehicle_state_periods
+                "SELECT DISTINCT state FROM odometrix.vehicle_state_periods
                  WHERE vehicle_id=$1 ORDER BY state",
             )
             .bind(vehicle_id)
@@ -1037,7 +1037,7 @@ mod tests {
             }
 
             let phantom_drain_periods = sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM riviamigo.vehicle_state_periods period
+                "SELECT count(*) FROM odometrix.vehicle_state_periods period
                  WHERE period.vehicle_id=$1 AND period.state='sleep'
                    AND (SELECT count(*) FROM timeseries.telemetry telemetry
                         WHERE telemetry.vehicle_id=period.vehicle_id
@@ -1071,7 +1071,7 @@ mod tests {
                 "SELECT closure_liftgate_closed, closure_tailgate_closed,
                         tonneau_closed, side_bin_left_closed, side_bin_right_closed,
                         closure_frunk_closed
-                 FROM riviamigo.vehicle_latest_status WHERE vehicle_id=$1",
+                 FROM odometrix.vehicle_latest_status WHERE vehicle_id=$1",
             )
             .bind(vehicle_id)
             .fetch_one(&mut *tx)
@@ -1105,7 +1105,7 @@ mod tests {
                 (Option<String>, Option<String>, Option<i32>, Option<bool>),
             >(
                 "SELECT charger_state, charger_status, time_to_end_of_charge_min, charge_port_open
-                 FROM riviamigo.vehicle_latest_status WHERE vehicle_id=$1",
+                 FROM odometrix.vehicle_latest_status WHERE vehicle_id=$1",
             )
             .bind(vehicle_id)
             .fetch_one(&mut *tx)
@@ -1116,7 +1116,7 @@ mod tests {
             assert_eq!(connection.2, None);
             assert_eq!(connection.3, Some(true));
 
-            sqlx::query("UPDATE riviamigo.vehicles SET name='Keep this demo name' WHERE id=$1")
+            sqlx::query("UPDATE odometrix.vehicles SET name='Keep this demo name' WHERE id=$1")
                 .bind(vehicle_id)
                 .execute(&mut *tx)
                 .await
@@ -1134,7 +1134,7 @@ mod tests {
             assert_eq!(refreshed.counts.charges, 4);
             assert_eq!(refreshed.counts.weather_samples, 80);
             let preserved_name =
-                sqlx::query_scalar::<_, String>("SELECT name FROM riviamigo.vehicles WHERE id=$1")
+                sqlx::query_scalar::<_, String>("SELECT name FROM odometrix.vehicles WHERE id=$1")
                     .bind(vehicle_id)
                     .fetch_one(&mut *tx)
                     .await
@@ -1143,7 +1143,7 @@ mod tests {
             tx.rollback().await.unwrap();
         }
 
-        sqlx::query("DELETE FROM riviamigo.users WHERE id = $1")
+        sqlx::query("DELETE FROM odometrix.users WHERE id = $1")
             .bind(user_id)
             .execute(&pool)
             .await

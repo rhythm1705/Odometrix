@@ -454,9 +454,9 @@ mod tests {
         let linked = root.join("linked");
         let status = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command",
-                "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:RIVIAMIGO_JUNCTION_LINK -Target $env:RIVIAMIGO_JUNCTION_TARGET | Out-Null"])
-            .env("RIVIAMIGO_JUNCTION_LINK", &linked)
-            .env("RIVIAMIGO_JUNCTION_TARGET", &outside)
+                "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:ODOMETRIX_JUNCTION_LINK -Target $env:ODOMETRIX_JUNCTION_TARGET | Out-Null"])
+            .env("ODOMETRIX_JUNCTION_LINK", &linked)
+            .env("ODOMETRIX_JUNCTION_TARGET", &outside)
             .status().unwrap();
         assert!(status.success(), "create disposable directory junction");
         let path = linked.join("secret.rma.tar.gz");

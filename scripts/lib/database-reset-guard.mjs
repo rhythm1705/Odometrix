@@ -9,13 +9,13 @@ function parseDatabaseTarget(value, label) {
 }
 
 export function assertLocalDatabaseResetAllowed({ args, env }) {
-  if (env.RIVIAMIGO_ENV === 'production' || env.NODE_ENV === 'production') {
+  if (env.ODOMETRIX_ENV === 'production' || env.NODE_ENV === 'production') {
     throw new Error('Database reset is disabled in production environments.');
   }
 
-  if (env.RIVIAMIGO_ALLOW_DATABASE_RESET !== 'local-development') {
+  if (env.ODOMETRIX_ALLOW_DATABASE_RESET !== 'local-development') {
     throw new Error(
-      'Database reset requires RIVIAMIGO_ALLOW_DATABASE_RESET=local-development.'
+      'Database reset requires ODOMETRIX_ALLOW_DATABASE_RESET=local-development.'
     );
   }
 

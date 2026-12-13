@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.riviamigo.feature.settings"
+    namespace = "app.odometrix.feature.settings"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1

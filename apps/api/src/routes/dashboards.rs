@@ -495,7 +495,7 @@ fn check_write_access(d: &Dashboard, user_id: Uuid, is_admin: bool) -> Result<()
 }
 
 async fn require_admin(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
-    let role = sqlx::query_scalar!("SELECT role FROM riviamigo.users WHERE id = $1", user_id)
+    let role = sqlx::query_scalar!("SELECT role FROM odometrix.users WHERE id = $1", user_id)
         .fetch_optional(&state.pool)
         .await?;
 
@@ -662,7 +662,7 @@ async fn migrate_user_owned_managed_widgets(
         }
 
         let rows = sqlx::query_as::<_, (Uuid, Value)>(
-            "SELECT id, config FROM riviamigo.dashboards WHERE owner_id IS NOT NULL AND slug = $1",
+            "SELECT id, config FROM odometrix.dashboards WHERE owner_id IS NOT NULL AND slug = $1",
         )
         .bind(slug)
         .fetch_all(pool)
@@ -674,7 +674,7 @@ async fn migrate_user_owned_managed_widgets(
                 continue;
             };
             sqlx::query(
-                "UPDATE riviamigo.dashboards SET config = $1, updated_at = NOW() WHERE id = $2 AND owner_id IS NOT NULL",
+                "UPDATE odometrix.dashboards SET config = $1, updated_at = NOW() WHERE id = $2 AND owner_id IS NOT NULL",
             )
             .bind(next)
             .bind(id)
@@ -1134,7 +1134,7 @@ mod tests {
 
     // ── integration tests (require DATABASE_URL) ─────────────────────────────
 
-    /// Regression test: `require_admin` must use the `riviamigo.` schema prefix.
+    /// Regression test: `require_admin` must use the `odometrix.` schema prefix.
     /// Without the prefix the query fails with "relation 'users' does not exist"
     /// and returns 500 instead of 403.
     ///
@@ -1217,7 +1217,7 @@ mod tests {
         // first-user registration flow shared by the auth integration tests.
         let email = format!("require-admin-test-{}@example.com", uuid::Uuid::new_v4());
         let user_id: uuid::Uuid = sqlx::query_scalar(
-            "INSERT INTO riviamigo.users (email, password_hash, role) VALUES ($1, $2, 'user') RETURNING id",
+            "INSERT INTO odometrix.users (email, password_hash, role) VALUES ($1, $2, 'user') RETURNING id",
         )
         .bind(&email)
         .bind("$argon2id$v=19$m=19456,t=2,p=1$cml2aWFtaWdvLXRlc3Q$wGJbQjdJ+E67H+YJjVqjDlUEP2r+lDVeVn/I8Hbm7Rk")
@@ -1239,11 +1239,11 @@ mod tests {
         assert_eq!(
             resp.status(),
             StatusCode::FORBIDDEN,
-            "non-admin must get 403; 500 would indicate the riviamigo. prefix is missing"
+            "non-admin must get 403; 500 would indicate the odometrix. prefix is missing"
         );
 
         // Clean up the test user.
-        let _ = sqlx::query("DELETE FROM riviamigo.users WHERE email = $1")
+        let _ = sqlx::query("DELETE FROM odometrix.users WHERE email = $1")
             .bind(&email)
             .execute(&pool)
             .await;

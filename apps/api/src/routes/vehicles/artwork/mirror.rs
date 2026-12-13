@@ -202,7 +202,7 @@ pub(super) async fn mirror_vehicle_images(
         // repair's lease fresh; otherwise a long mirror pass could be taken
         // over as stale and run twice.
         if let Err(error) = sqlx::query(
-            "UPDATE riviamigo.vehicle_artwork_cache_state
+            "UPDATE odometrix.vehicle_artwork_cache_state
              SET last_repair_attempt_at = now()
              WHERE vehicle_id = $1 AND status = 'repairing'",
         )
@@ -217,7 +217,7 @@ pub(super) async fn mirror_vehicle_images(
             Ok(mirror_metadata) => {
                 let merged = merge_metadata(row.metadata.clone(), mirror_metadata);
                 if let Err(error) = sqlx::query(
-                    "UPDATE riviamigo.vehicle_images
+                    "UPDATE odometrix.vehicle_images
                      SET metadata = $3,
                          updated_at = now()
                      WHERE vehicle_id = $1 AND url = $2",
@@ -248,7 +248,7 @@ pub(super) async fn mirror_vehicle_images(
                     }),
                 );
                 if let Err(error) = sqlx::query(
-                    "UPDATE riviamigo.vehicle_images
+                    "UPDATE odometrix.vehicle_images
                      SET metadata = $3,
                          updated_at = now()
                      WHERE vehicle_id = $1 AND url = $2",

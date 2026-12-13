@@ -95,7 +95,7 @@ pub async fn recover_missed_charge_sessions(
     for window in &windows {
         let overlapping = sqlx::query_as::<_, OverlappingSession>(
             r#"SELECT id, started_at, ended_at, source
-               FROM riviamigo.charge_sessions
+               FROM odometrix.charge_sessions
                WHERE vehicle_id = $1
                  AND started_at <= $3
                  AND (ended_at IS NULL OR ended_at >= $2)"#,
@@ -222,7 +222,7 @@ async fn insert_session(pool: &PgPool, vehicle_id: Uuid, window: &ChargeWindow) 
         .filter(|_| duration > 0)
         .map(|wh| wh / 1000.0 / (f64::from(duration) / 60.0));
     let id = sqlx::query_scalar::<_, Uuid>(
-        r#"INSERT INTO riviamigo.charge_sessions (
+        r#"INSERT INTO odometrix.charge_sessions (
                vehicle_id, started_at, ended_at,
                location_lat, location_lng, source_location_lat, source_location_lng,
                soc_start, soc_end, charge_limit, duration_minutes,
@@ -256,7 +256,7 @@ async fn insert_session(pool: &PgPool, vehicle_id: Uuid, window: &ChargeWindow) 
 /// kept, except that energy only grows; user location overrides are kept.
 async fn close_session(pool: &PgPool, session_id: Uuid, window: &ChargeWindow) -> Result<bool> {
     let closed = sqlx::query(
-        r#"UPDATE riviamigo.charge_sessions
+        r#"UPDATE odometrix.charge_sessions
            SET ended_at = $2,
                duration_minutes = EXTRACT(EPOCH FROM ($2 - started_at))::int / 60,
                soc_start = COALESCE(soc_start, $3),
@@ -293,13 +293,13 @@ async fn stamp_telemetry(pool: &PgPool, vehicle_id: Uuid, session_id: Uuid) -> R
     sqlx::query(
         r#"UPDATE timeseries.telemetry t
            SET charge_session_id = cs.id
-           FROM riviamigo.charge_sessions cs
+           FROM odometrix.charge_sessions cs
            WHERE cs.id = $2
              AND t.vehicle_id = $1
              AND t.ts >= cs.started_at
              AND t.ts <= cs.ended_at
              AND (t.charge_session_id IS NULL
-                  OR NOT EXISTS (SELECT 1 FROM riviamigo.charge_sessions existing
+                  OR NOT EXISTS (SELECT 1 FROM odometrix.charge_sessions existing
                                  WHERE existing.id = t.charge_session_id))"#,
     )
     .bind(vehicle_id)
@@ -312,7 +312,7 @@ async fn stamp_telemetry(pool: &PgPool, vehicle_id: Uuid, session_id: Uuid) -> R
 async fn link_place(pool: &PgPool, owner_id: Uuid, session_id: Uuid) -> Result<()> {
     let location = sqlx::query_as::<_, (Option<f64>, Option<f64>)>(
         r#"SELECT location_lat, location_lng
-           FROM riviamigo.charge_sessions
+           FROM odometrix.charge_sessions
            WHERE id = $1 AND geofence_id IS NULL AND location_override_mode = 'automatic'"#,
     )
     .bind(session_id)
@@ -325,7 +325,7 @@ async fn link_place(pool: &PgPool, owner_id: Uuid, session_id: Uuid) -> Result<(
         return Ok(());
     };
     sqlx::query(
-        r#"UPDATE riviamigo.charge_sessions
+        r#"UPDATE odometrix.charge_sessions
            SET geofence_id = COALESCE(geofence_id, $2),
                address_id = COALESCE(address_id, $3),
                is_home = COALESCE(is_home, $4)

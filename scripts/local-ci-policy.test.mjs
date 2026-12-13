@@ -10,11 +10,11 @@ test('hooks use the fast local gate by default', () => {
 });
 
 test('the full local CI gate requires an explicit flag', () => {
-  assert.equal(selectHookGate({ RIVIAMIGO_FULL_LOCAL_CI: '1' }), 'full');
+  assert.equal(selectHookGate({ ODOMETRIX_FULL_LOCAL_CI: '1' }), 'full');
 });
 
 test('the emergency bypass takes precedence over the full gate flag', () => {
-  assert.equal(selectHookGate({ SKIP_LOCAL_CI: '1', RIVIAMIGO_FULL_LOCAL_CI: '1' }), 'bypass');
+  assert.equal(selectHookGate({ SKIP_LOCAL_CI: '1', ODOMETRIX_FULL_LOCAL_CI: '1' }), 'bypass');
   assert.equal(
     selectHookGate({ SKIP_LOCAL_CI: '1' }, { hook: 'pre-push', changedPaths: ['apps/api/src/main.rs'] }),
     'bypass',

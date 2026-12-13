@@ -30,12 +30,12 @@ async fn main() -> Result<()> {
 
 async fn seed(pool: &sqlx::PgPool) -> Result<()> {
     let mut transaction = pool.begin().await?;
-    sqlx::query("DELETE FROM riviamigo.rivian_charge_payloads")
+    sqlx::query("DELETE FROM odometrix.rivian_charge_payloads")
         .execute(&mut *transaction)
         .await?;
 
     let user_id: uuid::Uuid = match sqlx::query_scalar(
-        "SELECT id FROM riviamigo.users
+        "SELECT id FROM odometrix.users
          WHERE email = 'charge-identity-upgrade-fixture@example.test'
          LIMIT 1",
     )
@@ -45,7 +45,7 @@ async fn seed(pool: &sqlx::PgPool) -> Result<()> {
         Some(id) => id,
         None => {
             sqlx::query_scalar(
-                "INSERT INTO riviamigo.users (email, password_hash, role)
+                "INSERT INTO odometrix.users (email, password_hash, role)
              VALUES ('charge-identity-upgrade-fixture@example.test', 'fixture-only', 'admin')
              RETURNING id",
             )
@@ -55,7 +55,7 @@ async fn seed(pool: &sqlx::PgPool) -> Result<()> {
     };
 
     let vehicle_id: uuid::Uuid = match sqlx::query_scalar(
-        "SELECT id FROM riviamigo.vehicles
+        "SELECT id FROM odometrix.vehicles
          WHERE user_id = $1 AND rivian_vehicle_id = 'charge-identity-upgrade-fixture'
          LIMIT 1",
     )
@@ -66,7 +66,7 @@ async fn seed(pool: &sqlx::PgPool) -> Result<()> {
         Some(id) => id,
         None => {
             sqlx::query_scalar(
-                "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+                "INSERT INTO odometrix.vehicles (user_id, rivian_vehicle_id, model, name)
              VALUES ($1, 'charge-identity-upgrade-fixture', 'fixture', 'Charge identity fixture')
              RETURNING id",
             )
@@ -77,7 +77,7 @@ async fn seed(pool: &sqlx::PgPool) -> Result<()> {
     };
 
     sqlx::query(
-        "INSERT INTO riviamigo.rivian_charge_payloads
+        "INSERT INTO odometrix.rivian_charge_payloads
              (vehicle_id, operation, rivian_transaction_id, rivian_vehicle_id, captured_at, payload)
          SELECT $1,
                 'getCompletedSessionSummaries',
@@ -107,23 +107,23 @@ async fn seed(pool: &sqlx::PgPool) -> Result<()> {
 async fn print_stats(pool: &sqlx::PgPool) -> Result<()> {
     let pending: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint
-         FROM riviamigo.rivian_charge_payloads
+         FROM odometrix.rivian_charge_payloads
          WHERE payload_fingerprint IS NULL",
     )
     .fetch_one(pool)
     .await?;
     let payloads: i64 =
-        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM riviamigo.rivian_charge_payloads")
+        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM odometrix.rivian_charge_payloads")
             .fetch_one(pool)
             .await?;
     let identities: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM riviamigo.rivian_charge_payload_identities",
+        "SELECT COUNT(*)::bigint FROM odometrix.rivian_charge_payload_identities",
     )
     .fetch_one(pool)
     .await?;
     let status: String = sqlx::query_scalar(
         "SELECT status
-         FROM riviamigo.charge_payload_identity_backfill_status
+         FROM odometrix.charge_payload_identity_backfill_status
          WHERE job_key = 'charge_payload_identity'",
     )
     .fetch_one(pool)
@@ -136,46 +136,46 @@ async fn check_complete(pool: &sqlx::PgPool) -> Result<()> {
     print_stats(pool).await?;
     let pending: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint
-         FROM riviamigo.rivian_charge_payloads
+         FROM odometrix.rivian_charge_payloads
          WHERE payload_fingerprint IS NULL",
     )
     .fetch_one(pool)
     .await?;
     let payloads: i64 =
-        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM riviamigo.rivian_charge_payloads")
+        sqlx::query_scalar("SELECT COUNT(*)::bigint FROM odometrix.rivian_charge_payloads")
             .fetch_one(pool)
             .await?;
     let identities: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM riviamigo.rivian_charge_payload_identities",
+        "SELECT COUNT(*)::bigint FROM odometrix.rivian_charge_payload_identities",
     )
     .fetch_one(pool)
     .await?;
     let status: String = sqlx::query_scalar(
         "SELECT status
-         FROM riviamigo.charge_payload_identity_backfill_status
+         FROM odometrix.charge_payload_identity_backfill_status
          WHERE job_key = 'charge_payload_identity'",
     )
     .fetch_one(pool)
     .await?;
     let non_oldest_canonical: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint
-         FROM riviamigo.rivian_charge_payload_identities identity
-         JOIN riviamigo.rivian_charge_payloads canonical
+         FROM odometrix.rivian_charge_payload_identities identity
+         JOIN odometrix.rivian_charge_payloads canonical
            ON canonical.id = identity.canonical_payload_id
          WHERE canonical.rivian_transaction_id = 'fixture-transaction-1'
            AND canonical.id IS DISTINCT FROM (
                SELECT duplicate.id
-               FROM riviamigo.rivian_charge_payloads duplicate
+               FROM odometrix.rivian_charge_payloads duplicate
                WHERE duplicate.vehicle_id = canonical.vehicle_id
                  AND duplicate.operation = canonical.operation
                  AND duplicate.rivian_transaction_id = canonical.rivian_transaction_id
                  AND duplicate.rivian_vehicle_id = canonical.rivian_vehicle_id
-                 AND riviamigo.charge_payload_identity_key(
+                 AND odometrix.charge_payload_identity_key(
                          duplicate.vehicle_id, duplicate.operation,
                          duplicate.rivian_transaction_id,
                          duplicate.rivian_vehicle_id,
                          duplicate.payload_fingerprint
-                     ) = riviamigo.charge_payload_identity_key(
+                     ) = odometrix.charge_payload_identity_key(
                          canonical.vehicle_id, canonical.operation,
                          canonical.rivian_transaction_id,
                          canonical.rivian_vehicle_id,

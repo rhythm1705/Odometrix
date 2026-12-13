@@ -23,7 +23,7 @@ pub async fn require_vehicle_membership(
     let owns = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(
             SELECT 1
-            FROM riviamigo.vehicle_memberships
+            FROM odometrix.vehicle_memberships
             WHERE vehicle_id = $1 AND user_id = $2
         )",
     )
@@ -95,7 +95,7 @@ pub async fn require_vehicle_role(
 ) -> Result<(), AppError> {
     let role = sqlx::query_scalar::<_, Option<String>>(
         "SELECT role
-         FROM riviamigo.vehicle_memberships
+         FROM odometrix.vehicle_memberships
          WHERE vehicle_id = $1 AND user_id = $2",
     )
     .bind(vehicle_id)
@@ -117,7 +117,7 @@ pub async fn get_default_vehicle_id(
 ) -> Result<Option<Uuid>, AppError> {
     let row = sqlx::query_scalar::<_, Uuid>(
         "SELECT vehicle_id
-         FROM riviamigo.vehicle_memberships
+         FROM odometrix.vehicle_memberships
          WHERE user_id = $1 AND is_default = TRUE
          LIMIT 1",
     )
@@ -130,7 +130,7 @@ pub async fn get_default_vehicle_id(
     }
 
     let fallback = sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT default_vehicle_id FROM riviamigo.users WHERE id = $1",
+        "SELECT default_vehicle_id FROM odometrix.users WHERE id = $1",
     )
     .bind(user_id)
     .fetch_optional(pool)
@@ -144,7 +144,7 @@ pub async fn get_vehicle_battery_capacity(
     vehicle_id: Uuid,
 ) -> Result<Option<f64>, AppError> {
     let cap = sqlx::query_scalar::<_, Option<f64>>(
-        "SELECT battery_capacity_wh FROM riviamigo.vehicles WHERE id = $1",
+        "SELECT battery_capacity_wh FROM odometrix.vehicles WHERE id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
@@ -159,7 +159,7 @@ pub async fn get_vehicle_owner_id(
 ) -> Result<Option<Uuid>, AppError> {
     let owner_id = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id
-         FROM riviamigo.vehicle_memberships
+         FROM odometrix.vehicle_memberships
          WHERE vehicle_id = $1 AND role = 'owner'
          ORDER BY created_at
          LIMIT 1",

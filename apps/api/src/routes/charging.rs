@@ -495,7 +495,7 @@ async fn get_session_readings_response(
 ) -> Result<Json<charge_curve::ChargeReadings>, AppError> {
     require_vehicle_membership(&state.pool, user_id, vehicle_id).await?;
     let session = sqlx::query_as::<_, SessionBoundsRow>(
-        "SELECT id, started_at, ended_at, charger_type, soc_start, soc_end FROM riviamigo.charge_sessions WHERE id=$1 AND vehicle_id=$2",
+        "SELECT id, started_at, ended_at, charger_type, soc_start, soc_end FROM odometrix.charge_sessions WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(id)
     .bind(vehicle_id)
@@ -581,7 +581,7 @@ async fn update_charge_session(
         let place_id = requested_place_id.expect("validated saved place id");
         let place = sqlx::query_as::<_, PlaceLookupRow>(
             "SELECT address_id, is_home, latitude, longitude, cost_profile_id
-               FROM riviamigo.geofences
+               FROM odometrix.geofences
               WHERE id=$1 AND user_id=$2",
         )
         .bind(place_id)
@@ -591,7 +591,7 @@ async fn update_charge_session(
         .ok_or(AppError::NotFound)?;
 
         sqlx::query_scalar::<_, Uuid>(
-            "UPDATE riviamigo.charge_sessions
+            "UPDATE odometrix.charge_sessions
                SET geofence_id=$1,
                    address_id=$2,
                    is_home=$3,
@@ -617,7 +617,7 @@ async fn update_charge_session(
         .await?
     } else if location_mode == Some(LocationOverrideMode::None) {
         sqlx::query_scalar::<_, Uuid>(
-            "UPDATE riviamigo.charge_sessions
+            "UPDATE odometrix.charge_sessions
                SET geofence_id=NULL,
                    address_id=NULL,
                    is_home=NULL,
@@ -635,22 +635,22 @@ async fn update_charge_session(
         .await?
     } else if location_mode == Some(LocationOverrideMode::Automatic) {
         sqlx::query_scalar::<_, Uuid>(
-            r#"UPDATE riviamigo.charge_sessions cs
+            r#"UPDATE odometrix.charge_sessions cs
                 SET geofence_id=(
-                      SELECT g.id FROM riviamigo.geofences g
+                      SELECT g.id FROM odometrix.geofences g
                        WHERE g.user_id=$3 AND cs.source_location_lat IS NOT NULL AND cs.source_location_lng IS NOT NULL
                          AND earth_box(ll_to_earth(g.latitude, g.longitude), g.radius_m)
                              @> ll_to_earth(cs.source_location_lat, cs.source_location_lng)
                          AND earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(cs.source_location_lat, cs.source_location_lng)) <= g.radius_m
                        ORDER BY earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(cs.source_location_lat, cs.source_location_lng)) ASC LIMIT 1),
                     address_id=(
-                      SELECT g.address_id FROM riviamigo.geofences g
+                      SELECT g.address_id FROM odometrix.geofences g
                        WHERE g.user_id=$3 AND cs.source_location_lat IS NOT NULL AND cs.source_location_lng IS NOT NULL
                          AND earth_box(ll_to_earth(g.latitude, g.longitude), g.radius_m) @> ll_to_earth(cs.source_location_lat, cs.source_location_lng)
                          AND earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(cs.source_location_lat, cs.source_location_lng)) <= g.radius_m
                        ORDER BY earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(cs.source_location_lat, cs.source_location_lng)) ASC LIMIT 1),
                     is_home=(
-                      SELECT g.is_home FROM riviamigo.geofences g
+                      SELECT g.is_home FROM odometrix.geofences g
                        WHERE g.user_id=$3 AND cs.source_location_lat IS NOT NULL AND cs.source_location_lng IS NOT NULL
                          AND earth_box(ll_to_earth(g.latitude, g.longitude), g.radius_m) @> ll_to_earth(cs.source_location_lat, cs.source_location_lng)
                          AND earth_distance(ll_to_earth(g.latitude, g.longitude), ll_to_earth(cs.source_location_lat, cs.source_location_lng)) <= g.radius_m
@@ -668,7 +668,7 @@ async fn update_charge_session(
         .await?
     } else {
         sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM riviamigo.charge_sessions WHERE id=$1 AND vehicle_id=$2",
+            "SELECT id FROM odometrix.charge_sessions WHERE id=$1 AND vehicle_id=$2",
         )
         .bind(session_id)
         .bind(vehicle_id)
@@ -678,7 +678,7 @@ async fn update_charge_session(
 
     if let Some(cost_mode) = payload.cost_mode {
         sqlx::query(
-            "UPDATE riviamigo.charge_sessions
+            "UPDATE odometrix.charge_sessions
                 SET cost_override_mode=$1, cost_override_usd=$2
               WHERE id=$3 AND vehicle_id=$4",
         )
@@ -722,8 +722,8 @@ async fn list_network_preferences(
         r#"SELECT MIN(trim(cs.network_vendor)) AS network_vendor,
                   COALESCE(pref.cost_mode, 'automatic') AS cost_mode,
                   COUNT(*)::int8 AS session_count
-             FROM riviamigo.charge_sessions cs
-             LEFT JOIN riviamigo.vehicle_charging_network_preferences pref
+             FROM odometrix.charge_sessions cs
+             LEFT JOIN odometrix.vehicle_charging_network_preferences pref
                ON pref.vehicle_id=cs.vehicle_id
               AND pref.vendor_normalized=lower(trim(cs.network_vendor))
             WHERE cs.vehicle_id=$1
@@ -749,7 +749,7 @@ async fn update_network_preference(
         return Err(AppError::Validation("network vendor required".into()));
     }
     let observed: Option<String> = sqlx::query_scalar(
-        "SELECT MIN(trim(network_vendor)) FROM riviamigo.charge_sessions
+        "SELECT MIN(trim(network_vendor)) FROM odometrix.charge_sessions
           WHERE vehicle_id=$1 AND lower(trim(network_vendor))=$2",
     )
     .bind(vehicle_id)
@@ -761,7 +761,7 @@ async fn update_network_preference(
     };
 
     sqlx::query(
-        r#"INSERT INTO riviamigo.vehicle_charging_network_preferences
+        r#"INSERT INTO odometrix.vehicle_charging_network_preferences
               (vehicle_id, vendor_normalized, network_vendor, cost_mode)
            VALUES ($1,$2,$3,$4)
            ON CONFLICT (vehicle_id, vendor_normalized) DO UPDATE
@@ -775,7 +775,7 @@ async fn update_network_preference(
     .await?;
 
     let sessions = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM riviamigo.charge_sessions
+        "SELECT id FROM odometrix.charge_sessions
           WHERE vehicle_id=$1 AND lower(trim(COALESCE(network_vendor, '')))=$2
             AND cost_override_mode='automatic'",
     )
@@ -879,7 +879,7 @@ async fn get_curve_analysis(
                'dc'::text AS charger_type,
                cs.soc_start,
                cs.soc_end
-           FROM riviamigo.charge_sessions cs
+           FROM odometrix.charge_sessions cs
            WHERE cs.vehicle_id=$1
              AND cs.started_at >= $2
              AND cs.started_at <= $3
@@ -954,7 +954,7 @@ async fn list_sessions_response(
 
     let rows = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(format!(
         "SELECT cs.id, cs.started_at, \
-            TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local, \
+            TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local, \
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
@@ -976,12 +976,12 @@ async fn list_sessions_response(
                 cs.is_rivian_network, cs.rivian_paid_total, cs.source, \
                 cs.rivian_charger_type, cs.currency_code, cs.rivian_city, cs.is_public, cs.charger_id, \
                 {} \
-         FROM riviamigo.charge_sessions cs \
-         LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id \
-         LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id \
+         FROM odometrix.charge_sessions cs \
+         LEFT JOIN odometrix.geofences g ON g.id = cs.geofence_id \
+         LEFT JOIN odometrix.addresses a ON a.id = cs.address_id \
          {} \
             WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3 \
-              AND ($6 IS NULL OR TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') = $6) \
+              AND ($6 IS NULL OR TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') = $6) \
             ORDER BY cs.started_at DESC, cs.id DESC LIMIT $4 OFFSET $5",
         c::COST, c::LIST, c::LATEST,
     )))
@@ -995,9 +995,9 @@ async fn list_sessions_response(
         .await?;
 
     let total: i64 = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM riviamigo.charge_sessions cs \
+        "SELECT COUNT(*) FROM odometrix.charge_sessions cs \
          WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3 \
-           AND ($4 IS NULL OR TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') = $4)"
+           AND ($4 IS NULL OR TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') = $4)"
     )
     .bind(vehicle_id)
     .bind(from)
@@ -1032,7 +1032,7 @@ async fn get_chart_series_response(
         "SELECT
             cs.id AS session_id,
             cs.started_at,
-            TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local,
+            TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local,
             COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) AS energy_kwh,
             cs.cost_usd,
             COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name,
@@ -1044,9 +1044,9 @@ async fn get_chart_series_response(
                     THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0)
                 END
             ) AS peak_power_kw
-         FROM riviamigo.charge_sessions cs
-         LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id
-         LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id
+         FROM odometrix.charge_sessions cs
+         LEFT JOIN odometrix.geofences g ON g.id = cs.geofence_id
+         LEFT JOIN odometrix.addresses a ON a.id = cs.address_id
          WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3
          ORDER BY cs.started_at ASC, cs.id ASC",
     )
@@ -1182,7 +1182,7 @@ async fn get_session_response(
 
     let session = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(format!(
         "SELECT cs.id, cs.started_at, \
-            TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local, \
+            TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local, \
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
@@ -1204,9 +1204,9 @@ async fn get_session_response(
                 cs.is_rivian_network, cs.rivian_paid_total, cs.source, \
                 cs.rivian_charger_type, cs.currency_code, cs.rivian_city, cs.is_public, cs.charger_id, \
                 {} \
-         FROM riviamigo.charge_sessions cs \
-         LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id \
-         LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id \
+         FROM odometrix.charge_sessions cs \
+         LEFT JOIN odometrix.geofences g ON g.id = cs.geofence_id \
+         LEFT JOIN odometrix.addresses a ON a.id = cs.address_id \
          LEFT JOIN LATERAL ( \
              SELECT COUNT(*)::int8 AS sample_count \
              FROM timeseries.telemetry t \
@@ -1250,7 +1250,7 @@ async fn get_session_curve_response(
     require_vehicle_membership(&state.pool, user_id, vehicle_id).await?;
 
     let session = sqlx::query_as::<_, SessionBoundsRow>(
-        "SELECT id, started_at, ended_at, charger_type, soc_start, soc_end FROM riviamigo.charge_sessions WHERE id=$1 AND vehicle_id=$2",
+        "SELECT id, started_at, ended_at, charger_type, soc_start, soc_end FROM odometrix.charge_sessions WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(id)
     .bind(vehicle_id)
@@ -1297,7 +1297,7 @@ async fn get_summary_response(
                 COALESCE(max_charge_rate_kw, avg_charge_rate_kw,
                     CASE WHEN duration_minutes > 0 THEN COALESCE(kwh_added, energy_added_wh / 1000.0) / (duration_minutes::float8 / 60.0) END
                 ) AS rate_kw
-            FROM riviamigo.charge_sessions
+            FROM odometrix.charge_sessions
             WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
         ),
         typed AS (
@@ -1339,7 +1339,7 @@ async fn get_summary_response(
     let capacity_sources = sqlx::query_as::<_, CapacitySourcesRow>(
         "SELECT
             (SELECT battery_capacity_wh
-             FROM riviamigo.vehicles
+             FROM odometrix.vehicles
              WHERE id=$1 AND battery_capacity_wh IS NOT NULL
              LIMIT 1) AS vehicle_capacity_wh,
             (SELECT battery_capacity_wh
@@ -1373,7 +1373,7 @@ async fn get_summary_response(
             COALESCE(SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)),0) AS kwh,
             SUM(cost_usd) AS cost_usd,
             COUNT(*) AS sessions
-         FROM riviamigo.charge_sessions
+         FROM odometrix.charge_sessions
          WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
          GROUP BY 1 ORDER BY 1",
     )
@@ -1395,7 +1395,7 @@ async fn get_summary_response(
                 SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)) AS energy_kwh,
                 SUM(cost_usd) AS cost_usd,
                 COUNT(*) FILTER (WHERE is_free_session) AS free_sessions
-         FROM riviamigo.charge_sessions
+         FROM odometrix.charge_sessions
          WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
            AND (
                is_home = true

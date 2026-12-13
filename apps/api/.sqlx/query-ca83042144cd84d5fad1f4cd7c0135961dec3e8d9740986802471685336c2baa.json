@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO odometrix.software_versions\n                       (vehicle_id, version, installed_at, observed_until)\n                       VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca83042144cd84d5fad1f4cd7c0135961dec3e8d9740986802471685336c2baa"
+}

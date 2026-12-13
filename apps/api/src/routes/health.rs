@@ -268,11 +268,11 @@ async fn fetch_extended_telemetry(
                         ELSE status END AS status,
                       status = 'connected' AND owner_kind='in_process' AND updated_at >= now() - interval '2 minutes' AS running,
                       connected_at, last_event_at, last_error, updated_at
-               FROM riviamigo.parallax_collector_state WHERE vehicle_id = $1"#,
+               FROM odometrix.parallax_collector_state WHERE vehicle_id = $1"#,
         )
         .bind(vid)
         .fetch_optional(pool),
-        sqlx::query_as::<_, ParallaxHealth>(r#"SELECT CASE WHEN status='connected' AND updated_at < now()-interval '2 minutes' THEN 'stale' ELSE status END AS status,last_frame_at,last_meaningful_frame_at,last_vehicle_reported_at,reconnect_count,resubscribe_count,decode_error_count,empty_frame_count,ambiguity_count,last_error FROM riviamigo.parallax_collector_state WHERE vehicle_id=$1"#)
+        sqlx::query_as::<_, ParallaxHealth>(r#"SELECT CASE WHEN status='connected' AND updated_at < now()-interval '2 minutes' THEN 'stale' ELSE status END AS status,last_frame_at,last_meaningful_frame_at,last_vehicle_reported_at,reconnect_count,resubscribe_count,decode_error_count,empty_frame_count,ambiguity_count,last_error FROM odometrix.parallax_collector_state WHERE vehicle_id=$1"#)
             .bind(vid).fetch_optional(pool),
         sqlx::query_as::<_, LegacyChargingHealth>(r#"SELECT
             COALESCE(legacy_last_classification,'not_observed') AS classification,
@@ -281,9 +281,9 @@ async fn fetch_extended_telemetry(
             legacy_null_count AS null_count,legacy_missing_count AS missing_count,
             legacy_malformed_count AS malformed_count,legacy_all_null_count AS all_null_count,
             legacy_meaningful_count AS meaningful_count
-            FROM riviamigo.parallax_collector_state WHERE vehicle_id=$1"#)
+            FROM odometrix.parallax_collector_state WHERE vehicle_id=$1"#)
             .bind(vid).fetch_optional(pool),
-        sqlx::query_as::<_, RepairHealth>(r#"SELECT repair_key,reason,created_at FROM riviamigo.charge_session_repair_journal WHERE vehicle_id=$1 ORDER BY created_at DESC LIMIT 1"#)
+        sqlx::query_as::<_, RepairHealth>(r#"SELECT repair_key,reason,created_at FROM odometrix.charge_session_repair_journal WHERE vehicle_id=$1 ORDER BY created_at DESC LIMIT 1"#)
             .bind(vid).fetch_optional(pool),
         sqlx::query_as::<_, NetworkHealth>(
             r#"SELECT source_at, wifi_connected, wifi_rssi_dbm, wifi_link_speed_mbps,
@@ -343,7 +343,7 @@ async fn fetch_vehicle(pool: &sqlx::PgPool, vid: Uuid) -> Result<HealthVehicle, 
     let row = sqlx::query_as::<_, HealthVehicle>(
         r#"SELECT name, model, trim, vin
                   , ota_release_notes_url
-           FROM riviamigo.vehicles
+           FROM odometrix.vehicles
            WHERE id = $1"#,
     )
     .bind(vid)
@@ -356,7 +356,7 @@ async fn fetch_vehicle(pool: &sqlx::PgPool, vid: Uuid) -> Result<HealthVehicle, 
 async fn fetch_runtime(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<RuntimeHealth>, AppError> {
     let row = sqlx::query_as::<_, RuntimeHealth>(
         r#"SELECT is_online, last_event_at, worker_health, worker_health_msg, auth_state, auth_reason_code, updated_at
-           FROM riviamigo.vehicle_runtime_state
+           FROM odometrix.vehicle_runtime_state
            WHERE vehicle_id = $1"#,
     )
     .bind(vid)
@@ -438,7 +438,7 @@ async fn fetch_closures(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<Closure
 async fn fetch_sw_history(pool: &sqlx::PgPool, vid: Uuid) -> Result<Vec<SoftwareEntry>, AppError> {
     let rows = sqlx::query_as::<_, SoftwareEntry>(
         r#"SELECT version, installed_at, observed_until
-           FROM riviamigo.software_versions
+           FROM odometrix.software_versions
            WHERE vehicle_id = $1
            ORDER BY installed_at DESC
            LIMIT 20"#,

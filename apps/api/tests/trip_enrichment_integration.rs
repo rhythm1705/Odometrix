@@ -192,7 +192,7 @@ async fn register_and_login(app: &TestApp, email: &str) -> String {
 
 async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, name: &str) -> Uuid {
     let vehicle_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+        "INSERT INTO odometrix.vehicles (user_id, rivian_vehicle_id, model, name)
          VALUES ($1, $2, $3, $4)
          RETURNING id",
     )
@@ -205,7 +205,7 @@ async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, n
     .expect("insert vehicle");
 
     sqlx::query(
-        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+        "INSERT INTO odometrix.vehicle_memberships (vehicle_id, user_id, role, is_default)
          VALUES ($1, $2, 'owner', TRUE)
          ON CONFLICT (vehicle_id, user_id) DO UPDATE
          SET role = EXCLUDED.role,
@@ -218,7 +218,7 @@ async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, n
     .await
     .expect("insert vehicle membership");
 
-    sqlx::query("UPDATE riviamigo.users SET default_vehicle_id = $1 WHERE id = $2")
+    sqlx::query("UPDATE odometrix.users SET default_vehicle_id = $1 WHERE id = $2")
         .bind(vehicle_id)
         .bind(user_id)
         .execute(pool)
@@ -229,7 +229,7 @@ async fn insert_vehicle(pool: &PgPool, user_id: Uuid, rivian_vehicle_id: &str, n
 }
 
 async fn lookup_user_id(pool: &PgPool, email: &str) -> Uuid {
-    sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+    sqlx::query_scalar("SELECT id FROM odometrix.users WHERE email = $1")
         .bind(email)
         .fetch_one(pool)
         .await
@@ -245,7 +245,7 @@ async fn insert_address(
     city: Option<&str>,
 ) -> Uuid {
     sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.addresses
+        r#"INSERT INTO odometrix.addresses
            (display_name, latitude, longitude, road, city)
            VALUES ($1, $2, $3, $4, $5)
            RETURNING id"#,
@@ -270,7 +270,7 @@ async fn insert_geofence(
     address_id: Uuid,
 ) -> Uuid {
     sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.geofences
+        r#"INSERT INTO odometrix.geofences
            (user_id, name, latitude, longitude, radius_m, address_id, is_home, is_work)
            VALUES ($1, $2, $3, $4, $5, $6, false, false)
            RETURNING id"#,
@@ -299,7 +299,7 @@ async fn insert_trip(
     efficiency_wh_per_mile: f64,
 ) -> Uuid {
     sqlx::query_scalar(
-        r#"INSERT INTO riviamigo.trips
+        r#"INSERT INTO odometrix.trips
            (vehicle_id, started_at, ended_at, start_lat, start_lng, end_lat, end_lng,
             distance_miles, duration_seconds, efficiency_wh_per_mile, soc_start, soc_end)
            VALUES ($1, $2::timestamptz, $3::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11, $12)
@@ -394,7 +394,7 @@ async fn trip_history_enrichment_helper_restores_labels_and_outside_temp() {
 
     let row = sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<f64>)>(
         "SELECT start_geofence_id, end_geofence_id, start_address_id, end_address_id, outside_temp_c
-         FROM riviamigo.trips
+         FROM odometrix.trips
          WHERE id = $1",
     )
     .bind(trip_id)
@@ -450,7 +450,7 @@ async fn trips_route_surfaces_human_readable_start_and_destination_labels() {
     .await;
 
     sqlx::query(
-        r#"INSERT INTO riviamigo.trips
+        r#"INSERT INTO odometrix.trips
            (vehicle_id, started_at, ended_at, start_lat, start_lng, end_lat, end_lng,
             distance_miles, duration_seconds, efficiency_wh_per_mile, soc_start, soc_end,
             start_geofence_id, start_address_id, end_address_id)
@@ -597,7 +597,7 @@ async fn trip_enrichment_diagnostics_distinguish_recoverable_and_unrecoverable_g
     .await;
 
     sqlx::query(
-        r#"INSERT INTO riviamigo.trips
+        r#"INSERT INTO odometrix.trips
            (vehicle_id, started_at, ended_at, distance_miles, duration_seconds, efficiency_wh_per_mile, soc_start, soc_end)
            VALUES ($1, $2::timestamptz, $3::timestamptz, $4, $5, $6, $7, $8)"#,
     )
@@ -699,7 +699,7 @@ async fn reconciler_recovers_coordinates_and_places_for_charge_sessions_and_trip
     .await;
 
     let auto_session_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at, ended_at, source)
+        "INSERT INTO odometrix.charge_sessions (vehicle_id, started_at, ended_at, source)
          VALUES ($1, '2026-09-30T21:12:01Z', '2026-09-30T21:12:53Z', 'telemetry') RETURNING id",
     )
     .bind(vehicle_id)
@@ -707,7 +707,7 @@ async fn reconciler_recovers_coordinates_and_places_for_charge_sessions_and_trip
     .await
     .expect("insert charge session");
     let manual_session_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.charge_sessions
+        "INSERT INTO odometrix.charge_sessions
              (vehicle_id, started_at, ended_at, source, location_override_mode)
          VALUES ($1, '2026-09-30T21:13:01Z', '2026-09-30T21:13:53Z', 'telemetry', 'none')
          RETURNING id",
@@ -717,7 +717,7 @@ async fn reconciler_recovers_coordinates_and_places_for_charge_sessions_and_trip
     .await
     .expect("insert manually cleared charge session");
     let trip_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO riviamigo.trips (vehicle_id, started_at, ended_at)
+        "INSERT INTO odometrix.trips (vehicle_id, started_at, ended_at)
          VALUES ($1, '2026-09-30T21:11:00Z', '2026-09-30T21:11:30Z') RETURNING id",
     )
     .bind(vehicle_id)
@@ -748,7 +748,7 @@ async fn reconciler_recovers_coordinates_and_places_for_charge_sessions_and_trip
     assert_eq!(session_places.filled, 1);
 
     let auto = sqlx::query_as::<_, (Option<f64>, Option<Uuid>, Option<Uuid>)>(
-        "SELECT location_lat, geofence_id, address_id FROM riviamigo.charge_sessions WHERE id = $1",
+        "SELECT location_lat, geofence_id, address_id FROM odometrix.charge_sessions WHERE id = $1",
     )
     .bind(auto_session_id)
     .fetch_one(&app.pool)
@@ -759,7 +759,7 @@ async fn reconciler_recovers_coordinates_and_places_for_charge_sessions_and_trip
     assert_eq!(auto.2, Some(home_address_id));
 
     let manual = sqlx::query_as::<_, (Option<f64>, Option<Uuid>)>(
-        "SELECT location_lat, geofence_id FROM riviamigo.charge_sessions WHERE id = $1",
+        "SELECT location_lat, geofence_id FROM odometrix.charge_sessions WHERE id = $1",
     )
     .bind(manual_session_id)
     .fetch_one(&app.pool)
@@ -772,7 +772,7 @@ async fn reconciler_recovers_coordinates_and_places_for_charge_sessions_and_trip
     );
 
     let trip = sqlx::query_as::<_, (Option<f64>, Option<f64>)>(
-        "SELECT start_lat, end_lat FROM riviamigo.trips WHERE id = $1",
+        "SELECT start_lat, end_lat FROM odometrix.trips WHERE id = $1",
     )
     .bind(trip_id)
     .fetch_one(&app.pool)

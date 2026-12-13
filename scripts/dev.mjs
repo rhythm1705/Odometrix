@@ -854,28 +854,28 @@ async function ensureDevRestoreAgentKey() {
 // file in the parent shell cannot fail startup. The saved database settings are
 // left untouched; this only overrides them while the dev stack runs.
 const DEV_OIDC_ENV_KEYS = [
-  'RIVIAMIGO_OIDC_ALLOWED_EMAIL_DOMAINS',
-  'RIVIAMIGO_OIDC_AUTO_LINK_VERIFIED_EMAIL',
-  'RIVIAMIGO_OIDC_AUTO_SIGNUP',
-  'RIVIAMIGO_OIDC_BUTTON_LABEL',
-  'RIVIAMIGO_OIDC_CLIENT_ID',
-  'RIVIAMIGO_OIDC_CLIENT_SECRET',
-  'RIVIAMIGO_OIDC_CLIENT_SECRET_FILE',
-  'RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE',
-  'RIVIAMIGO_OIDC_ISSUER_URL',
-  'RIVIAMIGO_OIDC_PUBLIC_BASE_URL',
-  'RIVIAMIGO_OIDC_REQUIRED_CLAIM_NAME',
-  'RIVIAMIGO_OIDC_REQUIRED_CLAIM_VALUE',
-  'RIVIAMIGO_OIDC_SCOPES',
-  'RIVIAMIGO_OIDC_TOKEN_AUTH_METHOD',
+  'ODOMETRIX_OIDC_ALLOWED_EMAIL_DOMAINS',
+  'ODOMETRIX_OIDC_AUTO_LINK_VERIFIED_EMAIL',
+  'ODOMETRIX_OIDC_AUTO_SIGNUP',
+  'ODOMETRIX_OIDC_BUTTON_LABEL',
+  'ODOMETRIX_OIDC_CLIENT_ID',
+  'ODOMETRIX_OIDC_CLIENT_SECRET',
+  'ODOMETRIX_OIDC_CLIENT_SECRET_FILE',
+  'ODOMETRIX_OIDC_CLIENT_SECRET_SOURCE',
+  'ODOMETRIX_OIDC_ISSUER_URL',
+  'ODOMETRIX_OIDC_PUBLIC_BASE_URL',
+  'ODOMETRIX_OIDC_REQUIRED_CLAIM_NAME',
+  'ODOMETRIX_OIDC_REQUIRED_CLAIM_VALUE',
+  'ODOMETRIX_OIDC_SCOPES',
+  'ODOMETRIX_OIDC_TOKEN_AUTH_METHOD',
 ];
 
 export function developmentAuthEnv() {
   return {
     ...Object.fromEntries(DEV_OIDC_ENV_KEYS.map((key) => [key, ''])),
-    RIVIAMIGO_OIDC_ENABLED: 'false',
-    RIVIAMIGO_OIDC_AUTO_LOGIN: 'false',
-    RIVIAMIGO_PASSWORD_LOGIN_ENABLED: 'true',
+    ODOMETRIX_OIDC_ENABLED: 'false',
+    ODOMETRIX_OIDC_AUTO_LOGIN: 'false',
+    ODOMETRIX_PASSWORD_LOGIN_ENABLED: 'true',
   };
 }
 
@@ -896,13 +896,13 @@ function apiEnv() {
     // refresh cookies must not be marked Secure or browser reload will drop
     // session continuity and trigger repeated 401/WS reconnect churn.
     COOKIE_INSECURE: 'true',
-    RIVIAMIGO_ENV: 'development',
-    RIVIAMIGO_BUILD_VERSION: resolveBuildVersionFromGit(),
+    ODOMETRIX_ENV: 'development',
+    ODOMETRIX_BUILD_VERSION: resolveBuildVersionFromGit(),
     RESTORE_AGENT_URL: `http://127.0.0.1:${ports.restoreAgent}`,
     RESTORE_AGENT_KEY_FILE: devRestoreAgentKeyFile,
     RESTORE_AGENT_PORT: String(ports.restoreAgent),
-    RIVIAMIGO_API_PID_FILE: devApiPidFile,
-    RIVIAMIGO_RESTORE_MARKER_FILE: devRestoreMarkerFile,
+    ODOMETRIX_API_PID_FILE: devApiPidFile,
+    ODOMETRIX_RESTORE_MARKER_FILE: devRestoreMarkerFile,
   };
 }
 
@@ -1059,7 +1059,7 @@ async function startWeb() {
       // churn does not flow through Vite's ws proxy error path.
       VITE_WS_URL: process.env.VITE_WS_URL ?? `http://localhost:${ports.api}`,
       VITE_API_URL: process.env.VITE_API_URL ?? `http://localhost:${ports.api}`,
-      VITE_RIVIAMIGO_API_BASE_URL: process.env.VITE_RIVIAMIGO_API_BASE_URL ?? `http://localhost:${ports.api}`,
+      VITE_ODOMETRIX_API_BASE_URL: process.env.VITE_ODOMETRIX_API_BASE_URL ?? `http://localhost:${ports.api}`,
       VITE_RESTORE_AGENT_URL: `http://127.0.0.1:${ports.restoreAgent}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
