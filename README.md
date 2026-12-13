@@ -15,7 +15,7 @@ Odometrix is a self-hosted telemetry, trip, energy-session, and custom dashboard
 - **Vehicle overview:** Track energy state (SoC % or fuel %), estimated range, charging or refuel status, lock state, tire pressure, cabin details, and live navigation/route maps.
 - **Battery, fuel, and health:** Monitor high-voltage battery SoC, fuel tank level, range, charging limits, phantom drain, and vehicle health signals.
 - **Energy sessions:** Review both EV/PHEV charging sessions (`kWh`, `peak_kw`, `avg_kw`) and ICE/hybrid refueling logs (`gallons`/`liters`, cost, location).
-- **Trips and efficiency:** Browse trip history, route context, odometer mileage, driving efficiency (`mi/kWh` or `MPG`), and longer-term trends.
+- **Trips and efficiency:** Browse trip history, route context, odometer mileage, driving efficiency (mi/kWh or MPG), and longer-term trends.
 - **Custom dashboards:** Use the built-in dashboards, edit installation-wide defaults, or make personal copies with the widgets and charts you care about.
 - **Sharing & roles:** Invite other people to your installation with owner, manager, and viewer roles scoped per vehicle.
 - **Desktop, web, and Android:** Responsive web UI (Classic, RAD, and custom themes) plus native Android app with Material 3 Expressive visuals, MapLibre maps, Vico charts, and Glance widgets.

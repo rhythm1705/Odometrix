@@ -92,7 +92,9 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       - name: Run migrations for SQLx metadata validation
-        run: cargo sqlx migrate run
+        run: |
+          cargo sqlx migrate run
+          psql "$DATABASE_URL" -c "ALTER DATABASE odometrix SET search_path TO riviamigo, public;"
       - name: Check sqlx offline metadata
         run: cargo sqlx prepare --check --workspace -- --all-targets --all-features
       - name: Clippy
