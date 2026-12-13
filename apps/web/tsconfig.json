@@ -1,0 +1,12 @@
+{
+  "extends": "@odometrix/config/typescript/react.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["vitest/globals", "@testing-library/jest-dom"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src", "tooling", "vite.config.ts", "playwright.config.ts"],
+  "exclude": ["node_modules", "dist", "src/**/*.stories.tsx"]
+}

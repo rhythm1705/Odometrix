@@ -1,0 +1,43 @@
+# Override the root `data/` ignore so Android modules and Kotlin packages named
+# `data` (e.g. core/data and app.riviamigo.core.data) are tracked.
+!data/
+
+# Gradle & Kotlin build caches
+.gradle/
+.kotlin/
+build/
+**/build/
+.cxx/
+.externalNativeBuild/
+
+# Local machine config & signing secrets
+local.properties
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Built binaries, bundles, and signed release outputs
+*.apk
+*.ap_
+*.aab
+*.aar
+*.dex
+*.class
+/app/release/
+/release/
+
+# Android Studio / IntelliJ IDE metadata & profiler outputs
+.idea/
+*.iml
+.navigation/
+captures/
+*.hprof
+*.trace
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,97 @@
+services:
+  odometrix:
+    image: ${RIVIAMIGO_IMAGE:-${RIVIAMIGO_IMAGE_REGISTRY:-ghcr.io/rhythm1705}/odometrix:${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    env_file:
+      - ${RIVIAMIGO_ENV_FILE:-../.env}
+    environment:
+      # LAN-only escape hatch for browser clients without HTTPS. Keep false unless
+      # the documented private-network requirements are intentionally met.
+      ALLOW_INSECURE_LAN_HTTP_AUTH: ${ALLOW_INSECURE_LAN_HTTP_AUTH:-false}
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${RIVIAMIGO_HOST_BIND_ADDRESS:-127.0.0.1}:${RIVIAMIGO_ORIGIN_PORT:-8080}:8080"
+    user: "1001:1001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    networks:
+      - internal
+      - proxy
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:8080/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    volumes:
+      - ${RIVIAMIGO_BACKUPS_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/backups}:/backups
+      - ${RIVIAMIGO_CACHE_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/cache}:/data/cache
+
+  timescaledb:
+    image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: odometrix
+      POSTGRES_USER: ${POSTGRES_USER:-odometrix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATA: /db
+    volumes:
+      - ${RIVIAMIGO_DB_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/db}:/db
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-odometrix} -d odometrix']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 300s
+
+  redis:
+    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--requirepass',
+        '${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}',
+        '--appendonly',
+        'yes',
+        '--maxmemory',
+        '${REDIS_MAXMEMORY:-192mb}',
+        '--maxmemory-policy',
+        'noeviction',
+      ]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    mem_limit: 256M
+    volumes:
+      - ${RIVIAMIGO_REDIS_SOURCE:-${RIVIAMIGO_DATA_DIR:-../data}/redis}:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  odometrix-db:
+  odometrix-redis:
+  odometrix-backups:
+  odometrix-cache:
+
+networks:
+  internal:
+    driver: bridge
+    internal: true
+  proxy:
+    driver: bridge

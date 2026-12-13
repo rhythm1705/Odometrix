@@ -1,0 +1,6 @@
+services:
+  odometrix:
+    image: odometrix:local
+    build:
+      context: ..
+      dockerfile: compose/Dockerfile

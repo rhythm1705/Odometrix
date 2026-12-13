@@ -1,0 +1,568 @@
+package app.riviamigo.core.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+@Serializable
+data class OverviewLiveTile(
+    @SerialName("battery_level") val batteryLevel: Double? = null,
+    @SerialName("distance_to_empty_mi") val distanceToEmptyMi: Double? = null,
+    @SerialName("power_state") val powerState: String? = null,
+    @SerialName("odometer_miles") val odometerMiles: Double? = null,
+    @SerialName("outside_temp_c") val outsideTempC: Double? = null,
+    val ts: String? = null,
+) {
+    fun toVehicleStatus(vehicleId: String): VehicleStatus = VehicleStatus(
+        vehicleId = vehicleId,
+        batteryLevel = batteryLevel,
+        rangeMiles = distanceToEmptyMi,
+        powerState = powerState,
+        odometerMiles = odometerMiles,
+        outsideTempC = outsideTempC,
+        timestamp = ts,
+    )
+}
+
+@Serializable
+data class DashboardOverviewResponse(
+    @SerialName("vehicle_id") val vehicleId: String,
+    @SerialName("generated_at") val generatedAt: String? = null,
+    val live: OverviewLiveTile? = null,
+    @SerialName("last_trip") val lastTrip: TripSummary? = null,
+    @SerialName("last_charge") val lastCharge: ChargeSessionSummary? = null,
+    val today: TodayDrivingSummary? = null,
+)
+
+@Serializable
+data class TodayDrivingSummary(
+    val date: String? = null,
+    @SerialName("miles_driven") val milesDriven: Double? = null,
+)
+
+@Serializable
+data class TimeSeriesPoint(
+    val ts: String? = null,
+    val timestamp: String? = null,
+    val time: String? = null,
+    val date: String? = null,
+    val value: Double? = null,
+    @SerialName("drain_pct") val drainPct: Double? = null,
+    @SerialName("usable_kwh") val usableKwh: Double? = null,
+    @SerialName("projected_max_range_mi") val projectedMaxRangeMi: Double? = null,
+    @SerialName("degradation_pct") val degradationPct: Double? = null,
+    @SerialName("odometer_mi") val odometerMi: Double? = null,
+    val x: Double? = null,
+    val y: Double? = null,
+    val label: String? = null,
+    val extra: Map<String, JsonElement> = emptyMap(),
+) {
+    val resolvedTimestamp: String? get() = ts ?: timestamp ?: time ?: date
+    val resolvedValue: Double? get() = value ?: y ?: projectedMaxRangeMi ?: usableKwh ?: degradationPct ?: drainPct
+}
+
+@Serializable
+data class BatteryHealthResponse(
+    @SerialName("battery_health_pct") val batteryHealthPct: Double? = null,
+    @SerialName("health_pct") val healthPctLegacy: Double? = null,
+    @SerialName("estimated_degradation_pct") val estimatedDegradationPct: Double? = null,
+    @SerialName("usable_now_kwh") val usableNowKwh: Double? = null,
+    @SerialName("usable_new_kwh") val usableNewKwh: Double? = null,
+    @SerialName("usable_capacity_kwh") val usableCapacityKwhLegacy: Double? = null,
+    @SerialName("max_range_miles") val maxRangeMiles: Double? = null,
+    @SerialName("charge_count") val chargeCount: Int? = null,
+    @SerialName("charging_cycles") val chargingCycles: Double? = null,
+    @SerialName("total_energy_added_kwh") val totalEnergyAddedKwh: Double? = null,
+    @SerialName("charging_efficiency_pct") val chargingEfficiencyPct: Double? = null,
+) {
+    val healthPct: Double? get() = batteryHealthPct ?: healthPctLegacy
+    val usableCapacityKwh: Double? get() = usableNowKwh ?: usableCapacityKwhLegacy
+    val energyAddedKwh: Double? get() = totalEnergyAddedKwh
+    val chargeEfficiencyPct: Double? get() = chargingEfficiencyPct
+}
+
+@Serializable
+data class IdleDrainPeriod(
+    val id: String? = null,
+    @SerialName("period_start") val periodStart: String? = null,
+    @SerialName("period_end") val periodEnd: String? = null,
+    @SerialName("duration_hours") val durationHours: Double? = null,
+    @SerialName("sleep_share_pct") val sleepSharePct: Double? = null,
+    @SerialName("state_coverage_pct") val stateCoveragePct: Double? = null,
+    @SerialName("soc_start") val socStart: Double? = null,
+    @SerialName("soc_end") val socEnd: Double? = null,
+    @SerialName("soc_lost_pct") val socLostPct: Double? = null,
+    @SerialName("drain_pct_per_hour") val drainPctPerHour: Double? = null,
+    @SerialName("range_lost_mi") val rangeLostMi: Double? = null,
+    @SerialName("range_lost_per_hour_mi") val rangeLostPerHourMi: Double? = null,
+    @SerialName("energy_drained_kwh") val energyDrainedKwh: Double? = null,
+    @SerialName("avg_power_w") val avgPowerW: Double? = null,
+    @SerialName("validation_reason") val validationReason: String? = null,
+    @SerialName("has_reduced_range") val hasReducedRange: Boolean? = null,
+) {
+    val startedAt: String get() = periodStart.orEmpty()
+    val reducedRange: Boolean get() = hasReducedRange == true
+}
+
+@Serializable
+data class IdleDrainResponse(
+    @SerialName("vehicle_id") val vehicleId: String? = null,
+    val periods: List<IdleDrainPeriod> = emptyList(),
+)
+
+@Serializable
+data class ParkedEnergySample(
+    val window: String? = null,
+    @SerialName("source_at") val sourceAt: String? = null,
+    @SerialName("duration_minutes") val durationMinutes: Double? = null,
+    @SerialName("total_kwh") val totalKwh: Double? = null,
+    @SerialName("total_range_impact_km") val totalRangeImpactKm: Double? = null,
+    @SerialName("vehicle_systems_kwh") val vehicleSystemsKwh: Double? = null,
+    @SerialName("climate_kwh") val climateKwh: Double? = null,
+    @SerialName("gear_guard_kwh") val gearGuardKwh: Double? = null,
+    @SerialName("outlets_kwh") val outletsKwh: Double? = null,
+) {
+    val rangeImpactMiles: Double? get() = totalRangeImpactKm?.let { it / UnitConverter.MILES_TO_KM }
+    val systemsKwh: Double get() = vehicleSystemsKwh ?: 0.0
+    val safeClimateKwh: Double get() = climateKwh ?: 0.0
+    val safeGearGuardKwh: Double get() = gearGuardKwh ?: 0.0
+    val safeOutletsKwh: Double get() = outletsKwh ?: 0.0
+}
+
+@Serializable
+data class ParkedEnergyResponse(
+    @SerialName("vehicle_id") val vehicleId: String? = null,
+    @SerialName("generated_at") val generatedAt: String? = null,
+    val source: String? = null,
+    val samples: List<ParkedEnergySample> = emptyList(),
+)
+
+@Serializable
+data class TripTag(
+    val id: String,
+    val name: String,
+    @SerialName("color_token") val colorToken: String = "accent",
+)
+
+@Serializable
+data class TripTagListResponse(
+    val tags: List<TripTag> = emptyList(),
+)
+
+@Serializable
+data class TripTagCreateRequest(
+    val name: String,
+    @SerialName("color_token") val colorToken: String = "accent",
+)
+
+@Serializable
+data class TripTagBatchAssignRequest(
+    @SerialName("trip_ids") val tripIds: List<String>,
+    @SerialName("tag_ids") val tagIds: List<String>,
+    val mode: String, // add | remove | replace
+)
+
+@Serializable
+data class TripSummary(
+    val id: String,
+    @SerialName("vehicle_id") val vehicleId: String? = null,
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("ended_at") val endedAt: String? = null,
+    @SerialName("duration_min") val durationMin: Double? = null,
+    @SerialName("duration_seconds") val durationSecondsLegacy: Long? = null,
+    @SerialName("distance_mi") val distanceMi: Double? = null,
+    @SerialName("distance_miles") val distanceMilesLegacy: Double? = null,
+    @SerialName("energy_used_kwh") val energyUsedKwh: Double? = null,
+    @SerialName("efficiency_wh_mi") val efficiencyWhMi: Double? = null,
+    @SerialName("efficiency_wh_per_mile") val efficiencyWhPerMileLegacy: Double? = null,
+    @SerialName("avg_speed_mph") val avgSpeedMph: Double? = null,
+    @SerialName("max_speed_mph") val maxSpeedMph: Double? = null,
+    @SerialName("soc_start") val socStart: Double? = null,
+    @SerialName("soc_end") val socEnd: Double? = null,
+    @SerialName("start_address") val startAddress: String? = null,
+    @SerialName("end_address") val endAddress: String? = null,
+    @SerialName("start_place") val startPlace: String? = null,
+    @SerialName("end_place") val endPlace: String? = null,
+    @SerialName("outside_temp_c") val outsideTempC: Double? = null,
+    @SerialName("drive_mode") val driveMode: String? = null,
+    val tags: List<TripTag> = emptyList(),
+) {
+    val distanceMiles: Double? get() = distanceMi ?: distanceMilesLegacy
+    val durationSeconds: Long? get() = durationMin?.let { (it * 60.0).toLong() } ?: durationSecondsLegacy
+    val resolvedEfficiencyWhMi: Double? get() = efficiencyWhMi ?: efficiencyWhPerMileLegacy
+    val resolvedAvgSpeedMph: Double?
+        get() = avgSpeedMph ?: run {
+            val dist = distanceMiles ?: return@run null
+            val mins = durationMin?.takeIf { it > 0.0 } ?: return@run null
+            dist / (mins / 60.0)
+        }
+    val startLabel: String get() = startPlace ?: startAddress ?: "Unknown start"
+    val endLabel: String get() = endPlace ?: endAddress ?: "Unknown destination"
+}
+
+@Serializable
+data class PaginatedTripsResponse(
+    val data: List<TripSummary> = emptyList(),
+    val total: Int = 0,
+    val limit: Int = 50,
+    val offset: Int = 0,
+    val page: Int = 1,
+    @SerialName("per_page") val perPage: Int = 50,
+)
+
+@Serializable
+data class TripTrackPoint(
+    val ts: String? = null,
+    val lat: Double,
+    val lng: Double,
+    @SerialName("speed_mph") val speedMph: Double? = null,
+    @SerialName("elevation_m") val elevationM: Double? = null,
+    @SerialName("power_kw") val powerKw: Double? = null,
+    @SerialName("outside_temp_c") val outsideTempC: Double? = null,
+    @SerialName("cabin_temp_c") val cabinTempC: Double? = null,
+    @SerialName("driver_temp_c") val driverTempC: Double? = null,
+    @SerialName("tire_pressure_fl") val tirePressureFl: Double? = null,
+    @SerialName("tire_pressure_fr") val tirePressureFr: Double? = null,
+    @SerialName("tire_pressure_rl") val tirePressureRl: Double? = null,
+    @SerialName("tire_pressure_rr") val tirePressureRr: Double? = null,
+)
+
+@Serializable
+data class TripDetailSamples(
+    @SerialName("elapsed_s") val elapsedS: List<Double> = emptyList(),
+    val lat: List<Double?> = emptyList(),
+    val lng: List<Double?> = emptyList(),
+    @SerialName("altitude_m") val altitudeM: List<Double?> = emptyList(),
+    @SerialName("speed_mph") val speedMph: List<Double?> = emptyList(),
+    @SerialName("power_kw") val powerKw: List<Double?> = emptyList(),
+    @SerialName("estimated_net_power_kw") val estimatedNetPowerKw: List<Double?> = emptyList(),
+    @SerialName("outside_temp_c") val outsideTempC: List<Double?> = emptyList(),
+    @SerialName("cabin_temp_c") val cabinTempC: List<Double?> = emptyList(),
+    @SerialName("driver_temp_c") val driverTempC: List<Double?> = emptyList(),
+    @SerialName("tire_fl_psi") val tireFlPsi: List<Double?> = emptyList(),
+    @SerialName("tire_fr_psi") val tireFrPsi: List<Double?> = emptyList(),
+    @SerialName("tire_rl_psi") val tireRlPsi: List<Double?> = emptyList(),
+    @SerialName("tire_rr_psi") val tireRrPsi: List<Double?> = emptyList(),
+)
+
+@Serializable
+data class TripDetailResponse(
+    val trip: TripSummary,
+    @SerialName("sample_interval_seconds") val sampleIntervalSeconds: Double? = null,
+    val samples: TripDetailSamples? = null,
+) {
+    fun toTrackPoints(): List<TripTrackPoint> {
+        val s = samples ?: return emptyList()
+        val n = s.elapsedS.size
+        val out = ArrayList<TripTrackPoint>(n)
+        var lastLat = 0.0
+        var lastLng = 0.0
+        for (i in 0 until n) {
+            val la = s.lat.getOrNull(i) ?: lastLat
+            val ln = s.lng.getOrNull(i) ?: lastLng
+            lastLat = la
+            lastLng = ln
+            out.add(
+                TripTrackPoint(
+                    lat = la,
+                    lng = ln,
+                    speedMph = s.speedMph.getOrNull(i),
+                    elevationM = s.altitudeM.getOrNull(i),
+                    powerKw = s.powerKw.getOrNull(i) ?: s.estimatedNetPowerKw.getOrNull(i),
+                    outsideTempC = s.outsideTempC.getOrNull(i),
+                    cabinTempC = s.cabinTempC.getOrNull(i),
+                    driverTempC = s.driverTempC.getOrNull(i),
+                    tirePressureFl = s.tireFlPsi.getOrNull(i),
+                    tirePressureFr = s.tireFrPsi.getOrNull(i),
+                    tirePressureRl = s.tireRlPsi.getOrNull(i),
+                    tirePressureRr = s.tireRrPsi.getOrNull(i),
+                ),
+            )
+        }
+        return out
+    }
+}
+
+@Serializable
+data class TripMapRoute(
+    @SerialName("trip_id") val tripId: String,
+    val coordinates: List<List<Double>> = emptyList(),
+)
+
+@Serializable
+data class TripsMapResponse(
+    val routes: List<TripMapRoute> = emptyList(),
+)
+
+@Serializable
+data class ChargeSessionSummary(
+    val id: String,
+    @SerialName("vehicle_id") val vehicleId: String? = null,
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("ended_at") val endedAt: String? = null,
+    @SerialName("duration_min") val durationMin: Double? = null,
+    @SerialName("soc_start") val socStart: Double? = null,
+    @SerialName("soc_end") val socEnd: Double? = null,
+    @SerialName("energy_added_kwh") val energyAddedKwh: Double? = null,
+    @SerialName("energy_added_wh") val energyAddedWhLegacy: Double? = null,
+    @SerialName("range_added_km") val rangeAddedKm: Double? = null,
+    @SerialName("peak_power_kw") val peakPowerKw: Double? = null,
+    @SerialName("charger_type") val chargerType: String? = null,
+    @SerialName("network_vendor") val networkVendor: String? = null,
+    @SerialName("location_name") val locationName: String? = null,
+    @SerialName("location_override_mode") val locationOverrideMode: String? = null,
+    @SerialName("cost_override_mode") val costOverrideMode: String? = null,
+    @SerialName("cost_usd") val costUsd: Double? = null,
+    @SerialName("is_free_session") val isFreeSession: Boolean? = null,
+    val source: String? = null,
+    @SerialName("telemetry_sample_count") val telemetrySampleCount: Int? = null,
+    @SerialName("rivian_city") val rivianCity: String? = null,
+) {
+    val isLive: Boolean get() = endedAt == null
+    val isFree: Boolean get() = isFreeSession == true
+    val durationSeconds: Long? get() = durationMin?.let { (it * 60.0).toLong() }
+    val resolvedEnergyKwh: Double? get() = energyAddedKwh ?: energyAddedWhLegacy?.let { it / 1000.0 }
+    val rangeAddedMiles: Double? get() = rangeAddedKm?.let { it / UnitConverter.MILES_TO_KM }
+}
+
+@Serializable
+data class PaginatedChargingResponse(
+    val data: List<ChargeSessionSummary> = emptyList(),
+    val total: Int = 0,
+    val limit: Int = 50,
+    val offset: Int = 0,
+    val page: Int = 1,
+    @SerialName("per_page") val perPage: Int = 50,
+)
+
+@Serializable
+data class LiveChargeSessionResponse(
+    @SerialName("power_kw") val powerKw: Double? = null,
+    @SerialName("energy_kwh") val energyKwh: Double? = null,
+    @SerialName("pack_energy_kwh") val packEnergyKwh: Double? = null,
+    @SerialName("thermal_energy_kwh") val thermalEnergyKwh: Double? = null,
+    @SerialName("time_remaining_min") val timeRemainingMin: Double? = null,
+    @SerialName("charge_rate_mph") val chargeRateMph: Double? = null,
+    @SerialName("charger_state") val chargerState: String? = null,
+    val provenance: String? = null,
+)
+
+@Serializable
+data class ChargeCurvePoint(
+    val ts: String? = null,
+    @SerialName("minutes_elapsed") val minutesElapsed: Double? = null,
+    @SerialName("soc_pct") val socPct: Double? = null,
+    @SerialName("power_kw") val powerKw: Double? = null,
+    @SerialName("power_method") val powerMethod: String? = null,
+) {
+    val resolvedSoc: Double? get() = socPct
+    val estimated: Boolean get() = powerMethod == "soc_delta"
+}
+
+@Serializable
+data class ChargePowerReading(
+    val ts: String,
+    val kw: Double,
+)
+
+@Serializable
+data class ChargeBatteryReading(
+    val ts: String,
+    val soc: Double,
+)
+
+@Serializable
+data class ChargeSessionReadingsResponse(
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("ended_at") val endedAt: String? = null,
+    @SerialName("power_source") val powerSource: String? = null,
+    val power: List<ChargePowerReading> = emptyList(),
+    val battery: List<ChargeBatteryReading> = emptyList(),
+    val thinned: Boolean = false,
+) {
+    fun toCurvePoints(): List<ChargeCurvePoint> {
+        val socByTs = battery.associate { it.ts to it.soc }
+        if (power.isEmpty()) {
+            return battery.map { b -> ChargeCurvePoint(ts = b.ts, socPct = b.soc) }
+        }
+        return power.mapIndexed { idx, p ->
+            val soc = socByTs[p.ts] ?: battery.getOrNull(
+                if (battery.isEmpty()) 0 else ((idx.toDouble() / power.size) * battery.size).toInt().coerceIn(0, battery.lastIndex),
+            )?.soc
+            ChargeCurvePoint(
+                ts = p.ts,
+                socPct = soc,
+                powerKw = p.kw,
+                powerMethod = if (powerSource == null) "soc_delta" else "recorded",
+            )
+        }
+    }
+}
+
+@Serializable
+data class ChargeSessionCorrectionRequest(
+    @SerialName("place_id") val placeId: String? = null,
+    @SerialName("location_mode") val locationMode: String? = null,
+    @SerialName("cost_mode") val costMode: String? = null,
+    @SerialName("cost_usd") val costUsd: Double? = null,
+)
+
+@Serializable
+data class ChargingNetworkBreakdownRow(
+    @SerialName("network_vendor") val networkVendor: String? = null,
+    @SerialName("session_count") val sessionCount: Int = 0,
+    @SerialName("energy_kwh") val energyKwh: Double? = null,
+    @SerialName("cost_usd") val costUsd: Double? = null,
+    @SerialName("free_sessions") val freeSessions: Int = 0,
+)
+
+@Serializable
+data class ChargingSummaryResponse(
+    @SerialName("session_count") val sessionCount: Int = 0,
+    @SerialName("total_energy_kwh") val totalEnergyKwh: Double = 0.0,
+    @SerialName("total_cost_usd") val totalCostUsd: Double? = null,
+    @SerialName("home_kwh") val homeKwh: Double? = null,
+    @SerialName("dc_kwh") val dcKwh: Double? = null,
+    @SerialName("charging_cycles") val chargingCycles: Double? = null,
+    @SerialName("charging_efficiency_pct") val chargingEfficiencyPct: Double? = null,
+    @SerialName("max_charge_rate_kw") val maxChargeRateKw: Double? = null,
+    @SerialName("max_charge_limit_pct") val maxChargeLimitPct: Double? = null,
+    @SerialName("network_breakdown") val networkBreakdown: List<ChargingNetworkBreakdownRow> = emptyList(),
+) {
+    val avgSessionKwh: Double? get() = if (sessionCount > 0) totalEnergyKwh / sessionCount else null
+    val homeSharePct: Double? get() = if (totalEnergyKwh > 0 && homeKwh != null) (homeKwh / totalEnergyKwh) * 100.0 else null
+    val dcSharePct: Double? get() = if (totalEnergyKwh > 0 && dcKwh != null) (dcKwh / totalEnergyKwh) * 100.0 else null
+    val networks: List<ChargingNetworkStat>
+        get() = networkBreakdown.map { row ->
+            val kwh = row.energyKwh ?: 0.0
+            ChargingNetworkStat(
+                vendor = row.networkVendor ?: "Other",
+                label = row.networkVendor ?: "Other",
+                sessionCount = row.sessionCount,
+                totalKwh = kwh,
+                totalCostUsd = row.costUsd ?: 0.0,
+                sharePct = if (totalEnergyKwh > 0) (kwh / totalEnergyKwh) * 100.0 else 0.0,
+                freeSessions = row.freeSessions,
+            )
+        }
+}
+
+@Serializable
+data class ChargingNetworkStat(
+    @SerialName("network_vendor") val vendor: String = "Other",
+    val label: String? = null,
+    @SerialName("session_count") val sessionCount: Int = 0,
+    @SerialName("total_kwh") val totalKwh: Double = 0.0,
+    @SerialName("total_cost_usd") val totalCostUsd: Double = 0.0,
+    @SerialName("share_pct") val sharePct: Double = 0.0,
+    @SerialName("cost_mode") val costMode: String = "automatic",
+    @SerialName("free_sessions") val freeSessions: Int = 0,
+)
+
+@Serializable
+data class EfficiencySummaryResponse(
+    val avg: Double? = null,
+    val p10: Double? = null,
+    val p90: Double? = null,
+    @SerialName("total_miles") val totalMiles: Double = 0.0,
+    @SerialName("efficiency_miles") val efficiencyMiles: Double = 0.0,
+    @SerialName("coverage_percent") val coveragePercent: Double = 0.0,
+) {
+    val avgEfficiencyWhMi: Double? get() = avg
+}
+
+@Serializable
+data class EfficiencyByModePoint(
+    @SerialName("drive_mode") val driveMode: String,
+    @SerialName("avg_efficiency") val avgEfficiency: Double,
+    @SerialName("trip_count") val tripCount: Int = 0,
+)
+
+@Serializable
+data class EfficiencyByTagPoint(
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_name") val tagName: String,
+    @SerialName("avg_efficiency_wh_mi") val avgEfficiencyWhMi: Double? = null,
+    @SerialName("total_miles") val totalMiles: Double = 0.0,
+    @SerialName("trip_count") val tripCount: Int = 0,
+)
+
+@Serializable
+data class MetricsBatchRequest(
+    @SerialName("vehicle_id") val vehicleId: String,
+    val metrics: List<MetricBatchItem>,
+    val from: String? = null,
+    val to: String? = null,
+    val lifetime: Boolean? = null,
+    val bucket: String? = "auto",
+    val density: String? = "compact",
+    @SerialName("max_points") val maxPoints: Int? = 96,
+    @SerialName("tag_ids") val tagIds: String? = null,
+    @SerialName("tag_match") val tagMatch: String? = null,
+    val untagged: Boolean? = null,
+)
+
+@Serializable
+data class MetricBatchItem(
+    val metric: String,
+    @SerialName("include_latest") val includeLatest: Boolean = true,
+    @SerialName("include_series") val includeSeries: Boolean = true,
+)
+
+@Serializable
+data class MetricValueResponse(
+    val metric: String,
+    val value: Double? = null,
+    val unit: String? = null,
+    val label: String? = null,
+    val ts: String? = null,
+)
+
+@Serializable
+data class MetricBatchSeriesResponse(
+    val metric: String,
+    val points: List<TimeSeriesPoint> = emptyList(),
+)
+
+@Serializable
+data class MetricsBatchResponse(
+    val values: List<MetricValueResponse> = emptyList(),
+    val series: List<MetricBatchSeriesResponse> = emptyList(),
+)
+
+@Serializable
+data class ChargingSchedulePayload(
+    val enabled: Boolean = false,
+    @SerialName("start_time") val startTime: String = "22:00",
+    @SerialName("duration_hours") val durationHours: Double = 8.0,
+    val amperage: Int = 48,
+    val days: List<String> = emptyList(),
+)
+
+@Serializable
+data class DepartureSchedule(
+    val id: String? = null,
+    val name: String = "Morning Departure",
+    val enabled: Boolean = true,
+    val time: String = "07:30",
+    val days: List<String> = listOf("mon", "tue", "wed", "thu", "fri"),
+    @SerialName("cabin_temp_c") val cabinTempC: Double = 21.0,
+    @SerialName("seat_fl") val seatFl: String = "off",
+    @SerialName("seat_fr") val seatFr: String = "off",
+    val defrost: Boolean = false,
+)
+
+@Serializable
+data class StateTimelinePeriod(
+    val id: String? = null,
+    val state: String,
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("ended_at") val endedAt: String,
+    @SerialName("duration_seconds") val durationSeconds: Long = 0,
+)
+
+@Serializable
+data class StateTimelineResponse(
+    @SerialName("vehicle_id") val vehicleId: String? = null,
+    val periods: List<StateTimelinePeriod> = emptyList(),
+)

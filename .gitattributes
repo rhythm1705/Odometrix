@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.bat text eol=crlf
+apps/android/gradlew text eol=lf
+Dockerfile text eol=lf
+*.dockerfile text eol=lf
+apps/api/migrations/*.sql text working-tree-encoding=UTF-8 eol=lf
