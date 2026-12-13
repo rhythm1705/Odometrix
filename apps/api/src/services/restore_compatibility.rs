@@ -206,7 +206,7 @@ async fn schema_contract_description_with(
             JOIN pg_catalog.pg_attribute attribute ON attribute.attrelid = relation.oid
             LEFT JOIN pg_catalog.pg_attrdef default_value
               ON default_value.adrelid = relation.oid AND default_value.adnum = attribute.attnum
-            WHERE namespace.nspname IN ('riviamigo', 'timeseries')
+            WHERE namespace.nspname IN ('odometrix', 'riviamigo', 'timeseries')
               AND relation.relkind IN ('r', 'p', 'v', 'm')
               AND attribute.attnum > 0
               AND NOT attribute.attisdropped
@@ -225,7 +225,7 @@ async fn schema_contract_description_with(
             FROM pg_catalog.pg_constraint constraint_record
             JOIN pg_catalog.pg_class relation ON relation.oid = constraint_record.conrelid
             JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace
-            WHERE namespace.nspname IN ('riviamigo', 'timeseries')
+            WHERE namespace.nspname IN ('odometrix', 'riviamigo', 'timeseries')
 
             UNION ALL
             SELECT 'index',
@@ -242,7 +242,7 @@ async fn schema_contract_description_with(
             JOIN pg_catalog.pg_class relation ON relation.oid = index_record.indrelid
             JOIN pg_catalog.pg_class index_relation ON index_relation.oid = index_record.indexrelid
             JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace
-            WHERE namespace.nspname IN ('riviamigo', 'timeseries')
+            WHERE namespace.nspname IN ('odometrix', 'riviamigo', 'timeseries')
               AND index_relation.relname <> ALL($1::text[])
 
             UNION ALL
@@ -266,7 +266,7 @@ async fn schema_contract_description_with(
                    )
             FROM pg_catalog.pg_class relation
             JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace
-            WHERE namespace.nspname IN ('riviamigo', 'timeseries')
+            WHERE namespace.nspname IN ('odometrix', 'riviamigo', 'timeseries')
               AND relation.relkind IN ('v', 'm')
 
             UNION ALL
@@ -280,7 +280,7 @@ async fn schema_contract_description_with(
                    )
             FROM pg_catalog.pg_proc procedure
             JOIN pg_catalog.pg_namespace namespace ON namespace.oid = procedure.pronamespace
-            WHERE namespace.nspname IN ('riviamigo', 'timeseries')
+            WHERE namespace.nspname IN ('odometrix', 'riviamigo', 'timeseries')
               AND procedure.prokind IN ('f', 'p')
               AND NOT EXISTS (
                   SELECT 1
@@ -302,7 +302,7 @@ async fn schema_contract_description_with(
             FROM pg_catalog.pg_trigger trigger_record
             JOIN pg_catalog.pg_class relation ON relation.oid = trigger_record.tgrelid
             JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace
-            WHERE namespace.nspname IN ('riviamigo', 'timeseries')
+            WHERE namespace.nspname IN ('odometrix', 'riviamigo', 'timeseries')
               AND NOT trigger_record.tgisinternal
 
             UNION ALL
@@ -321,7 +321,7 @@ async fn schema_contract_description_with(
                        'compression_enabled', compression_enabled
                    )
             FROM timescaledb_information.hypertables
-            WHERE hypertable_schema IN ('riviamigo', 'timeseries')
+            WHERE hypertable_schema IN ('odometrix', 'riviamigo', 'timeseries')
 
             UNION ALL
             SELECT 'continuous_aggregate',
@@ -333,7 +333,7 @@ async fn schema_contract_description_with(
                        'compression_enabled', compression_enabled
                    )
             FROM timescaledb_information.continuous_aggregates
-            WHERE view_schema IN ('riviamigo', 'timeseries')
+            WHERE view_schema IN ('odometrix', 'riviamigo', 'timeseries')
 
             UNION ALL
             SELECT 'timescale_job',
@@ -348,7 +348,7 @@ async fn schema_contract_description_with(
                        'config', config - 'mat_hypertable_id' - 'hypertable_id'
                    )
             FROM timescaledb_information.jobs
-            WHERE hypertable_schema IN ('riviamigo', 'timeseries')
+            WHERE hypertable_schema IN ('odometrix', 'riviamigo', 'timeseries')
         ) contract_items
         "#,
     )
@@ -398,10 +398,19 @@ async fn validate_schema_contract_for_source(
         if *relation == "odometrix.charts" && !charts_required {
             continue;
         }
-        let present: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(relation)
-            .fetch_one(pool)
-            .await?;
+        let present: bool = if let Some(legacy_suffix) = relation.strip_prefix("odometrix.") {
+            let legacy_relation = format!("riviamigo.{legacy_suffix}");
+            sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL OR to_regclass($2) IS NOT NULL")
+                .bind(relation)
+                .bind(legacy_relation)
+                .fetch_one(pool)
+                .await?
+        } else {
+            sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+                .bind(relation)
+                .fetch_one(pool)
+                .await?
+        };
         if !present {
             missing_relations.push((*relation).to_string());
         }
@@ -412,7 +421,7 @@ async fn validate_schema_contract_for_source(
     .fetch_one(pool)
     .await?;
     let foreign_keys_validated: bool = sqlx::query_scalar(
-        "SELECT COALESCE(bool_and(convalidated), TRUE) FROM pg_constraint WHERE contype = 'f' AND connamespace IN ('riviamigo'::regnamespace, 'timeseries'::regnamespace)",
+        "SELECT COALESCE(bool_and(convalidated), TRUE) FROM pg_constraint WHERE contype = 'f' AND connamespace = ANY(ARRAY[to_regnamespace('odometrix'), to_regnamespace('riviamigo'), to_regnamespace('timeseries')])",
     )
     .fetch_one(pool)
     .await?;

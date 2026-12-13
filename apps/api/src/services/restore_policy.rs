@@ -19,13 +19,15 @@ pub const PROTECTED_TABLES: &[&str] = &[
 ];
 
 pub fn skip_toc_entry(line: &str) -> bool {
-    PROTECTED_TABLES
-        .iter()
-        .any(|table| line.contains(&format!(" TABLE DATA riviamigo {table} ")))
-        || line.contains(" EXTENSION - ")
+    PROTECTED_TABLES.iter().any(|table| {
+        line.contains(&format!(" TABLE DATA odometrix {table} "))
+            || line.contains(&format!(" TABLE DATA riviamigo {table} "))
+    }) || line.contains(" EXTENSION - ")
         || line.contains(" COMMENT - EXTENSION ")
         || line.contains(" SCHEMA - public ")
         || line.contains(" COMMENT - SCHEMA public ")
+        || line.contains(" SCHEMA - odometrix ")
+        || line.contains(" COMMENT - SCHEMA odometrix ")
         || line.contains(" SCHEMA - riviamigo ")
         || line.contains(" COMMENT - SCHEMA riviamigo ")
 }

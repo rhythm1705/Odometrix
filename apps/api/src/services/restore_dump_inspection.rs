@@ -84,8 +84,11 @@ async fn scan_schema(mut stdout: impl AsyncRead + Unpin) -> Result<DumpInspectio
         }
         let length = retained + count;
         result.has_riviamigo_schema |= buffer[..length]
-            .windows(b"CREATE SCHEMA riviamigo".len())
-            .any(|value| value == b"CREATE SCHEMA riviamigo");
+            .windows(b"CREATE SCHEMA odometrix".len())
+            .any(|value| value == b"CREATE SCHEMA odometrix")
+            || buffer[..length]
+                .windows(b"CREATE SCHEMA riviamigo".len())
+                .any(|value| value == b"CREATE SCHEMA riviamigo");
         result.has_timeseries_schema |= buffer[..length]
             .windows(b"CREATE SCHEMA timeseries".len())
             .any(|value| value == b"CREATE SCHEMA timeseries");
