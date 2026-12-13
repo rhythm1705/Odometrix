@@ -1689,4 +1689,3 @@ private fun TopBarLiveStatusPill(
         isSyncing = isBackgroundSyncing,
     )
 }
-
