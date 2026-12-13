@@ -146,6 +146,17 @@ function isOneTimeBaselineCutover(baseFiles, currentFiles) {
   );
 }
 
+function isTimescaleRemovalCutover(baseRef, baseFiles, catalog) {
+  if (!baseFiles.includes('0001_initial_schema.sql')) return false;
+  const previousBaseline = baseFile(baseRef, '0001_initial_schema.sql')?.toString('utf8') ?? '';
+  const currentBaseline =
+    catalog.migrations.find((migration) => migration.version === 1)?.bytes.toString('utf8') ?? '';
+  return (
+    previousBaseline.includes('CREATE EXTENSION IF NOT EXISTS timescaledb') &&
+    !currentBaseline.includes('CREATE EXTENSION IF NOT EXISTS timescaledb')
+  );
+}
+
 function enforceMergeBaseImmutability(catalog) {
   const baseRef = resolveBaseRef();
   if (!baseRef) {
@@ -157,6 +168,7 @@ function enforceMergeBaseImmutability(catalog) {
   const baseSet = new Set(baseFiles);
   const currentSet = new Set(currentFiles);
   const cutover = isOneTimeBaselineCutover(baseFiles, currentFiles);
+  const timescaleRemovalCutover = isTimescaleRemovalCutover(baseRef, baseFiles, catalog);
   const changed = [];
 
   if (cutover) {
@@ -182,7 +194,9 @@ function enforceMergeBaseImmutability(catalog) {
     const current = catalog.migrations.find((migration) => migration.fileName === fileName);
     const previous = baseFile(baseRef, fileName);
     if (!previous || !current.bytes.equals(previous)) {
-      if (!(cutover && parseMigrationFile(fileName).version === 1)) {
+      if (
+        !((cutover || timescaleRemovalCutover) && parseMigrationFile(fileName).version === 1)
+      ) {
         changed.push(`modified previously merged migration ${fileName}`);
       }
     }

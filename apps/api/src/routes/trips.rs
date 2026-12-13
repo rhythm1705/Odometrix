@@ -1070,11 +1070,11 @@ async fn get_trip_detail(
     }
 
     let rows = sqlx::query_as::<_, DetailSampleRow>(
-        r#"SELECT time_bucket(make_interval(secs => $5), ts) AS bucket_ts,
-                  EXTRACT(EPOCH FROM (time_bucket(make_interval(secs => $5), ts) - $3))::int AS elapsed_s,
-                  last(latitude, ts) FILTER (WHERE latitude IS NOT NULL AND latitude <> 0) AS lat,
-                  last(longitude, ts) FILTER (WHERE longitude IS NOT NULL AND longitude <> 0) AS lng,
-                  last(altitude_m, ts) AS altitude_m,
+        r#"SELECT date_bin(make_interval(secs => $5), ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS bucket_ts,
+                  EXTRACT(EPOCH FROM (date_bin(make_interval(secs => $5), ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') - $3))::int AS elapsed_s,
+                  (array_agg(latitude ORDER BY ts DESC) FILTER (WHERE latitude IS NOT NULL AND latitude <> 0))[1] AS lat,
+                  (array_agg(longitude ORDER BY ts DESC) FILTER (WHERE longitude IS NOT NULL AND longitude <> 0))[1] AS lng,
+                  (array_agg(altitude_m ORDER BY ts DESC))[1] AS altitude_m,
                   avg(speed_mph) AS speed_mph,
                   avg(power_kw) AS power_kw,
                   avg(regen_power_kw) AS regen_power_kw,
@@ -1350,7 +1350,7 @@ async fn get_track(
         .fetch_all(&state.pool)
         .await?,
         _ => sqlx::query_as::<_, TrackPoint>(
-            r#"SELECT time_bucket('15 seconds'::interval, ts) AS ts, avg(latitude) AS lat, avg(longitude) AS lng,
+            r#"SELECT date_bin('15 seconds'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS ts, avg(latitude) AS lat, avg(longitude) AS lng,
                       avg(speed_mph) AS speed_mph, avg(altitude_m) AS altitude_m
                FROM timeseries.telemetry
                WHERE vehicle_id=$1 AND ts>=$2 AND ts<=$3 AND latitude IS NOT NULL
@@ -1402,7 +1402,7 @@ async fn get_speed_profile(
     .ok_or(AppError::NotFound)?;
 
     let points = sqlx::query_as::<_, SpeedProfileRow>(
-        r#"SELECT EXTRACT(EPOCH FROM (time_bucket('10 seconds'::interval, ts) - $3))::float8 AS elapsed_s,
+        r#"SELECT EXTRACT(EPOCH FROM (date_bin('10 seconds'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') - $3))::float8 AS elapsed_s,
                   avg(speed_mph) AS speed_mph
            FROM timeseries.telemetry
            WHERE vehicle_id=$1
@@ -1444,7 +1444,7 @@ async fn get_elevation_profile(
     .ok_or(AppError::NotFound)?;
 
     let points = sqlx::query_as::<_, ElevationPointRow>(
-        r#"SELECT time_bucket('10 seconds'::interval, ts) AS ts, avg(altitude_m) AS value
+        r#"SELECT date_bin('10 seconds'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS ts, avg(altitude_m) AS value
            FROM timeseries.telemetry
            WHERE vehicle_id=$1 AND ts>=$2 AND ts<=$3 AND altitude_m IS NOT NULL
            GROUP BY 1 ORDER BY 1"#,
@@ -1511,7 +1511,7 @@ async fn power_profile_response(
     .ok_or(AppError::NotFound)?;
 
     let points = sqlx::query_as::<_, PowerProfileRow>(
-        r#"SELECT time_bucket('10 seconds'::interval, ts) AS ts,
+        r#"SELECT date_bin('10 seconds'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS ts,
                   avg(power_kw) AS power_kw,
                   avg(regen_power_kw) AS regen_power_kw,
                   avg(speed_mph) AS speed_mph,
@@ -1574,7 +1574,7 @@ async fn trip_series_response(
     .ok_or(AppError::NotFound)?;
 
     let points = sqlx::query_as::<_, TripSeriesRow>(
-        r#"SELECT time_bucket('10 seconds'::interval, ts) AS ts,
+        r#"SELECT date_bin('10 seconds'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS ts,
                   avg(speed_mph) AS speed_mph,
                   avg(power_kw) AS power_kw,
                   avg(regen_power_kw) AS regen_power_kw,

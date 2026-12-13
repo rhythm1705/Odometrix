@@ -1162,8 +1162,12 @@ fn summary_series(
 
     let summary_bucket_expr = match bucket {
         "minute" => "date_trunc('minute', started_at)",
-        "5min" => "time_bucket(INTERVAL '5 minutes', started_at)",
-        "15min" => "time_bucket(INTERVAL '15 minutes', started_at)",
+        "5min" => {
+            "date_bin(INTERVAL '5 minutes', started_at, TIMESTAMPTZ '1970-01-01 00:00:00+00')"
+        }
+        "15min" => {
+            "date_bin(INTERVAL '15 minutes', started_at, TIMESTAMPTZ '1970-01-01 00:00:00+00')"
+        }
         "hour" => "date_trunc('hour', started_at)",
         _ => "date_trunc('day', started_at)",
     };
@@ -1353,8 +1357,14 @@ fn filtered_summary_series(metric: &str, bucket: &str) -> Result<SeriesQuery, Ap
     let bucket_expr = match bucket {
         "raw" => "started_at".to_string(),
         "minute" => "date_trunc('minute', started_at)".to_string(),
-        "5min" => "time_bucket(INTERVAL '5 minutes', started_at)".to_string(),
-        "15min" => "time_bucket(INTERVAL '15 minutes', started_at)".to_string(),
+        "5min" => {
+            "date_bin(INTERVAL '5 minutes', started_at, TIMESTAMPTZ '1970-01-01 00:00:00+00')"
+                .to_string()
+        }
+        "15min" => {
+            "date_bin(INTERVAL '15 minutes', started_at, TIMESTAMPTZ '1970-01-01 00:00:00+00')"
+                .to_string()
+        }
         "hour" => "date_trunc('hour', started_at)".to_string(),
         _ => "date_trunc('day', started_at)".to_string(),
     };
@@ -1435,8 +1445,8 @@ fn telemetry_daily_series(
     };
     let bucket_expr = match bucket {
         "minute" => "date_trunc('minute', ts)",
-        "5min" => "time_bucket(INTERVAL '5 minutes', ts)",
-        "15min" => "time_bucket(INTERVAL '15 minutes', ts)",
+        "5min" => "date_bin(INTERVAL '5 minutes', ts, TIMESTAMPTZ '1970-01-01 00:00:00+00')",
+        "15min" => "date_bin(INTERVAL '15 minutes', ts, TIMESTAMPTZ '1970-01-01 00:00:00+00')",
         "hour" => "date_trunc('hour', ts)",
         _ => "date_trunc('day', ts)",
     };

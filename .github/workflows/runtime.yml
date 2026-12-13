@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       timescaledb:
-        image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
+        image: postgres:18
         env:
           POSTGRES_DB: odometrix_smoke
           POSTGRES_USER: odometrix

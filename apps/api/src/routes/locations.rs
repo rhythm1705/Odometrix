@@ -70,7 +70,7 @@ async fn locations(
 
     let points = sqlx::query_as::<_, LocationPoint>(
         r#"SELECT
-               time_bucket(make_interval(secs => $2::float8), ts) AS "bucket: DateTime<Utc>",
+               date_bin(make_interval(secs => $2::float8), ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS "bucket: DateTime<Utc>",
                avg(latitude)  AS "latitude: f64",
                avg(longitude) AS "longitude: f64",
                avg(speed_mph) AS "avg_speed_mph: f64",

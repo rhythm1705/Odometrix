@@ -309,46 +309,7 @@ async fn schema_contract_description_with(
             SELECT 'extension', extension_record.extname,
                    jsonb_build_object('name', extension_record.extname)
             FROM pg_catalog.pg_extension extension_record
-            WHERE extension_record.extname IN ('timescaledb', 'pgcrypto')
-
-            UNION ALL
-            SELECT 'hypertable',
-                   format('%I.%I', hypertable_schema, hypertable_name),
-                   jsonb_build_object(
-                       'schema', hypertable_schema,
-                       'name', hypertable_name,
-                       'dimensions', num_dimensions,
-                       'compression_enabled', compression_enabled
-                   )
-            FROM timescaledb_information.hypertables
-            WHERE hypertable_schema IN ('odometrix', 'riviamigo', 'timeseries')
-
-            UNION ALL
-            SELECT 'continuous_aggregate',
-                   format('%I.%I', view_schema, view_name),
-                   jsonb_build_object(
-                       'schema', view_schema,
-                       'name', view_name,
-                       'materialized_only', materialized_only,
-                       'compression_enabled', compression_enabled
-                   )
-            FROM timescaledb_information.continuous_aggregates
-            WHERE view_schema IN ('odometrix', 'riviamigo', 'timeseries')
-
-            UNION ALL
-            SELECT 'timescale_job',
-                   format('%I.%I:%I.%I', proc_schema, proc_name, hypertable_schema, hypertable_name),
-                   jsonb_build_object(
-                       'proc_schema', proc_schema,
-                       'proc_name', proc_name,
-                       'schedule_interval', schedule_interval::text,
-                       'scheduled', scheduled,
-                       'hypertable_schema', hypertable_schema,
-                       'hypertable_name', hypertable_name,
-                       'config', config - 'mat_hypertable_id' - 'hypertable_id'
-                   )
-            FROM timescaledb_information.jobs
-            WHERE hypertable_schema IN ('odometrix', 'riviamigo', 'timeseries')
+            WHERE extension_record.extname IN ('pgcrypto')
         ) contract_items
         "#,
     )
@@ -415,11 +376,10 @@ async fn validate_schema_contract_for_source(
             missing_relations.push((*relation).to_string());
         }
     }
-    let telemetry_hypertable: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM timescaledb_information.hypertables WHERE hypertable_schema = 'timeseries' AND hypertable_name = 'telemetry')",
-    )
-    .fetch_one(pool)
-    .await?;
+    let telemetry_hypertable: bool =
+        sqlx::query_scalar("SELECT to_regclass('timeseries.telemetry') IS NOT NULL")
+            .fetch_one(pool)
+            .await?;
     let foreign_keys_validated: bool = sqlx::query_scalar(
         "SELECT COALESCE(bool_and(convalidated), TRUE) FROM pg_constraint WHERE contype = 'f' AND connamespace = ANY(ARRAY[to_regnamespace('odometrix'), to_regnamespace('riviamigo'), to_regnamespace('timeseries')])",
     )
@@ -903,6 +863,9 @@ fn source_profile_from_manifest(manifest: &Value) -> Result<DatabaseProfile, App
 }
 
 fn timescale_versions_compatible(source: Option<&str>, target: Option<&str>) -> bool {
+    if source.is_none() && target.is_none() {
+        return true;
+    }
     let Some(source) = source.and_then(parse_version_triplet) else {
         return false;
     };
@@ -964,6 +927,7 @@ mod tests {
             Some("2.28.3")
         ));
         assert!(!timescale_versions_compatible(None, Some("2.28.3")));
+        assert!(timescale_versions_compatible(None, None));
     }
 
     #[test]
