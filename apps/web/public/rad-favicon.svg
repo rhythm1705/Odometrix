@@ -1,16 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-labelledby="title">
-  <title id="title">Odometrix RAD icon</title>
-  <defs>
-    <linearGradient id="odo-grad" x1="10" y1="52" x2="54" y2="12" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F59E0B"/>
-      <stop offset="100%" stop-color="#EF4444"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="#18181B"/>
-  <g transform="scale(1.0)">
-    <path d="M 14.5 46.5 A 22 22 0 1 1 49.5 46.5" stroke="url(#odo-grad)" stroke-width="5.5" stroke-linecap="round"/>
-    <path d="M 21 41.5 A 14 14 0 1 1 43 41.5" stroke="#EF4444" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 4"/>
-    <line x1="32" y1="34" x2="44" y2="20" stroke="#F8FAFC" stroke-width="3.5" stroke-linecap="round"/>
-    <circle cx="32" cy="34" r="4.2" fill="#EF4444"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Odometrix RAD favicon</title>
+  <rect x="1" y="1" width="30" height="30" rx="6" fill="#18181B"/>
+  <path d="M 8.5 23.0 A 10.5 10.5 0 1 1 23.5 23.0 L 21.4 20.9 A 7.5 7.5 0 1 0 10.6 20.9 Z" fill="#F26A2E"/>
+  <path d="M 16 17 m -2.3 0 a 2.3 2.3 0 1 0 4.6 0 a 2.3 2.3 0 1 0 -4.6 0" fill="#008F8C"/>
+  <path d="M 15.1 16.3 L 21.8 9.6 L 23.2 11.0 L 16.5 17.7 Z" fill="#FFB000"/>
 </svg>
