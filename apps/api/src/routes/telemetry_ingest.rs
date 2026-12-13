@@ -192,7 +192,7 @@ async fn ingest_batch(
     let summary = pipeline
         .ingest_batch(frames)
         .await
-        .map_err(|e| AppError::Internal(e.into()))?;
+        .map_err(AppError::Internal)?;
 
     Ok(Json(TelemetryBatchResponse {
         vehicle_id,
