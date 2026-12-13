@@ -18,3 +18,5 @@ BEGIN
     RAISE EXCEPTION 'theme revisions are append-only';
 END;
 $$;
+
+SET search_path = odometrix, timeseries, public;
