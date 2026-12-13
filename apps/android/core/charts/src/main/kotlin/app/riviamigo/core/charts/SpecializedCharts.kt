@@ -1,0 +1,401 @@
+package app.riviamigo.core.charts
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.model.ChargeCurvePoint
+import app.riviamigo.core.model.OwnershipTimelinePoint
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Charge-session detail chart (`ChargeSessionTraceChart`):
+ * - Translucent accent power readings (scatter) + 2dp accent trend line on left kW axis starting at 0
+ * - Amber markers for points estimated from battery level
+ * - Battery SoC % as 1.5dp sky line on right axis framed in whole tens
+ */
+@Composable
+fun ChargeSessionTraceChart(
+    points: List<ChargeCurvePoint>,
+    showReadings: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = RiviamigoTheme.tokens
+    val powerSamples = remember(points) {
+        points.mapIndexed { idx, p ->
+            ChartSample(x = idx.toDouble(), y = p.powerKw, estimated = p.estimated)
+        }
+    }
+    val socSamples = remember(points) {
+        points.mapIndexed { idx, p ->
+            ChartSample(x = idx.toDouble(), y = p.resolvedSoc)
+        }
+    }
+    val socMin = remember(points) {
+        val raw = points.mapNotNull { it.resolvedSoc }.minOrNull() ?: 0.0
+        (floor(raw / 10.0) * 10.0).coerceAtLeast(0.0)
+    }
+    val socMax = remember(points) {
+        val raw = points.mapNotNull { it.resolvedSoc }.maxOrNull() ?: 100.0
+        (ceil(raw / 10.0) * 10.0).coerceAtMost(100.0).coerceAtLeast(socMin + 10.0)
+    }
+    val maxKw = remember(points) {
+        ((points.mapNotNull { it.powerKw }.maxOrNull() ?: 10.0) * 1.1).coerceAtLeast(5.0)
+    }
+
+    RichTimeSeriesChart(
+        series = listOf(
+            ChartSeriesData(
+                id = "power-readings",
+                label = "Readings",
+                unit = "kW",
+                color = tokens.accent,
+                samples = powerSamples,
+                mark = SeriesMark.SCATTER,
+                allowSmoothing = false,
+            ),
+            ChartSeriesData(
+                id = "power-trend",
+                label = "Charge Rate",
+                unit = "kW",
+                color = tokens.accent,
+                samples = powerSamples,
+                mark = SeriesMark.LINE,
+                strokeWidthDp = 2.2f,
+            ),
+            ChartSeriesData(
+                id = "soc",
+                label = "Battery %",
+                unit = "%",
+                color = tokens.statusInfo,
+                samples = socSamples,
+                mark = SeriesMark.LINE,
+                rightAxis = true,
+                strokeWidthDp = 1.6f,
+            ),
+        ),
+        height = 280.dp,
+        smoothing = SmoothingLevel.CURVE,
+        showReadings = showReadings,
+        yBounds = AxisManualBounds(min = 0.0, max = maxKw),
+        y2Bounds = AxisManualBounds(min = socMin, max = socMax),
+        modifier = modifier,
+    )
+}
+
+/**
+ * Speed Histogram chart (5 mph or 10 km/h bins) with synchronized active-speed highlight.
+ */
+@Composable
+fun SpeedHistogramChart(
+    speeds: List<Double>,
+    binSize: Double,
+    unitLabel: String,
+    highlightedSpeed: Double? = null,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = RiviamigoTheme.tokens
+    val bins = remember(speeds, binSize) {
+        if (speeds.isEmpty()) emptyList()
+        else {
+            val maxSpeed = speeds.max().coerceAtLeast(binSize)
+            val bucketCount = ceil(maxSpeed / binSize).toInt().coerceIn(1, 20)
+            val counts = IntArray(bucketCount)
+            speeds.forEach { s ->
+                val idx = (s / binSize).toInt().coerceIn(0, bucketCount - 1)
+                counts[idx]++
+            }
+            counts.mapIndexed { idx, count ->
+                Triple(idx * binSize, (idx + 1) * binSize, count)
+            }
+        }
+    }
+    val maxCount = (bins.maxOfOrNull { it.third } ?: 1).coerceAtLeast(1)
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(160.dp)) {
+            if (bins.isEmpty()) return@Canvas
+            val gap = 4.dp.toPx()
+            val barW = ((size.width - gap * (bins.size - 1)) / bins.size).coerceAtLeast(4f)
+            bins.forEachIndexed { idx, (lo, hi, count) ->
+                val h = (count.toFloat() / maxCount) * (size.height - 8.dp.toPx())
+                val isActive = highlightedSpeed != null && highlightedSpeed >= lo && highlightedSpeed < hi
+                drawRoundRect(
+                    color = if (isActive) tokens.accent else tokens.statusInfo.copy(alpha = 0.72f),
+                    topLeft = Offset(idx * (barW + gap), size.height - h),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("0 $unitLabel", style = MaterialTheme.typography.labelSmall, color = tokens.textTertiary)
+            Text(
+                text = "${(bins.lastOrNull()?.second ?: 0.0).roundToInt()} $unitLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textTertiary,
+            )
+        }
+    }
+}
+
+/**
+ * Ownership running-cost timeline chart (`CostTimelineChart`) with draggable MonthSlider and readout.
+ */
+@Composable
+fun CostTimelineChart(
+    timeline: List<OwnershipTimelinePoint>,
+    seriesNames: Map<String, String>,
+    showNetOfResale: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = RiviamigoTheme.tokens
+    if (timeline.isEmpty()) {
+        Text("No ownership cost timeline data yet", style = MaterialTheme.typography.bodySmall, color = tokens.textTertiary)
+        return
+    }
+    var selectedIdx by remember(timeline) {
+        mutableIntStateOf(timeline.indexOfLast { !it.projected }.coerceAtLeast(0))
+    }
+    val todayIdx = remember(timeline) { timeline.indexOfLast { !it.projected }.coerceAtLeast(0) }
+    val keys = remember(timeline) {
+        timeline.firstOrNull()?.let { if (showNetOfResale) it.netTotals.keys else it.totals.keys }?.toList().orEmpty()
+    }
+    val seriesData = remember(timeline, keys, showNetOfResale, tokens) {
+        keys.mapIndexed { i, id ->
+            ChartSeriesData(
+                id = id,
+                label = seriesNames[id] ?: id,
+                unit = "$",
+                color = tokens.chartSeries[i % tokens.chartSeries.size],
+                samples = timeline.mapIndexed { idx, pt ->
+                    val map = if (showNetOfResale) pt.netTotals else pt.totals
+                    ChartSample(x = idx.toDouble(), y = map[id])
+                },
+                mark = SeriesMark.LINE,
+                strokeWidthDp = if (i == 0) 3f else 1.8f,
+                allowSmoothing = false,
+            )
+        }
+    }
+    val syncState = rememberChartCursorSyncState()
+    LaunchedEffect(selectedIdx) { syncState.activeX = selectedIdx.toDouble() }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RichTimeSeriesChart(
+            series = seriesData,
+            height = 220.dp,
+            smoothing = SmoothingLevel.OFF,
+            syncState = syncState,
+            xLabelFormatter = { idx -> timeline.getOrNull(idx.roundToInt())?.date ?: "M${idx.roundToInt()}" },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val activePoint = timeline.getOrNull(selectedIdx)
+            Text(
+                text = "${activePoint?.date.orEmpty()} ${if (activePoint?.projected == true) "(Projected)" else ""}".trim(),
+                style = MaterialTheme.typography.labelLarge,
+                color = tokens.textPrimary,
+            )
+            if (selectedIdx != todayIdx) {
+                TextButton(onClick = { selectedIdx = todayIdx }) { Text("Back to today") }
+            }
+        }
+        Slider(
+            value = selectedIdx.toFloat(),
+            onValueChange = { selectedIdx = it.roundToInt().coerceIn(0, timeline.lastIndex) },
+            valueRange = 0f..max(1, timeline.lastIndex).toFloat(),
+        )
+        // Side-by-side / stacked readout
+        val point = timeline.getOrNull(selectedIdx)
+        val values = if (showNetOfResale) point?.netTotals.orEmpty() else point?.totals.orEmpty()
+        val primaryVal = keys.firstOrNull()?.let { values[it] } ?: 0.0
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            keys.forEachIndexed { idx, id ->
+                val amount = values[id] ?: 0.0
+                val diff = amount - primaryVal
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(10.dp)) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                drawCircle(tokens.chartSeries[idx % tokens.chartSeries.size])
+                            }
+                        }
+                        Text(seriesNames[id] ?: id, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("$${"%,.0f".format(amount)}", style = MaterialTheme.typography.labelLarge)
+                        if (idx > 0) {
+                            val sign = if (diff >= 0) "+" else "-"
+                            Text(
+                                text = "$sign$${"%,.0f".format(kotlin.math.abs(diff))}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (diff >= 0) tokens.statusPositive else tokens.statusDanger,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shared chart settings modal (`ChartSettingsSheet`): Smoothing slider, Show readings switch,
+ * and collapsible per-axis Auto / Manual range controls.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChartSettingsSheet(
+    smoothing: SmoothingLevel,
+    showReadings: Boolean,
+    supportsReadingsToggle: Boolean,
+    yBounds: AxisManualBounds,
+    onSmoothingChange: (SmoothingLevel) -> Unit,
+    onShowReadingsChange: (Boolean) -> Unit,
+    onYBoundsChange: (AxisManualBounds) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val levels = SmoothingLevel.entries
+    var minText by remember(yBounds.min) { mutableStateOf(yBounds.min?.toString().orEmpty()) }
+    var maxText by remember(yBounds.max) { mutableStateOf(yBounds.max?.toString().orEmpty()) }
+    var manualRange by remember(yBounds) { mutableStateOf(yBounds.min != null || yBounds.max != null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("Chart Settings", style = MaterialTheme.typography.titleLarge)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Smoothing", style = MaterialTheme.typography.titleMedium)
+                    Text(smoothing.label, style = MaterialTheme.typography.labelLarge, color = RiviamigoTheme.tokens.accent)
+                }
+                Slider(
+                    value = levels.indexOf(smoothing).toFloat(),
+                    onValueChange = { idx -> onSmoothingChange(levels[idx.roundToInt().coerceIn(0, levels.lastIndex)]) },
+                    valueRange = 0f..(levels.lastIndex.toFloat()),
+                    steps = levels.size - 2,
+                )
+            }
+            if (supportsReadingsToggle) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Show readings", style = MaterialTheme.typography.titleMedium)
+                    Switch(checked = showReadings, onCheckedChange = onShowReadingsChange)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Manual Y-axis range", style = MaterialTheme.typography.titleMedium)
+                Switch(
+                    checked = manualRange,
+                    onCheckedChange = { enabled ->
+                        manualRange = enabled
+                        if (!enabled) onYBoundsChange(AxisManualBounds())
+                    },
+                )
+            }
+            if (manualRange) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = minText,
+                        onValueChange = {
+                            minText = it
+                            onYBoundsChange(AxisManualBounds(it.toDoubleOrNull(), maxText.toDoubleOrNull()))
+                        },
+                        label = { Text("Min") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = maxText,
+                        onValueChange = {
+                            maxText = it
+                            onYBoundsChange(AxisManualBounds(minText.toDoubleOrNull(), it.toDoubleOrNull()))
+                        },
+                        label = { Text("Max") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Opaque edge-to-edge fullscreen chart viewer (`FullscreenChartViewer`) with tap-to-toggle chrome.
+ */
+@Composable
+fun FullscreenChartViewer(
+    title: String,
+    onDismiss: () -> Unit,
+    chartContent: @Composable (Modifier) -> Unit,
+) {
+    val tokens = RiviamigoTheme.tokens
+    var showChrome by remember { mutableStateOf(true) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable { showChrome = !showChrome },
+            color = tokens.bgPage,
+        ) {
+            Box(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+                chartContent(Modifier.fillMaxSize().padding(top = 48.dp))
+                if (showChrome) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                        FilledTonalIconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close fullscreen chart")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

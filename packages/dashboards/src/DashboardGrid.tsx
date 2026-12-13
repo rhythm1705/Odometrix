@@ -1,0 +1,156 @@
+import React from 'react';
+import { DASHBOARD_GRID_COLUMNS, DASHBOARD_ROW_HEIGHT } from './dashboardModel';
+import { WidgetChrome } from './WidgetChrome';
+import type { WidgetCtx } from './registry';
+import type { WidgetInstance } from './schema';
+
+/*
+ * The view grid has three tiers, chosen by the grid's own width (a container
+ * query on `dashboard`), not the viewport, because the app sidebar takes
+ * width from the dashboard on wide screens:
+ *
+ * - Stack, under 34rem: one column. Charts get a capped height and other
+ *   widgets grow to fit their content.
+ * - Reflow, from 34rem: widgets flow in reading order across 12 columns,
+ *   each spanning a third, half or the full width by its saved size (see
+ *   `reflowColumnSpan`). Every cell starts at its saved height, and widgets
+ *   other than charts grow taller to fit, so content never clips. This is the tier for
+ *   foldables, tablets, phones in landscape and narrow desktop windows.
+ * - Layout, from 58rem: the saved 12-column layout with fixed row heights.
+ *   58rem is where the Vehicle Overview card reaches its full layout and four
+ *   quarter-width sensor chips fit their values.
+ */
+const DASHBOARD_GRID_GAP = 16;
+const STACK_CELL_MAX_HEIGHT = 480;
+
+/**
+ * The columns, out of 12, a widget spans in the reflow tier: a third for the
+ * narrowest widgets, half for quarter- and third-width ones and for short
+ * half-width ones such as sensor chips, and the full width for everything
+ * else, since a half-width chart, map or table is too cramped at these sizes.
+ */
+export function reflowColumnSpan({ w, h }: Pick<WidgetInstance['layout'], 'w' | 'h'>): number {
+  if (w <= 2) return 4;
+  if (w <= 4) return 6;
+  if (w <= 6 && h <= 3) return 6;
+  return DASHBOARD_GRID_COLUMNS;
+}
+
+/** Widgets in reading order: top to bottom, then left to right. */
+export function orderWidgetsForReading(widgets: readonly WidgetInstance[]): WidgetInstance[] {
+  return [...widgets].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x);
+}
+
+const GRID_CLASS = [
+  'grid grid-cols-1 gap-4',
+  '@min-[34rem]/dashboard:grid-cols-12',
+  '@min-[58rem]/dashboard:auto-rows-[var(--dashboard-row-height)]',
+].join(' ');
+
+const CELL_PLACEMENT_CLASS = [
+  '@min-[34rem]/dashboard:[grid-column:span_var(--dashboard-reflow-span)]',
+  '@min-[58rem]/dashboard:[grid-column:var(--dashboard-layout-column)]',
+  '@min-[58rem]/dashboard:[grid-row:var(--dashboard-layout-row)]',
+].join(' ');
+
+// Charts take a definite height, since they fill whatever box they are
+// given; other widgets take a minimum and grow to fit their content.
+const CHART_CELL_SIZE_CLASS = 'h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:h-auto';
+const CONTENT_CELL_SIZE_CLASS = 'min-h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:min-h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:min-h-0';
+
+function cellStyle(widget: WidgetInstance): React.CSSProperties {
+  const { x, y, w, h } = widget.layout;
+  return {
+    '--dashboard-stack-height': `${Math.min(h * DASHBOARD_ROW_HEIGHT, STACK_CELL_MAX_HEIGHT)}px`,
+    '--dashboard-cell-height': `${h * DASHBOARD_ROW_HEIGHT + (h - 1) * DASHBOARD_GRID_GAP}px`,
+    '--dashboard-reflow-span': String(reflowColumnSpan(widget.layout)),
+    '--dashboard-layout-column': `${x + 1} / span ${w}`,
+    '--dashboard-layout-row': `${y + 1} / span ${h}`,
+  } as React.CSSProperties;
+}
+
+export interface DashboardGridProps {
+  widgets: readonly WidgetInstance[];
+  ctx: WidgetCtx;
+}
+
+const DEFERRED_CUSTOM_WIDGETS = new Set([
+  'trips.map',
+  'trips.table',
+  'charging.sessions.table',
+]);
+
+function shouldDeferWidget(widget: WidgetInstance) {
+  return widget.componentType === 'chart' ||
+    (widget.componentType === 'custom' && DEFERRED_CUSTOM_WIDGETS.has(widget.definitionId));
+}
+
+function DeferredWidget({
+  enabled,
+  children,
+}: {
+  enabled: boolean;
+  children: React.ReactNode;
+}) {
+  const [visible, setVisible] = React.useState(!enabled);
+  const boundaryRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!enabled || visible) return;
+    const element = boundaryRef.current;
+    if (!element || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '320px 0px' },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [enabled, visible]);
+
+  return (
+    <div ref={boundaryRef} className="h-full min-h-[inherit]">
+      {visible ? children : (
+        <div className="h-full min-h-[10rem] animate-pulse rounded-xl border border-border bg-bg-surface" aria-label="Widget loading" />
+      )}
+    </div>
+  );
+}
+
+export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
+  // Reading order in the DOM is the flow order for the stack and reflow
+  // tiers, and the keyboard order in every tier.
+  const ordered = React.useMemo(() => orderWidgetsForReading(widgets), [widgets]);
+
+  return (
+    <div className="@container/dashboard">
+      <div
+        className={GRID_CLASS}
+        data-dashboard-grid="view"
+        style={{ '--dashboard-row-height': `${DASHBOARD_ROW_HEIGHT}px` } as React.CSSProperties}
+      >
+        {ordered.map((widget) => (
+          <div
+            key={widget.id}
+            data-widget-id={widget.id}
+            data-widget-type={widget.componentType}
+            data-widget-definition={widget.definitionId}
+            className={`${CELL_PLACEMENT_CLASS} ${widget.componentType === 'chart' ? CHART_CELL_SIZE_CLASS : CONTENT_CELL_SIZE_CLASS}`}
+            style={cellStyle(widget)}
+          >
+            <DeferredWidget enabled={shouldDeferWidget(widget)}>
+              <WidgetChrome instance={widget} ctx={ctx} mode="view" />
+            </DeferredWidget>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

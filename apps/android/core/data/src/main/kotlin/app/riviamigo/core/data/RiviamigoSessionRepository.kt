@@ -1,0 +1,409 @@
+package app.riviamigo.core.data
+
+import app.riviamigo.core.data.cache.OfflineSnapshotDao
+import app.riviamigo.core.data.cache.OfflineSnapshotEntity
+import app.riviamigo.core.data.cache.RiviamigoOfflineDatabase
+import app.riviamigo.core.model.*
+import app.riviamigo.core.network.AuthSessionStore
+import app.riviamigo.core.network.LiveTelemetryClient
+import app.riviamigo.core.network.RiviamigoApiClient
+import app.riviamigo.core.network.RiviamigoHttpClientFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
+
+enum class AppBannerKind {
+    NONE,
+    GATEWAY_EXPIRED,
+    OFFLINE_READ_ONLY,
+    UPDATE_AVAILABLE,
+}
+
+data class SessionUiState(
+    val hydrated: Boolean = false,
+    val activeServer: ServerProfile? = null,
+    val servers: List<ServerProfile> = emptyList(),
+    val isAuthenticated: Boolean = false,
+    val isOfflineReadOnly: Boolean = false,
+    val bannerKind: AppBannerKind = AppBannerKind.NONE,
+    val me: UserMeResponse? = null,
+    val preferences: UserPreferencesResponse = UserPreferencesResponse(),
+    val themePreferenceV2: ThemePreferenceV2 = ThemePreferenceV2(),
+    val themePreferenceEtag: String? = null,
+    val themeCatalog: ThemeCatalogResponse = ThemeCatalogResponse(),
+    val previewThemeOverride: ThemeDefinition? = null,
+    val vehicles: List<VehicleSummary> = emptyList(),
+    val vehiclesError: String? = null,
+    val selectedVehicleId: String? = null,
+    val appVersion: String = "unknown",
+    val latestReleaseVersion: String? = null,
+    val timezone: String = "UTC",
+    val feedHealthNotice: String? = null,
+) {
+    val selectedVehicle: VehicleSummary?
+        get() = vehicles.firstOrNull { it.id == selectedVehicleId }
+            ?: vehicles.firstOrNull { it.isDefault }
+            ?: vehicles.firstOrNull()
+}
+
+class RiviamigoSessionRepository(
+    private val api: RiviamigoApiClient,
+    private val sessionStore: AuthSessionStore,
+    private val httpFactory: RiviamigoHttpClientFactory,
+    private val liveClient: LiveTelemetryClient,
+    private val snapshotDao: OfflineSnapshotDao,
+    private val appPrefs: AppPreferencesRepository,
+    private val json: Json,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var reconnectJob: Job? = null
+    private var feedHealthJob: Job? = null
+
+    private val _state = MutableStateFlow(SessionUiState())
+    val state: StateFlow<SessionUiState> = _state.asStateFlow()
+
+    suspend fun hydrateAndBootstrap() {
+        sessionStore.hydrate()
+        val stored = sessionStore.state.value
+        _state.update {
+            it.copy(
+                hydrated = true,
+                activeServer = stored.activeServer,
+                servers = stored.servers,
+            )
+        }
+        if (stored.activeServer == null) return
+
+        val hasToken = !stored.accessToken.isNullOrBlank() ||
+            !stored.refreshToken.isNullOrBlank() ||
+            !stored.cookieRefreshToken.isNullOrBlank()
+
+        if (hasToken) {
+            loadAuthenticatedBootstrap(stored.userId)
+        }
+    }
+
+    suspend fun saveServerProfile(
+        baseUrl: String,
+        label: String,
+        customCaPem: String? = null,
+        pinnedSha256: String? = null,
+    ): ServerProfile {
+        val normalized = baseUrl.trim().trimEnd('/')
+        val existing = sessionStore.state.value.servers.firstOrNull { it.baseUrl == normalized }
+        val profile = (existing ?: ServerProfile(id = UUID.randomUUID().toString(), baseUrl = normalized)).copy(
+            label = label.ifBlank { normalized },
+            customCaPem = customCaPem?.takeIf { it.isNotBlank() },
+            pinnedCertSha256 = pinnedSha256?.takeIf { it.isNotBlank() },
+            lastUsedEpochMs = System.currentTimeMillis(),
+        )
+        sessionStore.update { cur ->
+            val others = cur.servers.filterNot { it.id == profile.id }
+            cur.copy(
+                activeServerId = profile.id,
+                servers = listOf(profile) + others,
+            )
+        }
+        _state.update {
+            it.copy(
+                activeServer = profile,
+                servers = sessionStore.state.value.servers,
+            )
+        }
+        return profile
+    }
+
+    suspend fun onAuthenticated(tokens: AccessTokenResponse) {
+        sessionStore.update { cur ->
+            cur.copy(
+                accessToken = tokens.accessToken,
+                accessTokenExpiresAtMs = System.currentTimeMillis() + tokens.expiresIn * 1000L,
+                refreshToken = tokens.refreshToken ?: cur.refreshToken,
+                defaultVehicleId = tokens.defaultVehicleId ?: cur.defaultVehicleId,
+                explicitLogout = false,
+            )
+        }
+        loadAuthenticatedBootstrap(sessionStore.state.value.userId)
+    }
+
+    suspend fun onOidcExchanged(response: OidcExchangeResponse) {
+        onAuthenticated(
+            AccessTokenResponse(
+                accessToken = response.accessToken,
+                expiresIn = response.expiresIn,
+                defaultVehicleId = response.defaultVehicleId,
+                refreshToken = response.refreshToken,
+            ),
+        )
+    }
+
+    suspend fun loadAuthenticatedBootstrap(fallbackUserId: String? = null) {
+        val result = runCatching {
+            val me = api.getMe()
+            sessionStore.update { it.copy(userId = me.userId, defaultVehicleId = me.defaultVehicleId) }
+            val prefs = runCatching { api.getPreferences() }.getOrDefault(UserPreferencesResponse())
+            val (themeV2, etag) = runCatching { api.getThemePreferenceV2() }
+                .getOrDefault(ThemePreferenceV2() to null)
+            val catalog = runCatching { api.getThemeCatalog() }.getOrDefault(ThemeCatalogResponse())
+            val vehiclesResult = runCatching { api.listVehicles().vehicles }
+            val vehicles = vehiclesResult.getOrDefault(emptyList())
+            val vehiclesErr = vehiclesResult.exceptionOrNull()?.let { e ->
+                android.util.Log.e("RiviamigoSession", "Failed to load vehicles", e)
+                e.message ?: "Unable to load vehicles"
+            }
+            val version = runCatching { api.getAppVersion().version }.getOrDefault("unknown")
+            val tz = runCatching { api.getTimezone().timezone }.getOrDefault("UTC")
+
+            cacheSnapshot(me.userId, "me", me)
+            cacheSnapshot(me.userId, "preferences", prefs)
+            cacheSnapshot(me.userId, "theme_v2", themeV2)
+            cacheSnapshot(me.userId, "theme_catalog", catalog)
+            if (vehiclesResult.isSuccess) {
+                cacheSnapshot(me.userId, "vehicles", VehiclesListResponse(vehicles))
+            }
+
+            val selectedId = _state.value.selectedVehicleId
+                ?.takeIf { id -> vehicles.any { it.id == id } }
+                ?: me.defaultVehicleId?.takeIf { id -> vehicles.any { it.id == id } }
+                ?: vehicles.firstOrNull { it.isDefault }?.id
+                ?: vehicles.firstOrNull()?.id
+
+            _state.update {
+                it.copy(
+                    isAuthenticated = true,
+                    isOfflineReadOnly = false,
+                    bannerKind = AppBannerKind.NONE,
+                    me = me,
+                    preferences = prefs,
+                    themePreferenceV2 = themeV2,
+                    themePreferenceEtag = etag,
+                    themeCatalog = catalog,
+                    vehicles = vehicles,
+                    vehiclesError = vehiclesErr,
+                    selectedVehicleId = selectedId,
+                    appVersion = version,
+                    timezone = tz,
+                )
+            }
+            reconnectJob?.cancel()
+            selectedId?.let { connectVehicleLive(it) }
+            startFeedHealthMonitor()
+        }
+
+        if (result.isFailure) {
+            val cachedUserId = fallbackUserId ?: sessionStore.state.value.userId
+            if (cachedUserId != null && hydrateOfflineReadOnly(cachedUserId)) {
+                startReconnectProbe(cachedUserId)
+            }
+        }
+    }
+
+    private suspend fun hydrateOfflineReadOnly(userId: String): Boolean {
+        val me = readCached<UserMeResponse>(userId, "me") ?: return false
+        val prefs = readCached<UserPreferencesResponse>(userId, "preferences") ?: UserPreferencesResponse()
+        val themeV2 = readCached<ThemePreferenceV2>(userId, "theme_v2") ?: ThemePreferenceV2()
+        val catalog = readCached<ThemeCatalogResponse>(userId, "theme_catalog") ?: ThemeCatalogResponse()
+        val vehicles = readCached<VehiclesListResponse>(userId, "vehicles")?.vehicles ?: emptyList()
+        val selectedId = me.defaultVehicleId ?: vehicles.firstOrNull()?.id
+
+        _state.update {
+            it.copy(
+                isAuthenticated = true,
+                isOfflineReadOnly = true,
+                bannerKind = AppBannerKind.OFFLINE_READ_ONLY,
+                me = me,
+                preferences = prefs,
+                themePreferenceV2 = themeV2,
+                themeCatalog = catalog,
+                vehicles = vehicles,
+                selectedVehicleId = selectedId,
+            )
+        }
+        return true
+    }
+
+    fun retryConnectionNow() {
+        val uid = _state.value.me?.userId ?: sessionStore.state.value.userId
+        scope.launch {
+            loadAuthenticatedBootstrap(uid)
+            liveClient.reconnectNow()
+        }
+    }
+
+    private fun startReconnectProbe(userId: String) {
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            val delays = listOf(5_000L, 10_000L, 20_000L, 30_000L, 60_000L)
+            var idx = 0
+            while (isActive && _state.value.isOfflineReadOnly) {
+                delay(delays[idx.coerceAtMost(delays.lastIndex)])
+                if (api.health()) {
+                    loadAuthenticatedBootstrap(userId)
+                    break
+                }
+                idx++
+            }
+        }
+    }
+
+    private fun startFeedHealthMonitor() {
+        feedHealthJob?.cancel()
+        feedHealthJob = scope.launch {
+            while (isActive && _state.value.isAuthenticated) {
+                delay(60_000L)
+                val vehicle = _state.value.selectedVehicle ?: continue
+                if (vehicle.collectionPaused) continue
+                val status = runCatching { api.getVehicleStatus(vehicle.id) }.getOrNull() ?: continue
+                liveClient.seedFromRest(status)
+                val reason = when {
+                    status.needsReauth == true -> "needs_reauth"
+                    status.workerHealth in setOf("error", "stale", "degraded") -> status.workerHealth
+                    else -> null
+                }
+                if (reason != null && appPrefs.shouldEmitFeedHealthAlert(vehicle.id, reason)) {
+                    val message = if (reason == "needs_reauth") {
+                        "${vehicle.effectiveName} needs Rivian re-authentication in Settings > Vehicles."
+                    } else {
+                        "${vehicle.effectiveName} telemetry feed is $reason."
+                    }
+                    _state.update { it.copy(feedHealthNotice = message) }
+                }
+            }
+        }
+    }
+
+    fun dismissFeedHealthNotice() {
+        _state.update { it.copy(feedHealthNotice = null) }
+    }
+
+    fun selectVehicle(vehicleId: String) {
+        _state.update { it.copy(selectedVehicleId = vehicleId) }
+        connectVehicleLive(vehicleId)
+    }
+
+    private fun connectVehicleLive(vehicleId: String) {
+        scope.launch {
+            runCatching { api.getVehicleStatus(vehicleId) }.getOrNull()?.let {
+                liveClient.seedFromRest(it)
+            }
+            liveClient.connect(vehicleId)
+        }
+    }
+
+    suspend fun updateThemeMode(mode: String) {
+        val current = _state.value.themePreferenceV2
+        val updated = current.copy(mode = mode)
+        _state.update { it.copy(themePreferenceV2 = updated) }
+        runCatching {
+            val (saved, etag) = api.updateThemePreferenceV2(updated, _state.value.themePreferenceEtag)
+            _state.update { it.copy(themePreferenceV2 = saved, themePreferenceEtag = etag) }
+        }
+    }
+
+    suspend fun updateThemeSelection(selection: ThemeSelectionV2) {
+        val current = _state.value.themePreferenceV2
+        val updated = current.copy(selection = selection)
+        _state.update { it.copy(themePreferenceV2 = updated) }
+        runCatching {
+            val (saved, etag) = api.updateThemePreferenceV2(updated, _state.value.themePreferenceEtag)
+            _state.update { it.copy(themePreferenceV2 = saved, themePreferenceEtag = etag) }
+        }
+    }
+
+    fun setFullAppPreviewTheme(theme: ThemeDefinition?) {
+        _state.update { it.copy(previewThemeOverride = theme) }
+    }
+
+    suspend fun updateUnits(units: UnitPreferences) {
+        _state.update { it.copy(preferences = it.preferences.copy(units = units)) }
+        runCatching { api.updatePreferences(units = units) }
+    }
+
+    suspend fun updateOverviewView(view: String) {
+        _state.update { it.copy(preferences = it.preferences.copy(overviewView = view)) }
+        runCatching { api.updateOverviewView(view) }
+    }
+
+    suspend fun updateOverviewMapExpanded(expanded: Boolean) {
+        _state.update { it.copy(preferences = it.preferences.copy(overviewMapExpanded = expanded)) }
+        runCatching { api.updateOverviewMapExpanded(expanded) }
+    }
+
+    suspend fun updateMapStyle(style: String) {
+        _state.update { it.copy(preferences = it.preferences.copy(mapStyle = style)) }
+        runCatching { api.updateMapStyle(style) }
+    }
+
+    suspend fun updateOwnershipEnabled(enabled: Boolean) {
+        _state.update { it.copy(preferences = it.preferences.copy(ownershipEnabled = enabled)) }
+        runCatching { api.updateOwnershipEnabled(enabled) }
+    }
+
+    suspend fun refreshVehicles(): Boolean =
+        runCatching { api.listVehicles().vehicles }.fold(
+            onSuccess = { vehicles ->
+                _state.update { cur ->
+                    val selected = cur.selectedVehicleId?.takeIf { id -> vehicles.any { it.id == id } }
+                        ?: vehicles.firstOrNull { it.isDefault }?.id
+                        ?: vehicles.firstOrNull()?.id
+                    cur.copy(vehicles = vehicles, vehiclesError = null, selectedVehicleId = selected)
+                }
+                vehicles.isNotEmpty()
+            },
+            onFailure = { e ->
+                android.util.Log.e("RiviamigoSession", "refreshVehicles failed", e)
+                _state.update { it.copy(vehiclesError = e.message ?: "Failed to refresh vehicles") }
+                false
+            },
+        )
+
+    suspend fun signOut() {
+        val currentUid = _state.value.me?.userId
+        val refreshTok = sessionStore.state.value.let { it.refreshToken ?: it.cookieRefreshToken }
+        runCatching { api.logout(refreshTok) }
+        liveClient.disconnect()
+        reconnectJob?.cancel()
+        feedHealthJob?.cancel()
+        currentUid?.let { snapshotDao.clearForUser(it) }
+        sessionStore.clearSession(explicitLogout = true)
+        _state.update {
+            SessionUiState(
+                hydrated = true,
+                activeServer = it.activeServer,
+                servers = it.servers,
+            )
+        }
+    }
+
+    private suspend inline fun <reified T> cacheSnapshot(userId: String, key: String, value: T) {
+        runCatching {
+            snapshotDao.put(
+                OfflineSnapshotEntity(
+                    userId = userId,
+                    cacheKey = key,
+                    payloadJson = json.encodeToString(value),
+                    cachedAtEpochMs = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    private suspend inline fun <reified T> readCached(userId: String, key: String): T? {
+        val entity = snapshotDao.get(userId, key) ?: return null
+        if (System.currentTimeMillis() - entity.cachedAtEpochMs > RiviamigoOfflineDatabase.OFFLINE_TTL_MS) {
+            return null
+        }
+        return runCatching { json.decodeFromString<T>(entity.payloadJson) }.getOrNull()
+    }
+}

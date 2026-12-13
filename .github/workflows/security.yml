@@ -1,0 +1,133 @@
+name: PR Security
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 8 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '26.14.0'
+  RUST_VERSION: '1.100.1'
+
+jobs:
+  security:
+    name: Security checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        if: github.event_name != 'pull_request'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify API route security inventory
+        run: pnpm security:routes
+      - name: Install cargo-audit
+        if: github.event_name != 'pull_request'
+        run: cargo install cargo-audit --locked
+      - name: Cargo audit
+        if: github.event_name != 'pull_request'
+        working-directory: apps/api
+        shell: bash
+        run: |
+          # age 0.12.1 pulls the unmaintained proc-macro-error2 through
+          # i18n-embed-fl. age 0.13 with i18n-embed-fl 0.10.1 drops it, but that
+          # upgrade needs an x25519 encryption decision first (see the
+          # dependency-maintenance runbook). Renewed for 90 days; expire this
+          # narrow exception so it cannot silently become permanent.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
+            echo "RUSTSEC-2026-0173 exception expired; upgrade age/i18n-embed-fl"
+            exit 1
+          fi
+          # openidconnect 4.1.0 (the latest) depends on rsa 0.9 for provider
+          # ID-token signature verification. Odometrix uses only public-key
+          # verification.
+          # rsa 0.10.0 is the patched release; remove this exception once
+          # openidconnect uses rsa >= 0.10. Renewed for 90 days.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
+            echo "RUSTSEC-2023-0071 exception expired; reevaluate OIDC RSA verification"
+            exit 1
+          fi
+          # RUSTSEC-2026-0387: crypto-bigint 0.5.5 reaches the build only through
+          # age 0.12, via elliptic-curve 0.13 for its P-256 recipient types,
+          # which Odometrix does not use. openidconnect 4.1.0 no longer
+          # brings it. Remove once age 0.13+ lands.
+          # RUSTSEC-2026-0620: curve25519-dalek 4.1.3 also reaches the build
+          # only through age 0.12 (x25519-dalek); openidconnect 4.1.0 uses
+          # curve25519-dalek 5.1. The affected AVX-512 backend compiles only
+          # on nightly Rust; release builds use the pinned stable toolchain.
+          # Remove with the same age upgrade.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
+            echo "RUSTSEC-2026-0387/RUSTSEC-2026-0620 exceptions expired; upgrade age"
+            exit 1
+          fi
+          # Unmaintained-crate warnings with no maintained drop-in release yet:
+          # chrono and chrono-tz (direct; time handling across the API and
+          # SQLx), pin-utils (aws-sdk-s3), basic-toml (age's i18n macros) and
+          # astral-tokio-tar (testcontainers, dev-only). Re-check upstream
+          # successors before this date.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
+            echo "unmaintained-crate exceptions expired; review chrono, chrono-tz, pin-utils, basic-toml and astral-tokio-tar"
+            exit 1
+          fi
+          cargo audit --deny warnings \
+            --ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2023-0071 \
+            --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620 \
+            --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555 \
+            --ignore RUSTSEC-2026-0441 --ignore RUSTSEC-2026-0374 \
+            --ignore RUSTSEC-2026-0440
+      - name: pnpm audit
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: pnpm audit --prod --audit-level=high
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@dcedce43c6f43de0b836d1fe38946645c9c638dc # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Semgrep SAST
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
+        with:
+          config: >-
+            p/rust
+            p/typescript
+            p/react
+            p/owasp-top-ten
+            config/security/semgrep-rules.yml
+        env:
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+      - name: Semgrep SAST (fork-safe)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
+        with:
+          config: >-
+            p/rust
+            p/typescript
+            p/react
+            p/owasp-top-ten
+            config/security/semgrep-rules.yml
+      - name: Build production image
+        if: github.event_name != 'pull_request'
+        run: docker build -f compose/Dockerfile -t odometrix:${{ github.sha }} .
+      - name: Trivy vulnerability scan
+        if: github.event_name != 'pull_request'
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: odometrix:${{ github.sha }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'

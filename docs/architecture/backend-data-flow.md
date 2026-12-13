@@ -1,0 +1,88 @@
+# Backend Data Flow
+
+## Audience
+
+Backend contributors changing auth, ingestion, storage, or route behavior.
+
+## Source Of Truth
+
+This document is canonical for the high-level backend flow. Update it when the API runtime path or ingestion architecture changes materially.
+
+## Flow Summary
+
+1. User authenticates with Riviamigo through the auth routes.
+2. Vehicle credentials and session state are stored by the API.
+3. Per-vehicle ingestion workers maintain Rivian connectivity through WebSocket and supporting poll flows, with a watchdog that restarts a collector if the WebSocket stream goes silent while still holding the worker lock. The authenticated socket carries both `vehicleState` and the documented `chargingSession` subscription. A small one-shot `GetVehicleState` query at startup supplies a baseline for fields that have not changed since subscription.
+4. Parsed telemetry updates a canonical `vehicle_latest_status` row using per-field Rivian timestamps so older partial payloads cannot overwrite fresher SoC, range, charge-state, or odometer values. The same row saves whether the vehicle backed into position (`facing_reversed`); the worker clears it after storing telemetry that can change it, and the next status read works it out from recent drive/reverse telemetry and saves it again (`services/vehicle_facing.rs`).
+5. Supporting poll flows reconcile charging sessions and post-session history into canonical `charge_sessions`, preserving telemetry-backed windows as the public session timeline while storing Rivian aliases and API-only history as enrichment evidence. Canonical `vehicleState` owns charge lifecycle and UUID identity. Fresh, fixture-proven Parallax fields enrich power, curve, energy-breakdown, and time estimates; meaningful legacy `chargingSession` values update the provisional active-session projection before canonical finalization. Empty, stale, or terminal legacy frames never extend the live projection, and canonical termination deletes Redis state immediately. Final cost is computed only after the session has an authoritative end time. When the charging status goes quiet for 30 minutes, or when the vehicle shifts into drive/reverse while not actively charging (GNSS speed alone never closes a live session), the detector ends the session at its last charging sample, or at the highest later battery level if the battery kept rising while parked; non-positive wake-from-sleep `battery_level` dropouts (`<= 0%`) are ignored. Before pricing, `services::charge_window` trims a finished session to its active charging window. The start is the first measured power after an idle reading (never past the first telemetry battery-level rise). Otherwise it is just before the battery began rising, only when a reading at or shortly before the start shows the battery at that level, within one step, and never past the first measured power or charging state. The end is the later of the last measured power and the last battery-level rise, ignoring non-positive wake-from-sleep SoC dropouts, driving telemetry, and implausibly fast multi-step SoC rebounds (`> 400 kW` implied). It moves only when a later reading confirms the stop, and not when a charging state comes well after the end or the battery stands more than one step higher later in the window; on the measured-power path only a charging state that follows a non-charging one counts, since power shows a real resumption. A confirming reading is one of: power near zero; a charger status showing unplugged, done, or idle with no charge time left; shifting into drive/reverse or moving above 1 mph; or a battery reading late enough that continued charging would have raised it, and no more than one step higher. Readings up to 20 minutes either side of the window can show the starting level or confirm a stop, but never set an edge. When the window shrinks, the trim refreshes `soc_start`/`soc_end` (and telemetry-only `energy_added_wh`/`kwh_added`) plus `max_charge_rate_kw` from the trimmed window's evidence, raises an `ac`/`ac_l2` charger type when the shorter window's average rate proves a faster charger, and marks the session checked only after it is repriced. Charge curve and readings queries (`services::charge_curve`) also filter out non-positive `battery_level` wake dropouts. Evidence is read across the detected window kept in `detected_started_at`/`detected_ended_at`, so a repeat check is stable, and the session only ever shortens. The session is marked in `charging_window_checked_at`; the worker checks older sessions in bounded batches at startup. A failed trim is logged and the session is still priced, and it stays unchecked so a later startup retries it.
+6. API routes expose typed data to the frontend through `packages/types` and `packages/hooks`.
+   Charging frames rarely carry GPS, so a completed charge session without coordinates borrows the nearest telemetry fix (within 10 minutes of its start) before its saved place and address are matched. A six-hourly reconciler repeats this for trips and charge sessions that were missed: it recovers missing coordinates from telemetry, matches geofences, and reverse-geocodes the rest. Charge sessions whose location the user edited by hand (`location_override_mode` other than `automatic`) are never touched.
+7. Completed trips enqueue an idempotent weather-enrichment job. The worker samples the exact route at endpoints and 15-minute intervals, derives rounded provider cells, batches Open-Meteo requests, stores `trip_weather_samples`, and updates the time-weighted `trips.outside_temp_c` summary used by trip and efficiency APIs.
+
+Runtime feed health is separate from telemetry freshness. Authentication errors,
+collector failures, degraded subscriptions, and a silent WebSocket can make the
+feed unhealthy. A vehicle with collection paused reports a silent feed too;
+the web app shows it as paused rather than unhealthy. Older battery, range, or
+charging timestamps are reported as
+field freshness diagnostics instead; parked vehicles are not expected to emit
+continuous trip or charging telemetry.
+
+Model year is a pure function of the VIN, so Riviamigo does not store it.
+`GET /v1/vehicles` decodes `year` from `riviamigo.vehicles.vin` on every read.
+The decoder validates the 17-character VIN alphabet and uses its alphabetic
+seventh position to disambiguate the 2010-2039 tenth-position model-year codes;
+a missing or undecodable VIN yields `year: null`. Enrollment saves the VIN from
+Rivian's account `vin` field. Adding an already-enrolled vehicle, credential
+renewal, and startup enrichment refresh the saved VIN when Rivian reports a
+non-blank one and never clear a known VIN when Rivian omits it. Enrichment logs
+`vehicle model year unavailable` without the VIN when no decodable VIN is on
+record. Settings uses the year before battery-capacity presets when selecting
+R1 generation (2025 onward is Gen 2); generation detection does not apply to
+R2. An incompatible saved R1 capacity is preserved as a custom value with a
+non-blocking hint rather than silently changing the battery-health baseline.
+
+Telemetry is written to the `timeseries.telemetry` hypertable. The
+`telemetry_1min` continuous aggregate incrementally materializes the prior
+seven days once an hour, ending five minutes before the present. It remains a
+real-time aggregate, so queries include the unmaterialized recent tail from
+the hypertable. This keeps active dashboards and charge curves current without
+running a refresh every five minutes. Do not stretch this policy to 12 hours or
+daily: doing so makes dashboard reads carry an increasingly large raw-data
+tail. `odometer_daily` has a separate hourly, materialized-only policy.
+
+Optional outbound services are governed by `external_connection_settings`, not environment variables. Weather and Nominatim execute on the server. Basemap and Iconify browser requests terminate at authenticated same-origin proxy routes. Ownership fuel prices are fetched by the server into `fuel_price_months` when the Ownership endpoint is read and the stored series is more than a day old; a compare-and-set on the connection's `last_attempt_at` lets only one concurrent request download while the others serve the stored months; vehicle lookup is an authenticated proxy to fueleconomy.gov. The Ownership endpoint returns monthly usage, stored prices, and cost assumptions, and the web client builds the cost ledger from them. Custom endpoints are validated before storage, secrets are age-encrypted and write-only, and disabling a provider is enforced at the shared service seam.
+
+Parallax collection runs as an integrated, isolated Tokio acquisition subsystem inside each production
+vehicle worker. It opens its own allowlisted GraphQL WebSocket and writes normalized,
+typed readings to the `timeseries.parallax_*` tables. A bounded channel also passes validated R2-relevant power, gear, GNSS (with speed and heading), navigation position fixes, odometer, closure, tire, and cabin readings to the canonical worker, where they enter latest status and telemetry history. The vehicle's planned route, stops, and arrival time (`navigation.navigation_service.trip_info`, and the arrival time in `trip_progress`) take a separate, memory-only path: `parallax::navigation` folds them into one state per vehicle and publishes it to `services::live_navigation`, a process-local hub the live WebSocket route subscribes to and sends as `{"type":"navigation"}` frames. That state never becomes a `TelemetryEvent`, so it cannot reach Redis, latest status, telemetry history, or a table, and a capture records only counts for it. A route is shown only while the vehicle confirms it (a new route, or progress with a fresh position fix, within 15 minutes) and is cleared by the empty `trip_info` the vehicle sends when navigation ends. Parallax frames cannot create or end charge sessions. The collector never stores raw payloads, network identifiers, or credentials. Its failure cannot stall
+the main telemetry worker. A silence watchdog re-sends the subscription after 60 seconds without a frame, or after two minutes without a fresh vehicle timestamp while legacy telemetry shows motion, and replaces the socket after two unanswered re-sends; while a parked vehicle answers only with snapshots, the silence window doubles up to ten minutes. Re-sent snapshots of change-only state topics are forwarded as current state with their original field timestamps, de-duplicated per topic once handled, and never refresh vehicle "last seen", add telemetry history rows, or move state periods; latest status takes them at their original timestamp. Rate-limited, unauthenticated, and unacknowledged connections start a hold in `ingestion::rivian_ws_backoff` that both Rivian sockets wait out before reconnecting. `parallax_collector_state.last_vehicle_reported_at` records the newest vehicle source timestamp, separate from `last_frame_at`. For R2 and legacy R2S models, trip detection joins recent power state with sparse GNSS fixes and may infer speed after two plausible moving segments; invalid, stale, and jumping fixes are rejected. The original telemetry values remain unmodified in storage. The API reads the normalized tables for the Health `charging.session.status` gates every Parallax charging-power write (`charging.session.power`, breakdown, and curve power), and its transition out of charging writes zero live power; it never starts or ends a charge session. Measured charging power is also stored as a series in `timeseries.parallax_charge_power_samples` (thinned to about 15 seconds, ending with a zero at the status transition) and as `power_kw` on `parallax_charge_breakdown_samples`; `services::charge_curve` reads both by vehicle and time window and prefers them over charging-graph points and over the energy-total and battery-level estimates. For R2 and legacy R2S models, trip detection joins recent power state with sparse GNSS fixes and may infer speed after two plausible moving segments; invalid, stale, and jumping fixes are rejected. The original telemetry values remain unmodified in storage. The API reads the normalized tables for the Health
+page and Rivian-reported Parked Energy panel; the existing Phantom Drain
+battery-change estimate remains an independent derived data source.
+The subsystem is integrated and enabled by default, shares only the latest canonical active-session
+context, and can be disabled for emergency rollback with `PARALLAX_ENABLED=false`.
+
+## Major Backend Areas
+
+- `apps/api/src/routes`
+  Public HTTP surface.
+- `apps/api/src/ingestion`
+  Rivian auth integration, WebSocket/poll workers, parser, detector logic.
+- `apps/api/src/services`
+  Shared backend business logic.
+- `apps/api/src/models`
+  DB-facing types and helpers.
+- `apps/api/migrations`
+  Schema evolution.
+
+## Operational Rules
+
+- New env vars must be reflected in `compose/.env.full.example`, the short Compose template when needed, and any relevant user-facing docs.
+- New routes or route removals must update the relevant developer docs and any public-facing API references.
+- Changes to auth, ingestion, or backup behavior must update runbooks if maintainers will need new recovery steps.
+
+## Adjacent Docs
+
+- [`../rivian-auth.md`](../rivian-auth.md)
+- [`../api-access.md`](../api-access.md)
+- [`../security.md`](../security.md)
+- [`overview.md`](./overview.md)
