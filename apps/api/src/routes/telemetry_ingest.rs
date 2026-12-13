@@ -63,9 +63,9 @@ fn decode_batch_payload(
         let mut out = Vec::new();
         decoder
             .read_to_end(&mut out)
-            .map_err(|e| AppError::BadRequest(format!("invalid gzip telemetry batch: {e}")))?;
+            .map_err(|e| AppError::Validation(format!("invalid gzip telemetry batch: {e}")))?;
         if out.len() > MAX_DECOMPRESSED_BATCH_BYTES {
-            return Err(AppError::BadRequest(
+            return Err(AppError::Validation(
                 "decompressed telemetry batch exceeds 4 MiB limit".to_owned(),
             ));
         }
@@ -75,17 +75,17 @@ fn decode_batch_payload(
     };
 
     serde_json::from_slice(&json_bytes)
-        .map_err(|e| AppError::BadRequest(format!("invalid telemetry batch JSON: {e}")))
+        .map_err(|e| AppError::Validation(format!("invalid telemetry batch JSON: {e}")))
 }
 
 fn validate_frames(frames: &[TelemetryFrame]) -> Result<(), AppError> {
     if frames.is_empty() {
-        return Err(AppError::BadRequest(
+        return Err(AppError::Validation(
             "telemetry batch must contain at least one frame".to_owned(),
         ));
     }
     if frames.len() > MAX_FRAMES_PER_BATCH {
-        return Err(AppError::BadRequest(format!(
+        return Err(AppError::Validation(format!(
             "telemetry batch exceeds maximum of {MAX_FRAMES_PER_BATCH} frames"
         )));
     }
@@ -108,14 +108,14 @@ fn validate_frames(frames: &[TelemetryFrame]) -> Result<(), AppError> {
         .flatten()
         {
             if !val.is_finite() {
-                return Err(AppError::BadRequest(
+                return Err(AppError::Validation(
                     "telemetry frame contains non-finite numeric value".to_owned(),
                 ));
             }
         }
         if let Some(pct) = frame.primary_energy_pct {
             if !(0.0..=100.0).contains(&pct) {
-                return Err(AppError::BadRequest(
+                return Err(AppError::Validation(
                     "primary_energy_pct must be between 0 and 100".to_owned(),
                 ));
             }
@@ -149,7 +149,7 @@ async fn ingest_batch(
     .bind(vehicle_id)
     .fetch_optional(&state.pool)
     .await?
-    .ok_or_else(|| AppError::NotFound("vehicle not found".to_owned()))?;
+    .ok_or(AppError::NotFound)?;
 
     let capabilities = serde_json::from_value::<VehicleCapabilities>(row.capabilities)
         .unwrap_or_else(|_| {

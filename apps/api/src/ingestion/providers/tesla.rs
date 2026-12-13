@@ -14,7 +14,6 @@ use crate::models::canonical::{
 use super::{
     decrypt_provider_credentials, encrypt_provider_credentials, CloudProvider,
     DecryptedCredentials, ProviderError, ProviderVehicleContext, RefreshedCredentials,
-    TeslaCredentials,
 };
 
 const DEFAULT_TESLA_FLEET_BASE: &str = "https://fleet-api.prd.na.vn.cloud.tesla.com";
@@ -201,10 +200,17 @@ impl CloudProvider for TeslaProvider {
             form.push(("client_secret", secret));
         }
 
+        let encoded = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(form)
+            .finish();
         let res = self
             .client
             .post(DEFAULT_TESLA_TOKEN_URL)
-            .form(&form)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(encoded)
             .send()
             .await
             .map_err(|e| ProviderError::Transport(e.to_string()))?;
@@ -352,7 +358,9 @@ impl CloudProvider for TeslaProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ingestion::providers::{decrypt_provider_credentials, encrypt_provider_credentials};
+    use crate::ingestion::providers::{
+        decrypt_provider_credentials, encrypt_provider_credentials, TeslaCredentials,
+    };
 
     #[test]
     fn parses_tesla_fleet_telemetry_json_to_canonical_si_frame() {

@@ -189,10 +189,17 @@ impl CloudProvider for VolvoProvider {
             form.push(("client_secret", secret));
         }
 
+        let encoded = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(form)
+            .finish();
         let res = self
             .client
             .post(DEFAULT_VOLVO_TOKEN_URL)
-            .form(&form)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(encoded)
             .send()
             .await
             .map_err(|e| ProviderError::Transport(e.to_string()))?;

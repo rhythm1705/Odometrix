@@ -3,7 +3,6 @@ use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use crate::{
-    config::Config,
     ingestion::{
         parser, rivian_auth, rivian_poll,
         session_store::{decrypt_tokens, encrypt_tokens, RivianTokenBundle},
@@ -16,17 +15,34 @@ use super::{
     DecryptedCredentials, ProviderError, ProviderVehicleContext, RefreshedCredentials,
 };
 
+const RIVIAN_GATEWAY_URL: &str = "https://rivian.com/api/gql/gateway/graphql";
+
+const GET_VEHICLE_STATE_QUERY: &str = "query GetVehicleState($id: String!) { \
+    vehicleState(id: $id) { \
+        gnssLocation { latitude longitude timeStamp } \
+        batteryLevel { value timeStamp } \
+        distanceToEmpty { value timeStamp } \
+        vehicleMileage { value timeStamp } \
+        powerState { value timeStamp } \
+        chargerState { value timeStamp } \
+    } \
+}";
+
 /// Wraps the existing Rivian GraphQL poll + WebSocket ingestion and adapts emitted
 /// `TelemetryEvent`s into canonical SI-metric `TelemetryFrame`s.
 pub struct RivianProvider {
-    config: Config,
     client: reqwest::Client,
 }
 
+impl Default for RivianProvider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl RivianProvider {
-    pub fn new(config: Config) -> Self {
+    pub fn new() -> Self {
         Self {
-            config,
             client: reqwest::Client::new(),
         }
     }
@@ -64,15 +80,13 @@ impl CloudProvider for RivianProvider {
         encrypted_credentials: &[u8],
         identity: &age::x25519::Identity,
     ) -> Result<RefreshedCredentials, ProviderError> {
-        let mut bundle = Self::decode_bundle(encrypted_credentials, identity)?;
-        let csrf = rivian_auth::rivian_refresh_csrf(&self.client, &self.config.rivian)
+        let bundle = Self::decode_bundle(encrypted_credentials, identity)?;
+        let refreshed = rivian_auth::rivian_refresh_csrf(&self.client, &bundle)
             .await
             .map_err(|e| ProviderError::AuthFailed(e.to_string()))?;
-        bundle.csrf_token = csrf.csrf_token;
-        bundle.app_session_token = csrf.app_session_token;
-        let wrapped = DecryptedCredentials::Rivian(bundle.clone());
+        let wrapped = DecryptedCredentials::Rivian(refreshed.clone());
         let blob = encrypt_provider_credentials(&wrapped, identity).or_else(|_| {
-            encrypt_tokens(&bundle, identity)
+            encrypt_tokens(&refreshed, identity)
                 .map_err(|e| ProviderError::CredentialsInvalid(e.to_string()))
         })?;
         Ok(RefreshedCredentials {
@@ -96,11 +110,18 @@ impl CloudProvider for RivianProvider {
             .provider_vehicle_id
             .as_deref()
             .ok_or_else(|| ProviderError::Payload("missing rivian provider_vehicle_id".into()))?;
-        let raw =
-            rivian_poll::fetch_vehicle_state(&self.client, &self.config.rivian, bundle, ext_id)
-                .await
-                .map_err(|e| ProviderError::Transport(e.to_string()))?;
-        let parsed = parser::parse_ws_message(&raw.to_string(), vehicle.vehicle_id)
+        let raw: serde_json::Value = rivian_poll::gql_request(
+            &self.client,
+            RIVIAN_GATEWAY_URL,
+            bundle,
+            "GetVehicleState",
+            GET_VEHICLE_STATE_QUERY,
+            serde_json::json!({ "id": ext_id }),
+        )
+        .await
+        .map_err(|e| ProviderError::Transport(e.to_string()))?;
+        let envelope = serde_json::json!({ "payload": { "data": raw } });
+        let parsed = parser::parse_ws_message(&envelope.to_string(), vehicle.vehicle_id)
             .map_err(|e| ProviderError::Payload(e.to_string()))?;
         Ok(parsed.map(|ev| TelemetryFrame::from_rivian_event(&ev)))
     }

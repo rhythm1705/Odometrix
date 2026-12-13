@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Riviamigo",
-  "short_name": "Riviamigo",
-  "description": "Self-hosted Rivian telemetry dashboard",
+  "name": "Odometrix",
+  "short_name": "Odometrix",
+  "description": "Self-hosted multi-vehicle telemetry dashboard",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/",

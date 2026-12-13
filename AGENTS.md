@@ -1,10 +1,10 @@
-# Riviamigo Agent Guide
+# Odometrix Agent Guide
 
-This is the primary bootstrap for Codex and other repo-aware agents working in Riviamigo.
+This is the primary bootstrap for Codex and other repo-aware agents working in Odometrix.
 
-## What Riviamigo Is
+## What Odometrix Is
 
-Riviamigo is a self-hosted Rivian telemetry dashboard:
+Odometrix is a self-hosted multi-vehicle telemetry dashboard:
 
 - `apps/api`: Rust + Axum API, ingestion, auth, TimescaleDB access, operational routes
 - `apps/web`: React + TanStack app

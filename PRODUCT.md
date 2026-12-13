@@ -1,6 +1,6 @@
-# Riviamigo product context
+# Odometrix product context
 
-Riviamigo is a self-hosted web application for authenticated Rivian owners to understand vehicle telemetry, trips, charging, efficiency, health, and custom dashboards.
+Odometrix is a self-hosted web and mobile application for authenticated vehicle owners (EV, ICE, hybrid, PHEV, motorcycles, and e-bikes) to understand vehicle telemetry, trips, charging/refueling, efficiency, health, and custom dashboards.
 
 ## Product priorities
 

@@ -46,6 +46,7 @@ pub mod live;
 pub mod locations;
 pub mod maintenance_jobs;
 pub mod metrics;
+pub mod odometrix_api;
 pub mod overview;
 pub mod ownership;
 pub mod parked_energy;
@@ -349,6 +350,7 @@ pub fn build_router(state: AppState) -> Router {
 
     let protected_api_v1 = Router::new()
         .merge(telemetry_ingest::router())
+        .merge(odometrix_api::router())
         .layer(GovernorLayer::new(auth_read_identity_config))
         .layer(GovernorLayer::new(auth_write_identity_config))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))

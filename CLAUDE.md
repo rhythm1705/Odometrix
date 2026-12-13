@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This is the Claude companion guide for Riviamigo. For repo policy and the canonical documentation workflow, start with [`AGENTS.md`](./AGENTS.md).
+This is the Claude companion guide for Odometrix. For repo policy and the canonical documentation workflow, start with [`AGENTS.md`](./AGENTS.md).
 
 ## Canonical Source Of Truth
 
