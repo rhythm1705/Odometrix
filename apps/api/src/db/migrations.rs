@@ -265,6 +265,10 @@ async fn run_current_migrations_locked(
     if ledger_exists(connection, "riviamigo").await? {
         bail!("legacy riviamigo._sqlx_migrations still exists after migration");
     }
+    sqlx::query("SET search_path = public, odometrix, timeseries")
+        .execute(&mut *connection)
+        .await
+        .context("restore runtime search_path after migrations")?;
     Ok(MigrationRunSummary {
         ledger_action,
         latest_version: latest_migration_version(),

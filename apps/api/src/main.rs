@@ -35,7 +35,7 @@ async fn run() -> anyhow::Result<()> {
         .max_connections(1)
         .after_connect(|connection, _| {
             Box::pin(async move {
-                sqlx::query("SET search_path = public")
+                sqlx::query("SET search_path = public, odometrix, timeseries")
                     .execute(connection)
                     .await?;
                 Ok(())
