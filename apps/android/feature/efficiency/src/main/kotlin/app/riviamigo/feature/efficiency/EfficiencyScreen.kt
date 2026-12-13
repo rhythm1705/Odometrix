@@ -1,21 +1,19 @@
 package app.riviamigo.feature.efficiency
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
 import app.riviamigo.feature.dashboards.DashboardPageShell
 import app.riviamigo.feature.dashboards.DashboardViewModel
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EfficiencyDashboardScreen(
     dashboardViewModel: DashboardViewModel,
+    showTitle: Boolean = false,
 ) {
     DashboardPageShell(
         slug = "efficiency",
         title = "Efficiency",
         viewModel = dashboardViewModel,
+        showTitle = showTitle,
         showEfficiencyToggle = true,
     )
 }

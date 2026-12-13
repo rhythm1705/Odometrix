@@ -33,6 +33,8 @@ kotlin {
 dependencies {
     api(projects.core.model)
     api(projects.core.designsystem)
+    implementation(libs.vico.compose)
+    implementation(libs.vico.compose.m3)
 
     testImplementation(libs.junit)
 }
