@@ -13,7 +13,13 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.isSuccess
+import kotlinx.serialization.encodeToString
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -868,4 +874,58 @@ class RiviamigoApiClient(
             parameter("populated_only", populatedOnly)
             search?.takeIf { it.isNotBlank() }?.let { parameter("search", it) }
         }.unwrap()
+
+    // --- Odometrix /api/v1 Multi-Vehicle, Energy Sessions & Client-Push Telemetry ---
+
+    suspend fun listOdometrixVehicles(): List<OdometrixVehicleDto> =
+        httpClientProvider().get("${baseUrl()}/api/v1/vehicles").unwrap()
+
+    suspend fun createOdometrixVehicle(request: CreateOdometrixVehicleRequest): OdometrixVehicleDto =
+        httpClientProvider().post("${baseUrl()}/api/v1/vehicles") {
+            setBody(request)
+        }.unwrap()
+
+    suspend fun listEnergySessions(
+        vehicleId: String,
+        sessionKind: String? = null,
+        limit: Int? = null,
+        units: String? = null,
+    ): List<EnergySessionDto> =
+        httpClientProvider().get("${baseUrl()}/api/v1/vehicles/$vehicleId/energy-sessions") {
+            sessionKind?.let { parameter("session_kind", it) }
+            limit?.let { parameter("limit", it) }
+            units?.let { parameter("units", it) }
+        }.unwrap()
+
+    suspend fun createEnergySession(
+        vehicleId: String,
+        request: CreateEnergySessionRequest,
+    ): EnergySessionDto {
+        request.validate().getOrThrow()
+        return httpClientProvider().post("${baseUrl()}/api/v1/vehicles/$vehicleId/energy-sessions") {
+            setBody(request)
+        }.unwrap()
+    }
+
+    suspend fun ingestTelemetryBatch(
+        vehicleId: String,
+        frames: List<CanonicalTelemetryFrame>,
+        compressGzip: Boolean = true,
+    ): TelemetryBatchResponse {
+        val rawJson = json.encodeToString(TelemetryBatchRequest(frames)).encodeToByteArray()
+        val payload = if (compressGzip) {
+            ByteArrayOutputStream().use { out ->
+                GZIPOutputStream(out).use { gzip -> gzip.write(rawJson) }
+                out.toByteArray()
+            }
+        } else {
+            rawJson
+        }
+        return httpClientProvider().post("${baseUrl()}/api/v1/vehicles/$vehicleId/telemetry/batch") {
+            if (compressGzip) {
+                header(HttpHeaders.ContentEncoding, "gzip")
+            }
+            setBody(ByteArrayContent(payload, ContentType.Application.Json))
+        }.unwrap()
+    }
 }
