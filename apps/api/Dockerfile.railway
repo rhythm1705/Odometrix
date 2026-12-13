@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
+WORKDIR /build/apps/api
+ENV SQLX_OFFLINE=true
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY apps/api/Cargo.toml apps/api/Cargo.lock ./
+RUN mkdir -p src/bin \
+    && printf 'fn main() {}\n' > src/main.rs \
+    && printf 'fn main() {}\n' > src/bin/riviamigo-restore-agent.rs \
+    && printf 'fn main() {}\n' > src/bin/odometrix-restore-agent.rs \
+    && printf 'fn main() {}\n' > src/bin/rebaseline_db.rs \
+    && printf 'pub fn __odometrix_dummy() {}\n' > src/lib.rs \
+    && cargo build --profile container --bin odometrix-api \
+    && rm -rf src
+
+COPY apps/api/ ./
+RUN touch src/lib.rs src/main.rs \
+    && cargo build --profile container --bin odometrix-api
+
+FROM debian:trixie-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl libssl3t64 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r -g 1001 odometrix \
+    && useradd -r -u 1001 -g 1001 odometrix \
+    && mkdir -p /app/migrations /backups /data/cache \
+    && chown -R 1001:1001 /app /backups /data/cache
+
+WORKDIR /app
+COPY --chown=1001:1001 --from=builder /build/apps/api/target/container/odometrix-api /usr/local/bin/odometrix-api
+COPY --chown=1001:1001 --from=builder /build/apps/api/migrations ./migrations
+
+ENV TZ=UTC \
+    PORT=3001 \
+    RIVIAMIGO_BIND_ADDRESS=0.0.0.0 \
+    ODOMETRIX_BIND_ADDRESS=0.0.0.0 \
+    ALLOW_PUBLIC_ORIGIN_BIND=true \
+    XDG_CACHE_HOME=/data/cache \
+    RUST_LOG=odometrix_api=info,tower_http=info
+
+USER 1001:1001
+CMD ["/usr/local/bin/odometrix-api"]
