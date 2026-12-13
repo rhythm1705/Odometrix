@@ -21,14 +21,8 @@ const RETENTION_RECONCILE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const RETENTION_RECONCILE_BATCH_SIZE: i64 = 1_000;
 const DROP_PENDING_INDEX_SQL: &str =
     "DROP INDEX CONCURRENTLY IF EXISTS odometrix.rivian_charge_payloads_identity_pending_idx";
-const DROP_PENDING_INDEX_LOCKING_SQL: &str =
-    "DROP INDEX IF EXISTS odometrix.rivian_charge_payloads_identity_pending_idx";
 const CREATE_PENDING_INDEX_SQL: &str =
     "CREATE INDEX CONCURRENTLY IF NOT EXISTS rivian_charge_payloads_identity_pending_idx
-     ON odometrix.rivian_charge_payloads (captured_at, id)
-     WHERE payload_fingerprint IS NULL";
-const CREATE_PENDING_INDEX_LOCKING_SQL: &str =
-    "CREATE INDEX IF NOT EXISTS rivian_charge_payloads_identity_pending_idx
      ON odometrix.rivian_charge_payloads (captured_at, id)
      WHERE payload_fingerprint IS NULL";
 
@@ -242,47 +236,22 @@ async fn run_locked(pool: &PgPool, config: BackfillConfig) -> Result<WorkerResul
 }
 
 async fn ensure_pending_index(pool: &PgPool) -> Result<()> {
-    let is_hypertable: bool = sqlx::query_scalar(
-        "SELECT EXISTS(
-             SELECT 1
-             FROM timescaledb_information.hypertables
-             WHERE hypertable_schema = 'riviamigo'
-               AND hypertable_name = 'rivian_charge_payloads'
-         )",
-    )
-    .fetch_one(pool)
-    .await?;
     let validity: Option<bool> = sqlx::query_scalar(
         "SELECT i.indisvalid
          FROM pg_index i
          JOIN pg_class c ON c.oid = i.indexrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'riviamigo' AND c.relname = $1",
+         WHERE n.nspname IN ('odometrix', 'riviamigo') AND c.relname = $1",
     )
     .bind(PENDING_INDEX_NAME)
     .fetch_optional(pool)
     .await?;
 
     if validity == Some(false) {
-        sqlx::query(if is_hypertable {
-            DROP_PENDING_INDEX_LOCKING_SQL
-        } else {
-            DROP_PENDING_INDEX_SQL
-        })
-        .execute(pool)
-        .await?;
+        sqlx::query(DROP_PENDING_INDEX_SQL).execute(pool).await?;
     }
 
-    // TimescaleDB does not support CREATE INDEX CONCURRENTLY on a hypertable.
-    // This branch still runs only after the API is serving traffic; ordinary
-    // PostgreSQL tables retain the non-blocking concurrent build.
-    sqlx::query(if is_hypertable {
-        CREATE_PENDING_INDEX_LOCKING_SQL
-    } else {
-        CREATE_PENDING_INDEX_SQL
-    })
-    .execute(pool)
-    .await?;
+    sqlx::query(CREATE_PENDING_INDEX_SQL).execute(pool).await?;
     Ok(())
 }
 

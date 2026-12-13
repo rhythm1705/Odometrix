@@ -7,7 +7,6 @@
 CREATE SCHEMA IF NOT EXISTS riviamigo;
 CREATE SCHEMA IF NOT EXISTS timeseries;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
-CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS cube WITH SCHEMA riviamigo;
 CREATE EXTENSION IF NOT EXISTS earthdistance WITH SCHEMA riviamigo;
 
@@ -1299,7 +1298,7 @@ CREATE VIEW timeseries.phantom_drain_daily AS
 --
 
 CREATE VIEW timeseries.telemetry_1day AS
- SELECT public.time_bucket('1 day'::interval, ts) AS bucket,
+ SELECT date_bin('1 day'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS bucket,
     vehicle_id,
     avg(battery_level) AS avg_soc,
     min(battery_level) AS min_soc,
@@ -1310,14 +1309,14 @@ CREATE VIEW timeseries.telemetry_1day AS
     count(*) AS sample_count,
     avg(outside_temp_c) AS avg_outside_temp_c
    FROM timeseries.telemetry
-  GROUP BY (public.time_bucket('1 day'::interval, ts)), vehicle_id;
+  GROUP BY date_bin('1 day'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00'), vehicle_id;
 
 --
 -- Name: telemetry_1hr; Type: VIEW; Schema: timeseries; Owner: -
 --
 
 CREATE VIEW timeseries.telemetry_1hr AS
- SELECT public.time_bucket('01:00:00'::interval, ts) AS bucket,
+ SELECT date_bin('01:00:00'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS bucket,
     vehicle_id,
     avg(battery_level) AS avg_soc,
     min(battery_level) AS min_soc,
@@ -1331,7 +1330,7 @@ CREATE VIEW timeseries.telemetry_1hr AS
     avg(power_kw) AS avg_power_kw,
     avg(outside_temp_c) AS avg_outside_temp_c
    FROM timeseries.telemetry
-  GROUP BY (public.time_bucket('01:00:00'::interval, ts)), vehicle_id;
+  GROUP BY date_bin('01:00:00'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00'), vehicle_id;
 
 --
 -- Name: security_events id; Type: DEFAULT; Schema: riviamigo; Owner: -
@@ -2375,79 +2374,44 @@ ALTER TABLE ONLY riviamigo.departure_schedules
 --
 -- PostgreSQL database dump complete
 --
--- Restore TimescaleDB-specific objects that pg_dump represents as views.
+-- Plain PostgreSQL time-series indexes and views (replaces TimescaleDB hypertables and continuous aggregates).
 SET search_path = riviamigo, timeseries, public;
 
-SELECT create_hypertable(
-  'riviamigo.rivian_charge_payloads',
-  'captured_at',
-  chunk_time_interval => INTERVAL '7 days',
-  if_not_exists => TRUE
-);
+CREATE INDEX IF NOT EXISTS idx_rivian_charge_payloads_captured_at
+  ON riviamigo.rivian_charge_payloads (captured_at DESC);
 
-SELECT add_retention_policy(
-  'riviamigo.rivian_charge_payloads',
-  drop_after => INTERVAL '90 days',
-  schedule_interval => INTERVAL '1 day',
-  if_not_exists => TRUE
-);
+CREATE INDEX IF NOT EXISTS idx_telemetry_vehicle_ts
+  ON timeseries.telemetry (vehicle_id, ts DESC);
 
-SELECT create_hypertable(
-  'timeseries.telemetry',
-  'ts',
-  chunk_time_interval => INTERVAL '1 week',
-  if_not_exists => TRUE
-);
-
-CREATE MATERIALIZED VIEW timeseries.odometer_daily
-  WITH (timescaledb.continuous) AS
+CREATE VIEW timeseries.odometer_daily AS
 SELECT
   vehicle_id,
-  time_bucket('1 day', ts) AS day,
+  date_bin('1 day'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS day,
   max(odometer_miles) AS odometer_end,
   max(odometer_miles) - min(odometer_miles) AS miles_driven
 FROM timeseries.telemetry
 WHERE odometer_miles IS NOT NULL
-GROUP BY vehicle_id, time_bucket('1 day', ts)
-WITH NO DATA;
+GROUP BY vehicle_id, date_bin('1 day'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00');
 
-SELECT add_continuous_aggregate_policy(
-  'timeseries.odometer_daily',
-  start_offset => INTERVAL '7 days',
-  end_offset => INTERVAL '1 hour',
-  schedule_interval => INTERVAL '1 hour',
-  if_not_exists => true
-);
-
-CREATE MATERIALIZED VIEW timeseries.telemetry_1min
-  WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS
+CREATE VIEW timeseries.telemetry_1min AS
 SELECT
-  time_bucket('1 minute', ts) AS bucket,
+  date_bin('1 minute'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS bucket,
   vehicle_id,
   avg(battery_level) AS avg_soc,
   avg(distance_to_empty_mi) AS avg_range_mi,
   avg(speed_mph) AS avg_speed_mph,
   max(speed_mph) AS max_speed_mph,
   avg(cabin_temp_c) AS avg_cabin_temp_c,
-  last(power_state, ts) AS power_state,
-  last(charger_state, ts) AS charger_state,
-  last(drive_mode, ts) AS drive_mode,
-  last(odometer_miles, ts) AS odometer_miles,
+  (array_agg(power_state ORDER BY ts DESC))[1] AS power_state,
+  (array_agg(charger_state ORDER BY ts DESC))[1] AS charger_state,
+  (array_agg(drive_mode ORDER BY ts DESC))[1] AS drive_mode,
+  (array_agg(odometer_miles ORDER BY ts DESC))[1] AS odometer_miles,
   max(battery_capacity_wh) AS battery_capacity_wh,
   count(*) AS sample_count,
   avg(power_kw) AS avg_power_kw,
   sum(CASE WHEN regen_power_kw < 0 THEN regen_power_kw ELSE 0 END) AS regen_kw_sum,
   avg(outside_temp_c) AS avg_outside_temp_c
 FROM timeseries.telemetry
-GROUP BY time_bucket('1 minute', ts), vehicle_id
-WITH NO DATA;
-
-SELECT add_continuous_aggregate_policy(
-  'timeseries.telemetry_1min',
-  start_offset => INTERVAL '7 days',
-  end_offset => INTERVAL '5 minutes',
-  schedule_interval => INTERVAL '1 hour',
-  if_not_exists => true
-);
+GROUP BY date_bin('1 minute'::interval, ts, TIMESTAMPTZ '1970-01-01 00:00:00+00'), vehicle_id;
 
 -- END RIVIAMIGO RELEASE BASELINE

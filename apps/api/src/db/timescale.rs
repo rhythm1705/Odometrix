@@ -38,14 +38,7 @@ pub enum ExtensionUpdate {
 pub async fn update_timescaledb_extension(database_url: &str) -> anyhow::Result<ExtensionUpdate> {
     let options = PgConnectOptions::from_str(database_url)?;
 
-    // The version check must not load the installed library: once an image
-    // stops shipping that version, loading it fails and blocks the update.
-    let mut probe = PgConnection::connect_with(
-        &options
-            .clone()
-            .options([("timescaledb.disable_load", "on")]),
-    )
-    .await?;
+    let mut probe = PgConnection::connect_with(&options).await?;
     let versions: Option<(String, Option<String>)> = sqlx::query_as(
         "SELECT e.extversion, a.default_version \
          FROM pg_extension e \

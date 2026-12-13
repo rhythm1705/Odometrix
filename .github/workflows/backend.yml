@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       timescaledb:
-        image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
+        image: postgres:18
         env:
           POSTGRES_DB: odometrix
           POSTGRES_USER: odometrix
@@ -103,5 +103,3 @@ jobs:
         run: >-
           cargo test --lib db::migrations::tests::valid_public_ledger_removes_empty_legacy_ledger
           -- --ignored --exact --test-threads=1
-      - name: Test TimescaleDB extension updates
-        run: cargo test --test timescale_extension_integration -- --ignored --test-threads=1
