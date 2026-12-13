@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Riviamigo dashboards will keep growing. The frontend needs one maintainable composition model instead of multiple route-specific implementations that each re-own layout, date range, edit state, and dashboard actions.
+Odometrix dashboards will keep growing. The frontend needs one maintainable composition model instead of multiple route-specific implementations that each re-own layout, date range, edit state, and dashboard actions.
 
 This document defines the approved layering for dashboard work and the package boundaries that keep the system maintainable.
 
@@ -47,7 +47,7 @@ to use the stable chart slug.
 - `packages/hooks` owns typed API hooks and cache contracts, including
   `useBasemapConfig`. `TripMapChart` in `packages/ui` owns map rendering and
   receives the authenticated same-origin basemap configuration and per-user map-style preference from its caller.
-  Browser map traffic must use Riviamigo's `/v1/external/basemap/...` proxy;
+  Browser map traffic must use Odometrix's `/v1/external/basemap/...` proxy;
   direct browser-to-provider map requests are not a supported transport.
   The MapLibre module worker is bundled as a web build asset and configured
   before the first map is created. Production images must serve that emitted

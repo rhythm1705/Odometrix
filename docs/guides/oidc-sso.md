@@ -7,7 +7,7 @@ sidebar_label: OIDC single sign-on
 
 # OIDC single sign-on
 
-Riviamigo can use one OpenID Connect (OIDC) provider for single sign-on (SSO).
+Odometrix can use one OpenID Connect (OIDC) provider for single sign-on (SSO).
 SSO is disabled by default, and local password login remains enabled by default.
 The first owner must still be created through the normal local setup flow; OIDC
 does not replace the first-owner setup proof.
@@ -18,31 +18,31 @@ account before changing the production login policy.
 
 ## Prerequisites
 
-- A working Riviamigo installation with a local `super_user` account.
+- A working Odometrix installation with a local `super_user` account.
 - An HTTPS public application URL behind the required authenticated gateway.
 - An OIDC provider that supports discovery, the authorization-code flow, and a
   confidential client. Authentik, Keycloak, Entra ID, and other standards-
   compliant providers can be used.
-- A client redirect URI copied exactly from Riviamigo after `public base URL`
+- A client redirect URI copied exactly from Odometrix after `public base URL`
   is saved.
 
-Riviamigo does not trust arbitrary identity headers from a reverse proxy. The
-OIDC provider is contacted by the Riviamigo server and the callback is handled
+Odometrix does not trust arbitrary identity headers from a reverse proxy. The
+OIDC provider is contacted by the Odometrix server and the callback is handled
 server-side.
 
 ## Register the provider client
 
 Create a confidential OIDC client in the provider. Use the provider's normal
-authorization-code flow with PKCE S256. Riviamigo sends an S256 code challenge
+authorization-code flow with PKCE S256. Odometrix sends an S256 code challenge
 and supplies the matching verifier during the token exchange.
 Request at least the `openid email profile` scopes unless your provider uses a
-different claim arrangement. The `openid` scope is mandatory. Riviamigo can
+different claim arrangement. The `openid` scope is mandatory. Odometrix can
 read a verified email and a required custom claim from either the verified ID
 token or the subject-bound UserInfo response.
 
-In Riviamigo, open **Settings > Authentication** as a super-user and enter the
+In Odometrix, open **Settings > Authentication** as a super-user and enter the
 provider issuer, public base URL, client ID, and client secret. Save the
-configuration while OIDC is still disabled. Riviamigo shows the callback URL in
+configuration while OIDC is still disabled. Odometrix shows the callback URL in
 the settings response after a public base URL is present:
 
 ```text
@@ -50,18 +50,18 @@ https://riviamigo.example.net/v1/auth/oidc/callback
 ```
 
 Register that exact URL at the provider. Do not add a wildcard, a trailing path,
-or a different scheme/host. The client secret is write-only; Riviamigo reports
+or a different scheme/host. The client secret is write-only; Odometrix reports
 only whether one is configured.
 
 ### Logout behavior
 
-Riviamigo currently supports local logout only. **Sign out** clears the
-Riviamigo session and revokes its refresh token, but it does not call the
+Odometrix currently supports local logout only. **Sign out** clears the
+Odometrix session and revokes its refresh token, but it does not call the
 provider's OIDC end-session endpoint or clear the provider's browser session.
 There is no OIDC logout callback or post-logout redirect URI to register for
-Riviamigo. Leave the provider's logout URL or post-logout redirect setting
+Odometrix. Leave the provider's logout URL or post-logout redirect setting
 empty where possible. Do not use `/v1/auth/logout` as a provider logout URL; it
-is a `POST` endpoint for clearing Riviamigo's local session, not a browser
+is a `POST` endpoint for clearing Odometrix's local session, not a browser
 redirect endpoint. If the provider session remains active, the next SSO attempt
 may sign the user back in without asking for credentials.
 When automatic SSO login is enabled, an explicit **Sign out** leaves the login
@@ -141,7 +141,7 @@ refuses to create a missing host path as a directory. Do not also set
 `RIVIAMIGO_OIDC_CLIENT_SECRET` in the root `.env`. Do not set
 `RIVIAMIGO_OIDC_CLIENT_SECRET_FILE` without this overlay: the standard Compose
 file does not mount the file, and startup will fail when it cannot be read.
-`RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE` alone is inert because Riviamigo does not
+`RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE` alone is inert because Odometrix does not
 read that host path; it only becomes useful when the overlay consumes it. On
 Docker Desktop, use a file path shared with
 the Docker VM and verify it is readable from the container before enabling
@@ -203,7 +203,7 @@ Automatic behavior is intentionally conservative:
   provider marks as verified. By default, any verified email domain qualifies.
 - Auto-signup creates a normal basic user. It does not grant administrator,
   vehicle, or manager access from provider claims.
-- Invitations and Riviamigo membership rules remain the authority for access.
+- Invitations and Odometrix membership rules remain the authority for access.
 
 The **Account access** form leaves **Allowed email domains**, **Required claim
 name**, and **Required claim value** empty by default. This is the broad
@@ -216,7 +216,7 @@ optional controls are under **Show advanced account access** and open
 automatically if restrictions are already configured.
 
 Enable automatic linking only after deciding whether your provider's verified
-emails are reliable for existing Riviamigo accounts. A matching verified email
+emails are reliable for existing Odometrix accounts. A matching verified email
 grants access to the existing account, including its current role and vehicle
 memberships. Authentication at the provider alone does not prevent a different
 provider user from receiving a shared or reassigned address. Explicit
@@ -230,7 +230,7 @@ An account created through OIDC auto-signup starts without a local password.
 The user can open
 **Settings > Account**, choose **Set a recovery password**, and complete a
 fresh OIDC verification with the exact identity already linked to the account.
-Only then does Riviamigo save the password. The operation revokes the account's
+Only then does Odometrix save the password. The operation revokes the account's
 other refresh sessions and cannot be used to attach a different provider
 identity. Afterward, the account can use both password and SSO login and may
 disconnect SSO by confirming the local password.
@@ -290,7 +290,7 @@ Keep the PostgreSQL and Redis data; recreate only the application container.
    `RIVIAMIGO_OIDC_ENABLED=false` in the deployment environment. Remove any
    malformed or stale OIDC overrides, especially `RIVIAMIGO_OIDC_CLIENT_SECRET_FILE`
    and `RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE`.
-2. Recreate only the Riviamigo application container with the standard Compose
+2. Recreate only the Odometrix application container with the standard Compose
    file. Do not include the optional OIDC secret overlay during recovery: the
    committed startup code parses OIDC overrides before the app can serve the
    local login. Do not delete the database, Redis data, or backup volume.
@@ -333,7 +333,7 @@ isolated installation before relying on it for production recovery.
 | SSO button is absent | OIDC is disabled, not ready, or an environment override hides it. Inspect **Settings > Authentication** as a super-user. |
 | Password form is absent | Password login is disabled. Use the break-glass procedure if SSO is unavailable. |
 | Provider rejects the callback | Check the exact issuer, public base URL, and registered callback URI. |
-| Configuration test reports an issuer mismatch | The provider's discovery document names a different issuer from the one saved. A trailing slash alone is not a mismatch: Riviamigo stores the issuer without one and also accepts providers, such as Authentik, that publish it with one. The server log names both issuers; copy the provider's exact issuer into the setting. |
+| Configuration test reports an issuer mismatch | The provider's discovery document names a different issuer from the one saved. A trailing slash alone is not a mismatch: Odometrix stores the issuer without one and also accepts providers, such as Authentik, that publish it with one. The server log names both issuers; copy the provider's exact issuer into the setting. |
 | Configuration test says a value is missing | OIDC requires an issuer, public base URL, client ID, and client secret. Save all four values, confirm the displayed callback URL, and test again. |
 | Existing account is not linked | Verified-email auto-linking is off by default; use explicit signed-in linking. |
 | Automatic linking is refused | The provider must return a verified email matching an enabled local account. Check any configured domain or required-claim restrictions. |
@@ -358,9 +358,9 @@ values before sharing diagnostics.
 ## Security limitations
 
 OIDC complements the secure deployment boundary; it does not make a directly
-Internet-exposed Riviamigo origin safe. Keep the application behind an
+Internet-exposed Odometrix origin safe. Keep the application behind an
 authenticated HTTPS gateway, exact `ALLOWED_ORIGINS`, and host firewall rules.
-Riviamigo does not implement multiple providers, SCIM, provider-driven role
+Odometrix does not implement multiple providers, SCIM, provider-driven role
 mapping, or provider logout in this configuration. Those are separate design
 questions and are not implied by enabling OIDC.
 
@@ -369,7 +369,7 @@ questions and are not implied by enabling OIDC.
 Complete this checklist against the exact release image and the production
 provider before hiding password login:
 
-- Pin the Riviamigo image by immutable digest and run the database migration on
+- Pin the Odometrix image by immutable digest and run the database migration on
   a tested backup.
 - Confirm the external HTTPS URL and exact callback URI through the real
   gateway; do not use a wildcard redirect.
@@ -408,13 +408,13 @@ source systems rather than requiring environment-only setup:
 - [Grafana Generic OAuth](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/generic-oauth/)
   supports UI-managed authentication plus configuration overrides and keeps
   auto-login and password-form hiding as separate controls. Its warning about
-  email lookup is why Riviamigo defaults verified-email auto-linking off.
+  email lookup is why Odometrix defaults verified-email auto-linking off.
 - [Gitea authentication sources](https://docs.gitea.com/next/administration/authentication/)
   use discovery and treat automatic registration and account linking as
-  explicit policy choices. Riviamigo likewise always includes the `openid`
+  explicit policy choices. Odometrix likewise always includes the `openid`
   scope and keeps auto-signup opt-in.
 - [GitLab OmniAuth](https://docs.gitlab.com/integration/omniauth/) separates
-  sign-in, automatic account creation, and account linking controls; Riviamigo
+  sign-in, automatic account creation, and account linking controls; Odometrix
   follows that separation without importing provider roles.
 - [OAuth 2.0 Security Best Current Practice](https://www.rfc-editor.org/rfc/rfc9700.html)
   and [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0-18.html)

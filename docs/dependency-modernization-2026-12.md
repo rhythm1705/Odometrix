@@ -68,7 +68,7 @@ Every container input stays pinned by its multi-architecture index digest.
 - Copy of a production database: the production Compose stack ran the new image
   against copied volumes. The API updated TimescaleDB from 2.28.3 to 2.32.2,
   applied the pending migration, and every table kept its row count. Both
-  continuous aggregates refreshed and every Riviamigo background job succeeded.
+  continuous aggregates refreshed and every Odometrix background job succeeded.
   Redis 8.12.1 loaded the Redis 8.8 append-only data.
 - Restores: a real production recovery package (TimescaleDB 2.28.3, migration
   27) restored through the restore lab on the new image, with migrations 28–47

@@ -87,7 +87,7 @@ export function VehicleSharingPanel({
           <div>
             <p className="text-sm font-medium text-fg">Vehicle Access</p>
             <p className="text-xs text-fg-tertiary">
-              Owners can add existing Riviamigo users, adjust roles, and remove access.
+              Owners can add existing Odometrix users, adjust roles, and remove access.
             </p>
           </div>
           <Button

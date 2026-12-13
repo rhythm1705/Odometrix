@@ -8,15 +8,15 @@ import styles from './index.module.css';
 const entryPoints = [
   {
     eyebrow: 'Self-hosters',
-    title: 'Install Riviamigo',
+    title: 'Install Odometrix',
     description: 'Move from host prerequisites through a verified, private Compose installation.',
     to: '/docs/getting-started/',
   },
   {
     eyebrow: 'Owners and operators',
-    title: 'Use and operate Riviamigo',
+    title: 'Use and operate Odometrix',
     description: 'Customize the product, manage integrations, update safely, and stay recoverable.',
-    to: '/docs/using-riviamigo/',
+    to: '/docs/using-odometrix/',
   },
   {
     eyebrow: 'Contributors',
@@ -28,7 +28,7 @@ const entryPoints = [
 
 const quickLinks = [
   ['Features', '/docs/overview/features/'],
-  ['Customize dashboards', '/docs/using-riviamigo/edit-dashboards/'],
+  ['Customize dashboards', '/docs/using-odometrix/edit-dashboards/'],
   ['Operations', '/docs/operations/'],
   ['Backup and restore', '/docs/operations/backup-and-restore/'],
   ['Privacy', '/docs/privacy/'],
@@ -44,7 +44,7 @@ export default function Home(): ReactElement {
   return (
     <Layout
       title="Welcome"
-      description="The complete guide to installing, operating, understanding, and contributing to Riviamigo."
+      description="The complete guide to installing, operating, understanding, and contributing to Odometrix."
     >
       <main>
         <section className={styles.hero}>
@@ -52,13 +52,13 @@ export default function Home(): ReactElement {
           <div className={styles.heroCopy}>
             <ThemedImage
               className={styles.logo}
-              alt="Riviamigo"
+              alt="Odometrix"
               sources={{light: lightLogo, dark: darkLogo}}
             />
             <p className={styles.eyebrow}>Private Rivian telemetry, on hardware you control</p>
             <h1>Your Rivian&apos;s data companion.</h1>
             <p className={styles.lede}>
-              One source for installing Riviamigo, operating it safely, and reviewing how the system works.
+              One source for installing Odometrix, operating it safely, and reviewing how the system works.
             </p>
             <div className={styles.actions}>
               <Link className="button button--primary button--lg" to="/docs/getting-started/">
@@ -71,7 +71,7 @@ export default function Home(): ReactElement {
           </div>
           <div className={styles.heroVisual}>
             <ThemedImage
-              alt="Riviamigo vehicle overview dashboard showing battery, range, charging, and vehicle status"
+              alt="Odometrix vehicle overview dashboard showing battery, range, charging, and vehicle status"
               sources={{light: lightOverview, dark: darkOverview}}
             />
           </div>

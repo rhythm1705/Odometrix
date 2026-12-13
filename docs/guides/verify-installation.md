@@ -17,7 +17,7 @@ From the repository root, inspect the production stack:
 docker compose --env-file .env -f compose/docker-compose.yml ps
 ```
 
-The unified app, database, and Redis services should be running, and services with health checks should become healthy. Riviamigo's app health check verifies its Redis-backed secure-session store, so it remains unhealthy if Redis is unreachable or rejects the configured password. If a service is restarting or unhealthy, inspect its recent logs before changing configuration:
+The unified app, database, and Redis services should be running, and services with health checks should become healthy. Odometrix's app health check verifies its Redis-backed secure-session store, so it remains unhealthy if Redis is unreachable or rejects the configured password. If a service is restarting or unhealthy, inspect its recent logs before changing configuration:
 
 ```bash
 docker compose --env-file .env -f compose/docker-compose.yml logs --tail=200
@@ -25,7 +25,7 @@ docker compose --env-file .env -f compose/docker-compose.yml logs --tail=200
 
 For one service, append its Compose service name to the logs command.
 
-For a secure-session failure, inspect the Riviamigo logs for `secure session store unavailable` and confirm the app and Redis containers use the same current `REDIS_PASSWORD`; do not expose either password in a terminal, ticket, or log. Correct the configuration and restart through your normal deployment workflow. The app must become healthy before attempting owner or vehicle setup.
+For a secure-session failure, inspect the Odometrix logs for `secure session store unavailable` and confirm the app and Redis containers use the same current `REDIS_PASSWORD`; do not expose either password in a terminal, ticket, or log. Correct the configuration and restart through your normal deployment workflow. The app must become healthy before attempting owner or vehicle setup.
 
 ## Check the private origin
 
@@ -67,7 +67,7 @@ Follow [Rivian account setup](./rivian-account.md), then confirm:
 After local verification, configure the authenticated HTTPS gateway described in [Secure deployment](./secure-deployment.md). From the final public address, confirm:
 
 - HTTPS is valid.
-- Authentication is required before Riviamigo is reachable.
+- Authentication is required before Odometrix is reachable.
 - Normal API requests succeed after sign-in.
 - Live vehicle updates do not show WebSocket connection failures. Leave the
   dashboard open beyond the gateway's idle window, background and refocus the

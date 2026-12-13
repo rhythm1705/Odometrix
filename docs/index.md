@@ -1,15 +1,15 @@
 ---
 title: Documentation overview
-description: Choose the Riviamigo documentation path for installing, using, operating, or developing the project.
+description: Choose the Odometrix documentation path for installing, using, operating, or developing the project.
 slug: /
 sidebar_label: Overview
 pagination_prev: null
 pagination_next: guides/features
 ---
 
-# Riviamigo documentation
+# Odometrix documentation
 
-Riviamigo's repository documentation is the source of truth for the application, its operation, and its implementation. This site is built directly from `docs/` whenever a relevant change reaches `main`.
+Odometrix's repository documentation is the source of truth for the application, its operation, and its implementation. This site is built directly from `docs/` whenever a relevant change reaches `main`.
 
 ## Choose your path
 
@@ -17,7 +17,7 @@ Riviamigo's repository documentation is the source of truth for the application,
 |---|---|
 | Understand the project, privacy model, security posture, or roadmap | **Overview** — continue through this section |
 | Prepare, install, connect, and verify a new installation | [Getting Started](./guides/README.md) |
-| Customize dashboards or control optional external services | [Using Riviamigo](./using-riviamigo.md) |
+| Customize dashboards or control optional external services | [Using Odometrix](./using-odometrix.md) |
 | Update, secure, back up, recover, or troubleshoot an installation | [Operations](./operations.md) |
 | Understand architecture or contribute code and documentation | [Development](./development.md) |
 | Look up APIs, metrics, or dashboard data contracts | [Reference](./reference.md) |
@@ -26,12 +26,12 @@ Riviamigo's repository documentation is the source of truth for the application,
 
 | Need | Start here |
 |---|---|
-| See what Riviamigo currently supports | [Features](./guides/features.md) |
+| See what Odometrix currently supports | [Features](./guides/features.md) |
 | Understand privacy and external requests | [Privacy](./privacy.md) |
 | Review deployment security | [Security](./security.md) |
-| Customize an installed dashboard | [Using Riviamigo](./using-riviamigo.md) |
+| Customize an installed dashboard | [Using Odometrix](./using-odometrix.md) |
 | Choose or create an account theme | [Appearance and custom themes](./guides/themes.md) |
-| Install Riviamigo on a phone or computer | [Install Riviamigo as an app](./guides/install-app.md) |
+| Install Odometrix on a phone or computer | [Install Odometrix as an app](./guides/install-app.md) |
 | Update or recover an installation | [Operations](./operations.md) |
 | Understand the repository structure | [Architecture overview](./architecture/overview.md) |
 | Build or change dashboards | [Dashboard architecture](./frontend/dashboard-architecture.md) |

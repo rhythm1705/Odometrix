@@ -1,7 +1,7 @@
 ---
 title: Sensor chips
 description: Build and customize sensor chips, the compact value cards on every dashboard, including formulas, templates, and background graphs.
-slug: /using-riviamigo/sensor-chips/
+slug: /using-odometrix/sensor-chips/
 sidebar_label: Sensor chips
 ---
 
@@ -61,7 +61,7 @@ what you want, then change it.
 
 ![Searching for a battery icon in the icon picker](../assets/guides/dashboards/drawer-icon-picker.webp)
 
-Icon search runs through your Riviamigo server, using the **Iconify**
+Icon search runs through your Odometrix server, using the **Iconify**
 connection in **Settings > External Connections**. With that connection off,
 chips keep the icons they already have, but you can't search for new ones.
 
@@ -79,7 +79,7 @@ The **Sensor** section decides which number the chip shows. Start with a
 
 ### Metric catalog
 
-Pick a **Metric**. Riviamigo calculates its value for the dashboard's selected
+Pick a **Metric**. Odometrix calculates its value for the dashboard's selected
 dates. For example, Total Distance is the distance driven in that range, and
 Battery Level is the latest reading. The **Aggregation** choice (Latest, Sum,
 Average, or Count) is saved with the chip but doesn't currently change the
@@ -102,7 +102,7 @@ them, or combine several with a formula.
 - **Fallback path** is a second field, used when the first has no value.
 - **Formula** calculates the value from several fields instead. When a formula
   is set, it is used in place of the value path. See [Formulas](#formulas).
-- **Unit** formats the result. Use one of these units, and Riviamigo formats
+- **Unit** formats the result. Use one of these units, and Odometrix formats
   the value, converting it to the units in **Settings > Units** where they
   apply:
 
@@ -139,7 +139,7 @@ brackets:
 - If a field has no value, or the formula divides by zero, the chip shows `-`
   instead of a wrong number.
 - Formulas can only do arithmetic. They can't run code or reach anything
-  outside Riviamigo.
+  outside Odometrix.
 
 ## Wording, inline values, and the secondary line
 

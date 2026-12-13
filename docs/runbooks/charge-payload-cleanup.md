@@ -42,7 +42,7 @@ indicates a repair or `payload_audit_failures`.
 
 1. Create and verify a recovery package or PostgreSQL dump.
 2. Record the current payload, alias, session, and curve-point counts.
-3. Pause the Riviamigo app/worker or otherwise schedule the operation away from
+3. Pause the Odometrix app/worker or otherwise schedule the operation away from
    active charging-history synchronization. The compactor takes its own
    advisory lock to prevent concurrent compactors, but the safest window is
    still a quiet ingestion window.

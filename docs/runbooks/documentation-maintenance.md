@@ -20,7 +20,7 @@ This document is canonical for documentation upkeep and publishing.
 ## Update procedure
 
 1. Update the owning Markdown file in `docs/` with the behavior or structural change.
-2. Keep each document in exactly one logical sidebar path: Overview, Getting Started, Using Riviamigo, Operations, Development, or Reference.
+2. Keep each document in exactly one logical sidebar path: Overview, Getting Started, Using Odometrix, Operations, Development, or Reference.
 3. Add frontmatter only when a stable route, title, description, or navigation label is needed.
 4. Run:
 
@@ -80,7 +80,7 @@ Do not:
 - Search is empty under `pnpm docs:dev`
   This is expected. Build and serve the production site to test the static index.
 - The live site loads without CSS or images
-  Confirm the production `url` is `https://riviamigo.com`, `baseUrl` is `/`, and assets use Docusaurus-aware URLs.
+  Confirm the production `url` is `https://odometrix.app`, `baseUrl` is `/`, and assets use Docusaurus-aware URLs.
 - The Pages deployment does not run
   Confirm the commit reached `main`, changed a configured path, and that repository Pages source is set to **GitHub Actions**.
 

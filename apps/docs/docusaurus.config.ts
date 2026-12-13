@@ -4,13 +4,13 @@ import {remarkRepositoryLinks, rewriteRepositoryLink} from './lib/repository-lin
 import {remarkComposeInclude} from './lib/remark-compose-include.mjs';
 
 const config: Config = {
-  title: 'Riviamigo',
-  tagline: "Your Rivian's data companion.",
+  title: 'Odometrix',
+  tagline: 'Multi-vehicle, self-hosted telemetry for EV, ICE, hybrid, and PHEV.',
   favicon: 'favicon.svg',
-  url: 'https://riviamigo.com',
+  url: 'https://odometrix.app',
   baseUrl: '/',
-  organizationName: 'bballdavis',
-  projectName: 'Riviamigo',
+  organizationName: 'rhythm1705',
+  projectName: 'Odometrix',
   trailingSlash: true,
   onBrokenLinks: 'throw',
   onBrokenAnchors: 'throw',
@@ -39,7 +39,7 @@ const config: Config = {
           sidebarCollapsed: false,
           remarkPlugins: [remarkRepositoryLinks, remarkComposeInclude],
           editUrl: ({docPath}) =>
-            `https://github.com/bballdavis/Riviamigo/edit/main/docs/${docPath}`,
+            `https://github.com/rhythm1705/Odometrix/edit/main/docs/${docPath}`,
         },
         blog: false,
         theme: {
@@ -73,7 +73,7 @@ const config: Config = {
       {
         name: 'description',
         content:
-          'Install, operate, understand, and contribute to Riviamigo, the private self-hosted Rivian telemetry dashboard.',
+          'Install, operate, understand, and contribute to Odometrix, the private self-hosted multi-vehicle telemetry dashboard.',
       },
     ],
     colorMode: {
@@ -83,7 +83,7 @@ const config: Config = {
     },
     navbar: {
       logo: {
-        alt: 'Riviamigo',
+        alt: 'Odometrix',
         src: 'text_black.svg',
         srcDark: 'text_white.svg',
       },
@@ -97,8 +97,8 @@ const config: Config = {
         },
         {
           type: 'docSidebar',
-          sidebarId: 'usingRiviamigoSidebar',
-          label: 'Using Riviamigo',
+          sidebarId: 'usingOdometrixSidebar',
+          label: 'Using Odometrix',
           position: 'left',
         },
         {
@@ -120,7 +120,7 @@ const config: Config = {
           position: 'left',
         },
         {
-          href: 'https://github.com/bballdavis/Riviamigo',
+          href: 'https://github.com/rhythm1705/Odometrix',
           label: 'GitHub',
           position: 'right',
         },
@@ -133,14 +133,14 @@ const config: Config = {
           title: 'Get Started',
           items: [
             {label: 'Prerequisites', to: '/docs/getting-started/prerequisites/'},
-            {label: 'Install Riviamigo', to: '/docs/getting-started/install/'},
+            {label: 'Install Odometrix', to: '/docs/getting-started/install/'},
             {label: 'Verify installation', to: '/docs/getting-started/verify-installation/'},
           ],
         },
         {
           title: 'Use and Operate',
           items: [
-            {label: 'Using Riviamigo', to: '/docs/using-riviamigo/'},
+            {label: 'Using Odometrix', to: '/docs/using-odometrix/'},
             {label: 'Deployment and updates', to: '/docs/operations/deployment-and-updates/'},
             {label: 'Backup and restore', to: '/docs/operations/backup-and-restore/'},
           ],
@@ -156,13 +156,13 @@ const config: Config = {
         {
           title: 'Project',
           items: [
-            {label: 'GitHub', href: 'https://github.com/bballdavis/Riviamigo'},
+            {label: 'GitHub', href: 'https://github.com/rhythm1705/Odometrix'},
             {label: 'Privacy', to: '/docs/privacy/'},
             {label: 'Security', to: '/docs/security/'},
           ],
         },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Riviamigo. GPL-3.0-only.`,
+      copyright: `Copyright © ${new Date().getFullYear()} Odometrix. GPL-3.0-only.`,
     },
     prism: {
       additionalLanguages: ['bash', 'docker', 'json', 'powershell', 'rust', 'toml'],

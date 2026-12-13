@@ -211,7 +211,7 @@ export function LoginPage() {
             <div className="w-24 h-24 rounded-2xl bg-accent/10 border border-accent/25 grid place-items-center shadow-glow-md overflow-hidden">
               <img
                 src={getBrandAsset('logo', { dark: isDark, palette })}
-                alt="Riviamigo logo"
+                alt="Odometrix logo"
                 className="block h-20 w-20 object-contain"
                 style={{ transform: 'translateX(-6px)' }}
               />
@@ -221,7 +221,7 @@ export function LoginPage() {
           </div>
           <img
             src={getBrandAsset('wordmark', { dark: isDark, palette })}
-            alt="Riviamigo"
+            alt="Odometrix"
             className="block h-14 w-auto max-w-full object-contain"
           />
           <p className="mt-1.5 text-sm text-fg-tertiary">Your Rivian's data companion.</p>
@@ -230,7 +230,7 @@ export function LoginPage() {
         {/* Auth card */}
         <div className="bg-bg-glass backdrop-blur-md border border-border rounded-2xl p-6 shadow-xl">
           <p className="text-[11px] font-semibold text-fg-tertiary uppercase tracking-widest mb-5">
-            {setupRequired ? 'Set up Riviamigo' : 'Sign in'}
+            {setupRequired ? 'Set up Odometrix' : 'Sign in'}
           </p>
           {search.password_changed === '1' && (
             <p role="status" className="mb-4 rounded-lg border border-status-positive/30 bg-status-positive/10 px-3 py-2 text-xs text-status-positive">
@@ -239,7 +239,7 @@ export function LoginPage() {
           )}
           {sessionCookieBlocked && (
             <p role="alert" className="mb-4 rounded-lg border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-xs text-status-warning">
-              This page is open over plain HTTP, so your browser can't keep you signed in and you'll be asked to sign in again about every 15 minutes. Open Riviamigo over HTTPS, or, on a trusted home network, ask the administrator to enable ALLOW_INSECURE_LAN_HTTP_AUTH.
+              This page is open over plain HTTP, so your browser can't keep you signed in and you'll be asked to sign in again about every 15 minutes. Open Odometrix over HTTPS, or, on a trusted home network, ask the administrator to enable ALLOW_INSECURE_LAN_HTTP_AUTH.
             </p>
           )}
           {search.error && (

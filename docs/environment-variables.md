@@ -1,6 +1,6 @@
 ---
 title: Environment variables
-description: Complete reference for Riviamigo production, Compose, development, and frontend environment variables.
+description: Complete reference for Odometrix production, Compose, development, and frontend environment variables.
 slug: /reference/environment-variables/
 sidebar_label: Environment variables
 ---
@@ -50,7 +50,7 @@ Most installations need only `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `ALLOWED
 | `RIVIAMIGO_ENV` | `production` | Enables production configuration validation. Use `development` only for local development. |
 | `PORT` | `3001` | Internal API listener port. The unified production nginx expects `3001`. |
 | `RUST_LOG` | `info,tower_http=warn` | Rust tracing filter. Structured `[riviamigo][LEVEL]` key-value logs are written to stdout. `info` is the quiet default; use `riviamigo_api=debug,info` for the decision trail and `riviamigo_api=trace,info` for per-frame detail. See [Logging conventions](./architecture/logging.md). |
-| `TZ` | UTC | Docker/container timezone used by nginx and other runtime processes. This does not control Riviamigo’s user-facing application timezone, which is configured in Settings → Units. |
+| `TZ` | UTC | Docker/container timezone used by nginx and other runtime processes. This does not control Odometrix’s user-facing application timezone, which is configured in Settings → Units. |
 | `COOKIE_INSECURE` | Unset; `true` in `compose/docker-compose.dev.yml` | Strict local-development-only boolean for non-Secure refresh cookies. `true` enables it in `RIVIAMIGO_ENV=development`; `false` keeps cookies Secure; production rejects the variable when explicitly set. It is required when the local/test browser origin is plain HTTP, otherwise refresh after a page reload can appear as a logout. Use `ALLOW_INSECURE_LAN_HTTP_AUTH=true` only for the separately documented trusted-LAN production exception. |
 | `RIVIAMIGO_RIVIAN_WORKERS_ENABLED` | `true` | Runs the background Rivian connection: live vehicle data, charge history sync, and artwork repair. Set `false` on a second server that holds a copy of the same data, such as a development copy of production, so two servers never poll one Rivian account. Pages still load recorded data. To pause a single vehicle instead, use its pause button in **Settings > Vehicles**. |
 | `VEHICLE_IMAGE_CACHE_DIR` | Platform cache directory; `/data/cache/riviamigo/vehicle-images` in the production image | Persistent local artwork mirror. Standard Compose does not need to set it. |
@@ -124,9 +124,9 @@ and password login on. Automatic SSO starts are off by default.
 | `RIVIAMIGO_OIDC_CLIENT_ID` | Database/unset | Confidential OIDC client identifier. |
 | `RIVIAMIGO_OIDC_CLIENT_SECRET` | Database/unset | Client secret override. Mutually exclusive with `_FILE`; never returned by the API. |
 | `RIVIAMIGO_OIDC_CLIENT_SECRET_FILE` | Unset | Optional overlay-only path to a mounted file containing the client secret. Mutually exclusive with the direct secret variable; the standard Compose file does not mount this path, so setting it without the overlay fails startup. The supplied OIDC secret Compose overlay sets it automatically. |
-| `RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE` | Unset | Optional overlay-only host file consumed by `compose/docker-compose.oidc-secret.yml`. Compose also passes this non-secret path through the shared dotenv environment, but Riviamigo does not read it; setting it without the overlay is inert. |
+| `RIVIAMIGO_OIDC_CLIENT_SECRET_SOURCE` | Unset | Optional overlay-only host file consumed by `compose/docker-compose.oidc-secret.yml`. Compose also passes this non-secret path through the shared dotenv environment, but Odometrix does not read it; setting it without the overlay is inert. |
 | `RIVIAMIGO_OIDC_BUTTON_LABEL` | `Sign in with SSO` | Text shown on the SSO button. |
-| `RIVIAMIGO_OIDC_SCOPES` | `openid email profile` | Space-separated provider scopes. `openid` is mandatory; Riviamigo rejects or hides an OIDC configuration that omits it. |
+| `RIVIAMIGO_OIDC_SCOPES` | `openid email profile` | Space-separated provider scopes. `openid` is mandatory; Odometrix rejects or hides an OIDC configuration that omits it. |
 | `RIVIAMIGO_OIDC_TOKEN_AUTH_METHOD` | `auto` | Token endpoint authentication: `auto`, `client_secret_basic`, or `client_secret_post`. |
 | `RIVIAMIGO_OIDC_AUTO_SIGNUP` | Database/default `false` | Permit a qualifying new OIDC identity to create a basic user. |
 | `RIVIAMIGO_OIDC_AUTO_LINK_VERIFIED_EMAIL` | Database/default `false` | Permit a verified provider email to link to one matching existing account. With no domain or extra claim restriction, any verified email domain from this provider qualifies. |
@@ -157,7 +157,7 @@ The setup endpoint reports whether a proof is required and available, but never
 reveals its source or value. An unclaimed production installation without a
 configured proof remains healthy but refuses registration.
 
-Generated application keys live in PostgreSQL, but Riviamigo recovery packages
+Generated application keys live in PostgreSQL, but Odometrix recovery packages
 exclude them. Restore generates fresh keys unless the complete external trio is
 configured; provider credentials and sessions must be recreated. This is an
 explicitly accepted **P2 shared-fate risk**: compromise of the live database can

@@ -1,11 +1,11 @@
 ---
-title: Riviamigo Metrics Reference
+title: Odometrix Metrics Reference
 description: Review metric definitions, units, sources, availability, and parity goals.
 slug: /reference/metrics/
 sidebar_label: Metrics
 ---
 
-# Riviamigo Metrics Reference
+# Odometrix Metrics Reference
 
 Compiled from Teslamate (open-source, most comprehensive), Tessie, and Rivian Roamer.
 Used to ensure full parity with the best-in-class EV trackers.

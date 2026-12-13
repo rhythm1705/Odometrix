@@ -1,6 +1,6 @@
 ---
 title: Configuration
-description: Configure the minimal production values and optional Riviamigo settings.
+description: Configure the minimal production values and optional Odometrix settings.
 slug: /getting-started/configuration/
 ---
 
@@ -18,9 +18,9 @@ Set these before starting `compose/docker-compose.yml`:
 - `REDIS_PASSWORD` — a separate strong password.
 - `ALLOWED_ORIGINS` — the exact public HTTPS origin used by your authenticated gateway, such as `https://riviamigo.example.net`.
 
-Riviamigo defaults to production mode; no production flag is required in `.env`.
+Odometrix defaults to production mode; no production flag is required in `.env`.
 
-On first startup, Riviamigo generates its JWT signing pair and age encryption
+On first startup, Odometrix generates its JWT signing pair and age encryption
 identity and stores them in PostgreSQL. They therefore survive normal restarts
 and recovery-package restores. This database-key arrangement is an explicitly
 accepted **P2 shared-fate risk**: database loss or compromise can also affect

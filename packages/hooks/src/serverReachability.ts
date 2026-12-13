@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /**
- * Whether the Riviamigo server answered recently.
+ * Whether the Odometrix server answered recently.
  *
  * The transport reports every response and every connection failure here, so
  * the app can tell "signed out" apart from "the server is unreachable" and
@@ -12,7 +12,7 @@ interface ServerReachabilityState {
   /** Epoch ms of the failure that marked the server unreachable. */
   unreachableSince: number | null;
   /**
-   * A gateway in front of Riviamigo (Cloudflare Access, Authentik, ...) is
+   * A gateway in front of Odometrix (Cloudflare Access, Authentik, ...) is
    * asking the user to sign in again; only a full page load can show it.
    */
   gatewaySignInRequired: boolean;
@@ -55,7 +55,7 @@ const GATEWAY_UNAVAILABLE_STATUSES = new Set([502, 503, 520, 521, 522, 523, 530]
 const GATEWAY_TIMEOUT_STATUSES = new Set([504, 524]);
 
 /**
- * Whether a body is the Riviamigo API's own error envelope. The API also
+ * Whether a body is the Odometrix API's own error envelope. The API also
  * returns 502/503/504 (for example when Rivian is unavailable); those come
  * from a reachable server reporting an upstream problem.
  */
@@ -99,7 +99,7 @@ export function isServerUnreachableError(error: unknown, options: { includeTimeo
  * Result of a reachability probe.
  * - `reachable`: the API answered.
  * - `unreachable`: no connection, a gateway outage, or no answer in time.
- * - `reauthenticate`: a gateway in front of Riviamigo (Cloudflare Access,
+ * - `reauthenticate`: a gateway in front of Odometrix (Cloudflare Access,
  *   Authentik, ...) wants the user to sign in again; only a full page load
  *   can show its sign-in page.
  */

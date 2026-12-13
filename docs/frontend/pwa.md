@@ -1,8 +1,8 @@
 # Installable app and offline browsing
 
-Riviamigo ships as an installable progressive web app (PWA). This page covers
+Odometrix ships as an installable progressive web app (PWA). This page covers
 how it is built and the rules that keep it safe to change. The user-facing
-guide is [Install Riviamigo as an app](../guides/install-app.md).
+guide is [Install Odometrix as an app](../guides/install-app.md).
 
 ## Pieces
 
@@ -124,7 +124,7 @@ that cache; it does not add a second store.
    during the outage.
 5. The probe bypasses the client rate-limit cooldown, times out after 10 s, and
    does not follow redirects. A redirect, 401, or 403 from this public
-   endpoint means a gateway in front of Riviamigo wants the user to sign in
+   endpoint means a gateway in front of Odometrix wants the user to sign in
    again, which only a full page load can show. A live session may hold unsaved
    edits, so the status banner asks the user to reload. Read-only offline
    browsing reloads by itself, at most once every two minutes per tab so a

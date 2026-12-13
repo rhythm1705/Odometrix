@@ -14,7 +14,7 @@ function needsProbe(): boolean {
 }
 
 /**
- * A gateway in front of Riviamigo wants the user to sign in again, and only a
+ * A gateway in front of Odometrix wants the user to sign in again, and only a
  * full navigation can show its sign-in page. Offline browsing is read-only,
  * so it reloads straight away (at most once per cooldown, so a gateway that
  * keeps rejecting background requests cannot cause a loop). A live session

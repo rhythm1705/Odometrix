@@ -2,11 +2,11 @@
 
 ## Deployment posture
 
-Riviamigo is not approved for direct Internet exposure. Production Compose binds
+Odometrix is not approved for direct Internet exposure. Production Compose binds
 the application behind a host firewall and authenticated gateway, and every shared deployment must place
 an authenticated tunnel or identity-aware reverse proxy in front of it. The
 outer gateway owns public TLS, certificate renewal, identity enforcement, and
-Internet-facing rate limits; Riviamigo login remains required behind it.
+Internet-facing rate limits; Odometrix login remains required behind it.
 
 See the [secure deployment runbook](./runbooks/secure-deployment.md) for the
 required gateway contract and verification steps.
@@ -15,7 +15,7 @@ The current internal audit evidence and release requirements are tracked in
 [`docs/security-audit.md`](./security-audit.md).
 
 Sensitive vulnerability reports must use the repository's [private GitHub
-Security Advisory flow](https://github.com/bballdavis/Riviamigo/security/advisories/new).
+Security Advisory flow](https://github.com/rhythm1705/Odometrix/security/advisories/new).
 Do not publish credentials, exploit details, production data, live telemetry, or
 precise vehicle locations in public issues.
 
@@ -129,7 +129,7 @@ removed automatically; only a durable restore handoff retains its package.
 
 ## Rate Limiting
 
-- Riviamigo applies class-specific auth, read, write, and heavy-read limits
+- Odometrix applies class-specific auth, read, write, and heavy-read limits
 - The authenticated outer gateway must apply its own client-facing limits
 - The internal origin does not trust arbitrary forwarded client-IP headers
 

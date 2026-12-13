@@ -1,7 +1,7 @@
-# Riviamigo production-test clone and dev-upgrade harness
+# Odometrix production-test clone and dev-upgrade harness
 
-This runbook owns Riviamigo's portable, disposable production-package test. It
-restores a verified Riviamigo `.rma.tar.gz` package into isolated test storage,
+This runbook owns Odometrix's portable, disposable production-package test. It
+restores a verified Odometrix `.rma.tar.gz` package into isolated test storage,
 starts an immutable baseline image, and optionally upgrades only that clone to
 an immutable development image.
 
@@ -17,7 +17,7 @@ variables.
 - The test project and root are clearly labelled as test-only.
 - The production root and port are supplied only as safety boundaries; the test
   root and port must differ.
-- Riviamigo images are immutable digest-qualified references. `latest` is rejected.
+- Odometrix images are immutable digest-qualified references. `latest` is rejected.
 - Credentials and environment files remain host-local and outside source
   control, Forgejo, command arguments, and logs.
 - Rollback recreates disposable storage from the preserved package. It never
@@ -70,14 +70,14 @@ images are all required configuration. The procedure passes only non-secret
 paths and provenance values; credentials remain in the host-local env file.
 
 Create the private test GitOps repository as
-`<forgejo-owner>/Riviamigo-prod-test` (or another clearly test-labelled
-Riviamigo name). Its tracked files are the isolated Compose contract,
+`<forgejo-owner>/Odometrix-prod-test` (or another clearly test-labelled
+Odometrix name). Its tracked files are the isolated Compose contract,
 non-secret runtime settings, `deployment.lock`, and rollback instructions.
 
 ## Test stack requirements
 
-The isolated Compose contract contains the unified Riviamigo app, TimescaleDB,
-and Redis for current images. The Riviamigo restore agent runs as a one-off
+The isolated Compose contract contains the unified Odometrix app, TimescaleDB,
+and Redis for current images. The Odometrix restore agent runs as a one-off
 restore command, not a long-lived service. The contract must use a test-only
 internal network and storage, must not mount production data or secrets, and
 must not include production ports, routes, Traefik labels, network names, or

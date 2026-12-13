@@ -1,11 +1,11 @@
 ---
-title: Install Riviamigo
-description: Bring up the standard private Riviamigo Compose stack and create the first owner.
+title: Install Odometrix
+description: Bring up the standard private Odometrix Compose stack and create the first owner.
 slug: /getting-started/install/
-sidebar_label: Install Riviamigo
+sidebar_label: Install Odometrix
 ---
 
-# Install Riviamigo
+# Install Odometrix
 
 This is the quick, self-hosted path—not the developer environment. It pulls published images through the standard Compose stack in [`compose/`](../../compose/).
 
@@ -13,13 +13,13 @@ This is the quick, self-hosted path—not the developer environment. It pulls pu
 
 You will need Docker Compose v2, Git, and a trusted host. Read the [prerequisites](./prerequisites.md) first, especially if the instance will be reachable away from home.
 
-## Bring up Riviamigo
+## Bring up Odometrix
 
 1. Clone the repository and enter it:
 
    ```bash
-   git clone https://github.com/bballdavis/Riviamigo.git
-   cd Riviamigo
+   git clone https://github.com/rhythm1705/Odometrix.git
+   cd Odometrix
    ```
 
 2. Create a `.env` file. The compact Compose template contains only the values a standard install needs; set each placeholder as described in [configuration](./configuration.md). Do not commit this file.

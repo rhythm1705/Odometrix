@@ -22,7 +22,7 @@ const COLLECTIONS = [
   { id: 'tabler', label: 'Tabler' },
 ];
 
-// Catalog searches and icon loads go through Riviamigo's proxy; see
+// Catalog searches and icon loads go through Odometrix's proxy; see
 // `icons/AppIcon.tsx`, which configures Iconify before any icon renders.
 
 function loadRecent(): string[] {

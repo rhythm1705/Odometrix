@@ -2,7 +2,7 @@ import React from 'react';
 import { Icon, _api, addAPIProvider, type IconProps } from '@iconify/react';
 import { api } from '@odometrix/hooks';
 
-// Every Iconify icon in the app loads through Riviamigo's authenticated
+// Every Iconify icon in the app loads through Odometrix's authenticated
 // same-origin proxy; the API owns the provider policy and strips browser
 // identity. This runs when the module is first imported, before any icon can
 // render, so pages that never load the dashboard editor still get icons.

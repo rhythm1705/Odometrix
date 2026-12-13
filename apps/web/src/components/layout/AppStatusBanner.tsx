@@ -81,8 +81,8 @@ export function AppStatusBanner() {
       <Banner
         tone="warning"
         icon={<LogIn className="h-4 w-4" />}
-        title="Sign in again to reach Riviamigo"
-        message="The sign-in for the gateway in front of Riviamigo has expired. Reload to sign in again. Unsaved changes on this page will be lost."
+        title="Sign in again to reach Odometrix"
+        message="The sign-in for the gateway in front of Odometrix has expired. Reload to sign in again. Unsaved changes on this page will be lost."
         action={(
           <Button
             type="button"
@@ -103,7 +103,7 @@ export function AppStatusBanner() {
       <Banner
         tone="warning"
         icon={<CloudOff className="h-4 w-4" />}
-        title={browserOnline ? 'Can’t reach the Riviamigo server' : 'You’re offline'}
+        title={browserOnline ? 'Can’t reach the Odometrix server' : 'You’re offline'}
         message="Showing data saved on this device. Pages you haven’t opened recently and changes are unavailable until the connection returns."
         action={(
           <Button
@@ -129,7 +129,7 @@ export function AppStatusBanner() {
       <Banner
         tone="info"
         icon={<Sparkles className="h-4 w-4" />}
-        title="A new version of Riviamigo is ready"
+        title="A new version of Odometrix is ready"
         message="Reload to start using it. Unsaved changes on this page will be lost."
         action={(
           <Button

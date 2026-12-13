@@ -64,7 +64,7 @@ Use these entrypoints in this order:
 
 ## Documentation System
 
-Repo docs are canonical. The [Riviamigo documentation site](https://riviamigo.com/) is built directly from `docs/` and published to GitHub Pages after relevant changes reach `main`.
+Repo docs are canonical. The [Odometrix documentation site](https://odometrix.app/) is built directly from `docs/` and published to GitHub Pages after relevant changes reach `main`.
 
 ### Doc ownership
 

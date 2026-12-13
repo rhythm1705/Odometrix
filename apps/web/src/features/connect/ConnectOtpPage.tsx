@@ -68,7 +68,7 @@ export function ConnectOtpContent() {
       setSuccessVehicleId(refreshVehicleId);
       setSuccessVehicleName(formatVehicleName(matchingVehicle));
       setSuccessWaitingMessage(refreshed.telemetry_status !== 'connected'
-        ? refreshed.telemetry_error ?? 'Credentials were refreshed. Riviamigo is still waiting for vehicle data and will keep retrying.'
+        ? refreshed.telemetry_error ?? 'Credentials were refreshed. Odometrix is still waiting for vehicle data and will keep retrying.'
         : null);
       setVehicles([]);
       return;

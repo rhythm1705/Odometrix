@@ -1,11 +1,11 @@
 ---
 title: Theme architecture
-description: Registry, runtime, persistence, chart colors, assets, and extension rules for Riviamigo themes.
+description: Registry, runtime, persistence, chart colors, assets, and extension rules for Odometrix themes.
 ---
 
 # Theme architecture
 
-Riviamigo themes are account-backed, versioned color systems. Appearance mode
+Odometrix themes are account-backed, versioned color systems. Appearance mode
 (`light`, `dark`, or `system`) is independent from the selected built-in or
 custom theme revision. Browser storage is never authoritative.
 

@@ -105,7 +105,7 @@ export function buildAvailabilityTooltip(
     return `${label} is showing the last known value from ${formatDateTimeShort(availability.lastSeenAt)} because the latest vehicle event did not include a new reading.`;
   }
   if (availability.availability === 'never_seen') {
-    return `${label} is unavailable because Riviamigo has not stored a reading for this field yet. This may mean the vehicle has not emitted it or Rivian does not expose it for this model.`;
+    return `${label} is unavailable because Odometrix has not stored a reading for this field yet. This may mean the vehicle has not emitted it or Rivian does not expose it for this model.`;
   }
   return null;
 }

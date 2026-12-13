@@ -7,7 +7,7 @@ changes the requirements in this runbook.
 
 ## Supported exposure model
 
-Riviamigo is not approved for direct Internet exposure. The standard production
+Odometrix is not approved for direct Internet exposure. The standard production
 Compose stack publishes its web origin on port `8080` using normal Docker host
 publication bound to `127.0.0.1` by default; `RIVIAMIGO_HOST_BIND_ADDRESS`
 requires an explicit override for network sharing. It runs the app as UID/GID `1001`, with a read-only root filesystem, all Linux
@@ -24,20 +24,20 @@ without an access policy is not sufficient. A non-loopback bind requires both
 Internet exposure pattern.
 
 The outer gateway must terminate public HTTPS, require an identity policy, and
-forward normal HTTP and WebSocket traffic to `http://localhost:8080`. Riviamigo
+forward normal HTTP and WebSocket traffic to `http://localhost:8080`. Odometrix
 login remains enabled behind that gateway. Cloudflare Tunnel with Access and
 Authentik in front of Caddy, Nginx, or Traefik are supported deployment shapes;
 the gateway itself is operated and patched by the self-hoster.
 
 ## Required production configuration
 
-- Riviamigo defaults to production mode; use `RIVIAMIGO_ENV=development` only for local development.
+- Odometrix defaults to production mode; use `RIVIAMIGO_ENV=development` only for local development.
 - Configure a 32-byte-or-longer production first-owner proof through exactly
   one of `RIVIAMIGO_SETUP_TOKEN` or `RIVIAMIGO_SETUP_TOKEN_FILE`. The setup
   endpoint reports availability but never reveals which source is used. Before
   a user exists, registration fails closed without a valid proof; after the
   first owner claims the instance, remove or rotate the bootstrap proof.
-- Let Riviamigo generate and persist its application keys in PostgreSQL, or
+- Let Odometrix generate and persist its application keys in PostgreSQL, or
   supply `JWT_SECRET`, `JWT_PUBLIC_KEY`, and `AGE_ENCRYPTION_KEY` together from
   a secret manager. Partial overrides fail startup. Database-persisted keys are
   an explicitly accepted P2 shared-fate risk; preserve PostgreSQL backups and,
@@ -80,11 +80,11 @@ users, and restore HTTPS as soon as possible.
 - Preserve `Host` and WebSocket upgrade headers. Do not log `Authorization` or
   `Sec-WebSocket-Protocol` headers.
 - Preserve live-status control frames and configure the gateway's websocket
-  idle/read timeout above 90 seconds. Riviamigo sends a keepalive every 30
+  idle/read timeout above 90 seconds. Odometrix sends a keepalive every 30
   seconds and the browser reconnects when it misses the 90-second liveness
   window.
 - Own public TLS, certificate renewal, Internet-facing rate limits, and any
-  trusted-client-IP policy. The internal Riviamigo origin intentionally does
+  trusted-client-IP policy. The internal Odometrix origin intentionally does
   not trust arbitrary forwarded client IP headers.
 - Restrict direct host access to port 8080 with host firewall rules.
 
@@ -127,8 +127,8 @@ See the [Nginx command-line options](https://nginx.org/en/docs/switches.html) an
    `RIVIAMIGO_HOST_BIND_ADDRESS` and `RIVIAMIGO_ORIGIN_PORT` values, with no
    database or Redis port.
 2. Start the stack and check `curl http://localhost:8080/health` locally.
-3. Confirm external access is denied by the gateway before reaching Riviamigo,
-   then authenticate through the gateway and sign in to Riviamigo.
+3. Confirm external access is denied by the gateway before reaching Odometrix,
+   then authenticate through the gateway and sign in to Odometrix.
 4. Confirm `docker compose --env-file .env -f compose/docker-compose.yml ps` shows no host
    mapping for the internal API listener, TimescaleDB, or Redis.
 5. Run `pnpm docs:check` and the security test suite before upgrading a shared

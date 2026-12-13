@@ -6,7 +6,7 @@ slug: /reference/dashboard-data-map/
 
 # Dashboard data map
 
-This document tracks what the dashboards need, what TeslaMate-style EV logging commonly shows, what Rivian appears to expose, and what Riviamigo currently stores.
+This document tracks what the dashboards need, what TeslaMate-style EV logging commonly shows, what Rivian appears to expose, and what Odometrix currently stores.
 
 Sources:
 
@@ -75,7 +75,7 @@ it is still present in the catalog.
 
 TeslaMate-style dashboards generally cover these data families:
 
-| Family | Example metrics | Rivian candidate fields | Riviamigo status |
+| Family | Example metrics | Rivian candidate fields | Odometrix status |
 | --- | --- | --- | --- |
 | Live battery | SoC, rated/estimated range, charge limit, usable capacity, cell chemistry | `batteryLevel`, `distanceToEmpty`, `batteryLimit`, `batteryCapacity`, `batteryCellType` | Live state is captured and surfaced; `batteryCellType` is persisted from the vehicle-state WebSocket rather than a startup-only HTTP query. |
 | Location and motion | latitude, longitude, speed, altitude, heading, odometer | `gnssLocation`, `gnssSpeed`, `gnssAltitude`, `gnssBearing`, `vehicleMileage`; Parallax `dynamics.vehicle.gnss` speed, bearing, and fix time | Captured; odometer converted from meters to miles. Parallax GNSS speed (m/s) and bearing fill speed and heading where legacy sends none (R2). |
@@ -93,7 +93,7 @@ The authenticated artwork endpoint uses `200` only for a validated local mirror.
 
 The HASS integration is the current executable reference for entity parity.
 
-| Area | HASS fields / behavior | Riviamigo path |
+| Area | HASS fields / behavior | Odometrix path |
 | --- | --- | --- |
 | Tire pressure | `tirePressureFrontLeft`, `tirePressureFrontRight`, `tirePressureRearLeft`, `tirePressureRearRight`; HASS declares unit as BAR. | Convert BAR -> PSI in `apps/api/src/ingestion/parser.rs` before storing in `timeseries.telemetry.tire_*_psi`. |
 | Tire status | `tirePressureStatusFrontLeft`, `tirePressureStatusFrontRight`, `tirePressureStatusRearLeft`, `tirePressureStatusRearRight`; validity fields are `tirePressureStatusValid*`. | Status stored in `timeseries.telemetry.tire_*_status`; validity fields still need schema/parser coverage. |
@@ -102,7 +102,7 @@ The HASS integration is the current executable reference for entity parity.
 | Locks | Aggregate locked state is true only when none of HASS `LOCK_STATE_ENTITIES` are `unlocked`. | Every lock boolean is stored. The Vehicle Overview's padlock applies the HASS rule in the client (`resolveVehicleLocks`), counting only the locks the model has, because a vehicle also reports locks for parts it lacks (an R1S sends tonneau and side-bin locks). The API's `doors_locked` field, shown by the Doors stat, still covers the four doors only. |
 | Closures | Aggregate closure state checks doors plus frunk/liftgate/side bins/tailgate/tonneau for `open`. | Door/frunk/liftgate/tailgate closure booleans stored now; windows/side bins/tonneau next. |
 | Software | HASS update entity compares current/available versions and treats `0.0.0` available as current; `otaStatus` `Idle` is not a user-facing drive/charging state. | UI maps no available version or equal version to "Up to date"; raw OTA fields remain in status/raw data. |
-| Images | HASS calls `getVehicleMobileImages` through `get_vehicle_images(extension="png", resolution="@3x", vehicle_version="3")` for cel and version `2` for photo; image entities use `size == "large"`. | Riviamigo now requests both style versions, caches image rows, and normalizes placement/design for UI lookup. |
+| Images | HASS calls `getVehicleMobileImages` through `get_vehicle_images(extension="png", resolution="@3x", vehicle_version="3")` for cel and version `2` for photo; image entities use `size == "large"`. | Odometrix now requests both style versions, caches image rows, and normalizes placement/design for UI lookup. |
 
 ## Next acquisition batches
 

@@ -56,7 +56,7 @@ export function ParkedEnergyPanel({
             <Badge variant="accent">Rivian reported</Badge>
           </div>
           <p className="mt-1 text-xs text-fg-tertiary">
-            Vehicle-reported energy use by system. This is separate from Riviamigo&apos;s battery-change estimate below.
+            Vehicle-reported energy use by system. This is separate from Odometrix&apos;s battery-change estimate below.
           </p>
         </div>
         <div className="flex max-w-full shrink-0 gap-1 overflow-x-auto rounded-lg border border-border bg-bg-elevated p-1">

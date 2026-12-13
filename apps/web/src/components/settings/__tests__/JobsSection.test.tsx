@@ -65,7 +65,7 @@ const cleanup = job({
 const recovery = job({
   kind: 'recover_missed_charge_sessions',
   title: 'Recover missed charging sessions',
-  description: 'Adds charging sessions that telemetry shows but Riviamigo never recorded.',
+  description: 'Adds charging sessions that telemetry shows but Odometrix never recorded.',
 });
 
 function vehicle(id: string, name: string, role: Vehicle['membership_role'] = 'owner'): Vehicle {

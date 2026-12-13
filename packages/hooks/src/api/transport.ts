@@ -1,4 +1,4 @@
-// Thin typed wrapper around the Riviamigo REST API.
+// Thin typed wrapper around the Odometrix REST API.
 
 import type {
   Vehicle,
@@ -668,7 +668,7 @@ export class AuthenticatedTransport {
       else if (gatewayFailure === null) reportServerReachable();
       const err: ApiError = apiEnvelope ?? (
         gatewayFailure === 'unavailable'
-          ? { code: 'SERVER_UNAVAILABLE', message: 'The Riviamigo server is unavailable. It may be restarting.' }
+          ? { code: 'SERVER_UNAVAILABLE', message: 'The Odometrix server is unavailable. It may be restarting.' }
           : gatewayFailure === 'timeout'
             ? { code: GATEWAY_TIMEOUT_CODE, message: 'The server took too long to answer. Please retry.' }
             : { code: 'unknown', message: res.statusText }
@@ -1253,7 +1253,7 @@ export class AuthenticatedTransport {
       request.open('POST', `${getBase()}/v1/admin/backups/imports`);
       request.withCredentials = true;
       request.setRequestHeader('Content-Type', file.type || 'application/gzip');
-      request.setRequestHeader('X-Riviamigo-File-Name', file.name.replace(/[^a-zA-Z0-9._-]/g, '_'));
+      request.setRequestHeader('X-Odometrix-File-Name', file.name.replace(/[^a-zA-Z0-9._-]/g, '_'));
       if (this.accessToken) request.setRequestHeader('Authorization', `Bearer ${this.accessToken}`);
       request.upload.onprogress = (event) =>
         onProgress?.(event.loaded, event.lengthComputable ? event.total : file.size);
@@ -1296,7 +1296,7 @@ export class AuthenticatedTransport {
 
   async getRestoreJob(jobId: string, capabilityToken: string): Promise<RestoreJob> {
     const response = await fetch(`${getBase()}/v1/restore-runtime/jobs/${jobId}`, {
-      headers: { 'X-Riviamigo-Restore-Token': capabilityToken },
+      headers: { 'X-Odometrix-Restore-Token': capabilityToken },
       credentials: 'same-origin',
     });
     if (!response.ok) throw new Error(`Restore status is unavailable (${response.status}).`);

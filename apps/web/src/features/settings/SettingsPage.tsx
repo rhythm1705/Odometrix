@@ -126,9 +126,9 @@ function DashboardSettingsSection({
               How dashboard defaults and personal copies work
             </summary>
             <div className="grid gap-2 border-t border-border px-3 py-3 text-sm text-fg-secondary">
-              <p><strong className="text-fg">System defaults</strong> are shared within this Riviamigo installation. Admin edits affect users who have not customized that page.</p>
+              <p><strong className="text-fg">System defaults</strong> are shared within this Odometrix installation. Admin edits affect users who have not customized that page.</p>
               <p><strong className="text-fg">My dashboards</strong> are private to your account. A personal copy with the same page name is active for you and takes precedence without changing the system default.</p>
-              <p><strong className="text-fg">Customize</strong> creates that personal copy. <strong className="text-fg">Reset to default</strong> removes it, while <strong className="text-fg">Restore bundled</strong> returns a system dashboard to the version shipped with Riviamigo.</p>
+              <p><strong className="text-fg">Customize</strong> creates that personal copy. <strong className="text-fg">Reset to default</strong> removes it, while <strong className="text-fg">Restore bundled</strong> returns a system dashboard to the version shipped with Odometrix.</p>
             </div>
           </details>
           <DashboardEditButtonPreference

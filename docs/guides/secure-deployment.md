@@ -1,6 +1,6 @@
 ---
 title: Secure deployment
-description: Keep Riviamigo behind an authenticated HTTPS gateway and off the public origin port.
+description: Keep Odometrix behind an authenticated HTTPS gateway and off the public origin port.
 slug: /operations/secure-remote-access/
 sidebar_label: Secure remote access
 ---
@@ -13,7 +13,7 @@ operator route into that runbook.
 
 ## Required boundary
 
-Riviamigo is not approved for direct Internet exposure. Standard Compose uses
+Odometrix is not approved for direct Internet exposure. Standard Compose uses
 normal host publication for port `8080`; set `RIVIAMIGO_HOST_BIND_ADDRESS` to
 the required host interface and use a host firewall. Put an authenticated
 tunnel or identity-aware reverse proxy in front of it; a tunnel without an
@@ -21,17 +21,17 @@ access policy is not enough.
 
 Cloudflare Tunnel with Access and Authentik in front of Caddy, Nginx, or Traefik
 are suitable deployment patterns. The gateway terminates public HTTPS and
-requires identity before it forwards traffic to Riviamigo. Riviamigo login still
+requires identity before it forwards traffic to Odometrix. Odometrix login still
 applies after the gateway.
 
 ## Required configuration
 
-- Riviamigo defaults to production mode; set `RIVIAMIGO_ENV=development` only for local development.
+- Odometrix defaults to production mode; set `RIVIAMIGO_ENV=development` only for local development.
 - Set `ALLOWED_ORIGINS` to the exact public HTTPS URL.
 - Before the first production registration, configure one 32-byte-or-longer
   setup proof with `RIVIAMIGO_SETUP_TOKEN` or `RIVIAMIGO_SETUP_TOKEN_FILE`,
   then remove or rotate it after the owner is created.
-- Let Riviamigo generate and persist its application keys in PostgreSQL, or
+- Let Odometrix generate and persist its application keys in PostgreSQL, or
   supply `JWT_SECRET`, `JWT_PUBLIC_KEY`, and `AGE_ENCRYPTION_KEY` together
   through a secret manager. Partial overrides are rejected; preserve database
   backups or test the external secret-manager recovery path.
@@ -73,7 +73,7 @@ HTTPS when possible.
   explicit `ALLOW_PUBLIC_ORIGIN_BIND=true` opt-in and does not remove the
   gateway/firewall requirement.
 - The gateway must support WebSocket upgrades and forward to
-  `http://localhost:8080`. Riviamigo's live-status socket sends a lightweight
+  `http://localhost:8080`. Odometrix's live-status socket sends a lightweight
   application keepalive every 30 seconds; the gateway must pass those control
   frames and use an idle/read timeout comfortably above 90 seconds.
 - Preserve `Host` and `Sec-WebSocket-Protocol` for the live-status socket. The

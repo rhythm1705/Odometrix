@@ -133,7 +133,7 @@ export interface TripMapChartProps {
   className?: string;
   mapStyle?: MapStyleMode;
   mapStylePreference?: MapStylePreference;
-  /** Bearer token used only for Riviamigo's same-origin basemap proxy. */
+  /** Bearer token used only for Odometrix's same-origin basemap proxy. */
   accessToken?: string | null;
   /** Resolved basemap policy. UI never performs API requests. */
   basemapConfig?: BasemapConfig | null | undefined;

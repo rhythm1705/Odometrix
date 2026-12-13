@@ -4,7 +4,7 @@
 
 This is an internal source and deployment-configuration audit for the shareable
 release. It is not an independent penetration test or a security certification.
-The release posture remains: do not expose Riviamigo directly to the Internet.
+The release posture remains: do not expose Odometrix directly to the Internet.
 
 ## Reviewed evidence
 
@@ -41,7 +41,7 @@ The release posture remains: do not expose Riviamigo directly to the Internet.
   public HTTPS, WebSocket forwarding, patching, and client-facing rate limits.
 - OIDC SSO is an optional native application login path configured under
   **Settings > Authentication**. The gateway remains an additive boundary;
-  Riviamigo application login is still required. Provider role mapping,
+  Odometrix application login is still required. Provider role mapping,
   multiple providers, SCIM, and provider logout are not implemented.
 - OIDC settings are field-overridable from the environment for recovery. Client
   secrets are write-only and excluded from recovery packages; identity mappings
@@ -55,7 +55,7 @@ The release posture remains: do not expose Riviamigo directly to the Internet.
 - Application signing/encryption keys may be persisted in PostgreSQL when the
   complete external key trio is omitted. This is an explicitly accepted P2
   shared-fate risk: database compromise or loss can affect both state and
-  locally generated keys. Riviamigo recovery packages exclude keys and
+  locally generated keys. Odometrix recovery packages exclude keys and
   credentials, and restore generates fresh keys unless the complete external
   trio is configured. Tested application recovery is required; a secret manager
   supplying all three keys is the optional separate-custody path.
@@ -73,12 +73,12 @@ The release posture remains: do not expose Riviamigo directly to the Internet.
 - Gitleaks suppressions remain exact commit/path/rule/line fingerprints in
   `.gitleaksignore`. The OIDC security run surfaced two historical false
   positives: a `JWT_PUBLIC_KEY` placeholder in a [removed environment-variable
-  draft](https://github.com/bballdavis/Riviamigo/commit/22c9a5b558e54f19dc5b56cfeed54f0767b097a1)
+  draft](https://github.com/rhythm1705/Odometrix/commit/22c9a5b558e54f19dc5b56cfeed54f0767b097a1)
   and the `13-API-Keys.md` documentation-manifest filename in an [older
-  script](https://github.com/bballdavis/Riviamigo/commit/97933a8cbffbc0b6ea327e90829ff7b20f8f0d1f).
+  script](https://github.com/rhythm1705/Odometrix/commit/97933a8cbffbc0b6ea327e90829ff7b20f8f0d1f).
   The first line contains no key value; the second is a path string. These
   entries do not suppress current OIDC files. The release maintainer will
-  review them by 2026-12-31 against the [Gitleaks run report](https://github.com/bballdavis/Riviamigo/actions/runs/36056391392)
+  review them by 2026-12-31 against the [Gitleaks run report](https://github.com/rhythm1705/Odometrix/actions/runs/36056391392)
   and remove them if source history is rewritten or the scanner no longer
   reports those exact lines.
 - `RUSTSEC-2023-0071` is temporarily ignored for `openidconnect`'s transitive

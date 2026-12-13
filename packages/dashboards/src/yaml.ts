@@ -5,7 +5,7 @@ import { sanitizeDashboardConfig } from './layout';
 import type { DashboardConfig, DashboardExport } from './schema';
 import { normalizeDashboardConfig } from './api';
 
-const YAML_HEADER = `# Riviamigo dashboard v${SCHEMA_VERSION}\n`;
+const YAML_HEADER = `# Odometrix dashboard v${SCHEMA_VERSION}\n`;
 
 export function exportDashboardYaml(config: DashboardConfig): string {
   const payload: DashboardExport = {

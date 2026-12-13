@@ -1,6 +1,6 @@
 # Chart architecture
 
-Riviamigo charts are first-class persisted resources. A database chart record owns server metadata and a versioned `ChartDefinitionV1` config, and that persisted definition is the runtime source of truth. The stable `slug` is the durable identity used by dashboard favorites, widget display overrides, exports, and assignments; the database UUID is only an internal record identity. Import and export use one versioned `.riviamigo-chart.json` envelope around this same validated record shape; the file is a portability mechanism, not a second runtime definition system.
+Odometrix charts are first-class persisted resources. A database chart record owns server metadata and a versioned `ChartDefinitionV1` config, and that persisted definition is the runtime source of truth. The stable `slug` is the durable identity used by dashboard favorites, widget display overrides, exports, and assignments; the database UUID is only an internal record identity. Import and export use one versioned `.riviamigo-chart.json` envelope around this same validated record shape; the file is a portability mechanism, not a second runtime definition system.
 
 ## Ownership and resolution
 

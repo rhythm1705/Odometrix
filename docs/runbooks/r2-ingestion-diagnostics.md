@@ -36,7 +36,7 @@ A capture file contains:
   sends its route, run a capture while it is navigating and look for a
   `navigation.navigation_service.trip_info` record with `navigation: route`. Body
   frames also list each closure or lock position with the field it maps to, or
-  `null` when Riviamigo does not know the position;
+  `null` when Odometrix does not know the position;
 - `parallax_connection` and `legacy_connection`: subscribe, close, and
   connection-renewal events for both Rivian streams;
 - `legacy_frame`: each legacy WebSocket update with every reported field, its
@@ -59,7 +59,7 @@ Captures never include coordinates, credentials, the VIN, the vehicle ID, or
 vehicle and account names. GNSS frames record only that a location was present.
 Rivian error messages and close reasons are free text that can name the
 vehicle, so `legacy_connection` events keep only their type, codes, and
-Riviamigo's own classification of them.
+Odometrix's own classification of them.
 
 To line up both streams, sort by `recorded_at` and compare each
 `parallax_envelope` `source_at` and `decoded` values with the `legacy_frame`

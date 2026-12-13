@@ -6,7 +6,7 @@ Use this file for short, durable process and documentation decisions that should
 
 ### Documentation system
 
-- `AGENTS.md` is the primary Codex/bootstrap document for Riviamigo.
+- `AGENTS.md` is the primary Codex/bootstrap document for Odometrix.
 - `CLAUDE.md` remains first-class, but acts as a companion guide rather than a competing source of truth.
 - Repo docs are canonical; the Docusaurus site renders the complete `docs/` tree and publishes relevant `main` commits to GitHub Pages.
 

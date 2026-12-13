@@ -112,7 +112,7 @@ describe('AppLayout sidebar collapse', () => {
     );
 
     const expandedLink = screen.getByRole('link', { name: /GitHub Releases/ });
-    expect(expandedLink).toHaveAttribute('href', 'https://github.com/bballdavis/Riviamigo/releases');
+    expect(expandedLink).toHaveAttribute('href', 'https://github.com/rhythm1705/Odometrix/releases');
     expect(expandedLink).toHaveAttribute('target', '_blank');
     expect(expandedLink).toHaveClass('text-status-warning');
     expect(screen.getByRole('button', { name: 'Open settings' }).parentElement).toContainElement(expandedLink);
@@ -134,7 +134,7 @@ describe('AppLayout sidebar collapse', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Navigation' }));
     const releases = sheet.getByRole('link', { name: 'New release 2026.10.1 available. View GitHub Releases' });
-    expect(releases).toHaveAttribute('href', 'https://github.com/bballdavis/Riviamigo/releases');
+    expect(releases).toHaveAttribute('href', 'https://github.com/rhythm1705/Odometrix/releases');
     expect(releases).toHaveAttribute('target', '_blank');
     expect(releases).toHaveClass('h-12', 'w-12');
     expect(releases.querySelector('svg')).toHaveClass('h-5', 'w-5');

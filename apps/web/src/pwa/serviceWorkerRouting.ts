@@ -1,5 +1,5 @@
 /**
- * Request routing rules for the Riviamigo service worker.
+ * Request routing rules for the Odometrix service worker.
  *
  * Kept free of DOM and worker globals so the same module is bundled into
  * `sw.js` and unit-tested in jsdom. The worker only ever serves the static

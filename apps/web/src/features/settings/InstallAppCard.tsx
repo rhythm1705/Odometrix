@@ -3,7 +3,7 @@ import { Download, Share, Smartphone } from 'lucide-react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@odometrix/ui/primitives';
 import { promptInstall, useInstallAvailability } from '../../pwa/installPrompt';
 
-/** Settings > Appearance: install Riviamigo as an app on this device. */
+/** Settings > Appearance: install Odometrix as an app on this device. */
 export function InstallAppCard() {
   const availability = useInstallAvailability();
   const [installing, setInstalling] = React.useState(false);
@@ -11,18 +11,18 @@ export function InstallAppCard() {
 
   let body: React.ReactNode;
   if (availability === 'installed') {
-    body = <p className="text-sm text-fg-secondary">Riviamigo is running as an installed app on this device.</p>;
+    body = <p className="text-sm text-fg-secondary">Odometrix is running as an installed app on this device.</p>;
   } else if (!secure) {
     body = (
       <p className="text-sm text-fg-secondary">
-        Installing needs a secure connection. Open Riviamigo through its HTTPS address to install it.
+        Installing needs a secure connection. Open Odometrix through its HTTPS address to install it.
       </p>
     );
   } else if (availability === 'prompt') {
     body = (
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-fg-secondary">
-          Open Riviamigo from your home screen or dock in its own window, without browser controls.
+          Open Odometrix from your home screen or dock in its own window, without browser controls.
         </p>
         <Button
           type="button"
@@ -38,7 +38,7 @@ export function InstallAppCard() {
             }
           }}
         >
-          Install Riviamigo
+          Install Odometrix
         </Button>
       </div>
     );

@@ -6,33 +6,33 @@ slug: /getting-started/rivian-account/
 
 # Rivian account setup
 
-After you create your Riviamigo owner account, open **Settings → Vehicles** and choose **Add Vehicle**.
+After you create your Odometrix owner account, open **Settings → Vehicles** and choose **Add Vehicle**.
 
 1. Enter the email address and password for your Rivian account.
 2. Complete the one-time passcode (OTP) Rivian sends through its normal authentication flow.
-3. Riviamigo encrypts the credentials at rest, saves the vehicle, and starts its
+3. Odometrix encrypts the credentials at rest, saves the vehicle, and starts its
    telemetry collector. The completion screen distinguishes that durable save
    from telemetry readiness.
 
-If Rivian rejects the email, password, or verification code, Riviamigo shows that specific correction beside the form. If the secure sign-in handoff expires before the vehicle is added, start again from the account step.
+If Rivian rejects the email, password, or verification code, Odometrix shows that specific correction beside the form. If the secure sign-in handoff expires before the vehicle is added, start again from the account step.
 
 The first update can take a little while, especially if the vehicle is asleep.
 You can open the dashboard while the collector starts. If startup reports that
 it needs attention, use the vehicle health details and app logs; successfully
-saving a vehicle does not require a container restart. Riviamigo uses Rivian's
+saving a vehicle does not require a container restart. Odometrix uses Rivian's
 unofficial API and WebSocket behavior, so upstream changes can occasionally
 require a project update.
 
 ## Vehicle generation and battery capacity
 
 In **Settings > Vehicles**, the R1 battery generation uses the vehicle's model
-year: 2025 and newer are Gen 2; earlier model years are Gen 1. Riviamigo
+year: 2025 and newer are Gen 2; earlier model years are Gen 1. Odometrix
 decodes the year from the vehicle's saved VIN each time Settings loads, so a
 vehicle with a valid VIN shows its year immediately after upgrading, without
 another Rivian request. R2 vehicles default to the R2 pack; model year does not
 select an R1 generation for them.
 
-Riviamigo saves the VIN when you add a vehicle and refreshes it when you renew
+Odometrix saves the VIN when you add a vehicle and refreshes it when you renew
 the Rivian connection or the collector starts, including for vehicles added
 before the VIN was captured. If the year is missing, let the collector connect
 successfully, then reload Settings. Removing and re-adding the vehicle is not
@@ -41,7 +41,7 @@ necessary. If the year remains unavailable, check the app logs for
 connected telemetry stream alone does not prove that account metadata was
 fetched successfully.
 
-If the model year is unavailable, Riviamigo uses a generation hint in the model
+If the model year is unavailable, Odometrix uses a generation hint in the model
 name or a matching saved battery-capacity preset, falling back to Gen 1 when
 neither is available.
 
@@ -54,7 +54,7 @@ whether the vehicle has a Standard, Large, or Max pack.
 
 ## Estimated connection renewal
 
-Riviamigo records the time of each complete Rivian sign-in and shows an
+Odometrix records the time of each complete Rivian sign-in and shows an
 estimated renewal date 180 days later. Starting seven days before that date,
 the sidebar and **Settings → Vehicles** recommend refreshing the Rivian login.
 The estimate is based on current behavior documented by unofficial Rivian
@@ -62,7 +62,7 @@ clients; Rivian does not publish a supported token-lifetime contract.
 
 This reminder is preventive, not a statement that the connection has already
 expired. A password change, account unlink, or Rivian-side revocation can still
-require an earlier sign-in. Riviamigo automatically renews the shorter-lived
+require an earlier sign-in. Odometrix automatically renews the shorter-lived
 CSRF and application-session pair without moving the 180-day estimate, but a
 complete Rivian account renewal remains a user-assisted flow.
 
@@ -70,13 +70,13 @@ Choose **Refresh Rivian login** on the vehicle card. Completion waits for the
 new credentials to be verified and for vehicle discovery to succeed. The
 sidebar, vehicle list, health state, and live telemetry connection then refresh
 without a browser reload. If credentials are saved but telemetry is still
-starting, Riviamigo keeps the new credentials and shows a recoverable waiting
+starting, Odometrix keeps the new credentials and shows a recoverable waiting
 state.
 
 ## Pausing data collection
 
 An owner or manager can pause the Rivian connection for one vehicle with the
-pause button on its card in **Settings → Vehicles**. While paused, Riviamigo
+pause button on its card in **Settings → Vehicles**. While paused, Odometrix
 stops live data, charge history sync, and artwork repair for that vehicle, and
 the card shows **Paused**. Recorded history stays available. The play button
 resumes collection. The choice is saved, so a paused vehicle stays paused after
@@ -107,6 +107,6 @@ see the
 - Watch the app logs with `docker compose --env-file .env -f compose/docker-compose.yml logs -f riviamigo`.
 - If authentication expires or is revoked, use **Refresh Rivian login** on the existing vehicle. Removing the vehicle is not required.
 - If an OTP does not arrive, confirm the phone number on the Rivian account and retry from Settings.
-- If the app reports temporary secure-session storage is unavailable, do not keep retrying Rivian credentials. Confirm the Riviamigo container is healthy, then inspect its logs for `secure session store unavailable`; this means the server cannot authenticate to or reach its Redis session store.
+- If the app reports temporary secure-session storage is unavailable, do not keep retrying Rivian credentials. Confirm the Odometrix container is healthy, then inspect its logs for `secure session store unavailable`; this means the server cannot authenticate to or reach its Redis session store.
 
 Rivian requests carry the information necessary to authenticate and collect vehicle data. See [privacy](../privacy.md) for the wider data-flow picture.

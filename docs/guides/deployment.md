@@ -1,13 +1,13 @@
 ---
 title: Deployment and updates
-description: Deploy, update, inspect, stop, and recover the standard Riviamigo stack.
+description: Deploy, update, inspect, stop, and recover the standard Odometrix stack.
 slug: /operations/deployment-and-updates/
 sidebar_label: Deployment and updates
 ---
 
 # Deployment and updates
 
-The standard self-hosted stack runs TimescaleDB, Redis, and one unified Riviamigo container containing the API, web app, nginx origin, and backup tools. Only the unified app is published to the host, on port `8080` by default. Set `RIVIAMIGO_HOST_BIND_ADDRESS` when a specific host interface is required.
+The standard self-hosted stack runs TimescaleDB, Redis, and one unified Odometrix container containing the API, web app, nginx origin, and backup tools. Only the unified app is published to the host, on port `8080` by default. Set `RIVIAMIGO_HOST_BIND_ADDRESS` when a specific host interface is required.
 
 Place an authenticated HTTPS tunnel or identity-aware reverse proxy in front of the app and restrict direct port `8080` access with your host firewall. Never publish the API listener, database, or Redis directly.
 
@@ -113,9 +113,9 @@ carries a window of older releases (the 2.32.2 image goes back to 2.23.0), so
 skipping several image releases without updating can leave a database that no
 longer loads.
 
-To finish the update by hand, stop Riviamigo so none of its connections keeps
+To finish the update by hand, stop Odometrix so none of its connections keeps
 the old library loaded, run the update as the first command of a fresh `psql -X`
-session, then start Riviamigo again:
+session, then start Odometrix again:
 
 ```bash
 docker compose --env-file .env -f compose/docker-compose.yml stop riviamigo

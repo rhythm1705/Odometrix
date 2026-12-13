@@ -1,6 +1,6 @@
 # Frontend Error Observability
 
-Riviamigo reports actionable browser failures through one local diagnostic seam.
+Odometrix reports actionable browser failures through one local diagnostic seam.
 The browser does not send product analytics or diagnostic payloads to a remote
 service. The same seam also provides leveled `clientLog` output that follows
 the ladder in [Logging Conventions](./logging.md#browser-logging); this page

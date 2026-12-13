@@ -1,4 +1,4 @@
-/** Original Riviamigo RAD vector masters. No fonts, images, or external references. */
+/** Original Odometrix RAD vector masters. No fonts, images, or external references. */
 const gold = '#FFB000';
 const red = '#E34427';
 const teal = '#087F83';
@@ -46,11 +46,11 @@ const svg = (title, viewBox, body) => `<svg xmlns="http://www.w3.org/2000/svg" v
 
 export function radAssets() {
   return {
-    'rad-logo.svg': svg('Riviamigo RAD logo', '0 0 256 256', badge),
-    'rad-icon.svg': svg('Riviamigo RAD icon', '0 0 256 256', badge),
+    'rad-logo.svg': svg('Odometrix RAD logo', '0 0 256 256', badge),
+    'rad-icon.svg': svg('Odometrix RAD icon', '0 0 256 256', badge),
     // The favicon is intentionally simplified so the R and color signature remain legible at 16px.
-    'rad-favicon.svg': svg('Riviamigo RAD favicon', '0 0 32 32', `<rect x="1" y="1" width="30" height="30" rx="6" fill="${faviconInk}"/><path fill="${white}" fill-rule="evenodd" d="M7 6h11.25C23.5 6 26 8.7 26 12.5c0 2.7-1.2 4.9-3.8 6.2l4.5 7.3h-5.8l-4-6.3H12v6.3H7V6Zm5 4.5v4.7h5.6c2.1 0 3.4-.8 3.4-2.35s-1.3-2.35-3.4-2.35Z"/><path fill="${gold}" d="M4 27h8v2H4Z"/><path fill="${faviconRed}" d="M12 27h8v2h-8Z"/><path fill="${faviconTeal}" d="M20 27h8v2h-8Z"/>`),
-    'rad-text_white.svg': svg('Riviamigo RAD wordmark', '0 0 530 104', wordmark(white)),
-    'rad-text_black.svg': svg('Riviamigo RAD wordmark', '0 0 530 104', wordmark(ink)),
+    'rad-favicon.svg': svg('Odometrix RAD favicon', '0 0 32 32', `<rect x="1" y="1" width="30" height="30" rx="6" fill="${faviconInk}"/><path fill="${white}" fill-rule="evenodd" d="M7 6h11.25C23.5 6 26 8.7 26 12.5c0 2.7-1.2 4.9-3.8 6.2l4.5 7.3h-5.8l-4-6.3H12v6.3H7V6Zm5 4.5v4.7h5.6c2.1 0 3.4-.8 3.4-2.35s-1.3-2.35-3.4-2.35Z"/><path fill="${gold}" d="M4 27h8v2H4Z"/><path fill="${faviconRed}" d="M12 27h8v2h-8Z"/><path fill="${faviconTeal}" d="M20 27h8v2h-8Z"/>`),
+    'rad-text_white.svg': svg('Odometrix RAD wordmark', '0 0 530 104', wordmark(white)),
+    'rad-text_black.svg': svg('Odometrix RAD wordmark', '0 0 530 104', wordmark(ink)),
   };
 }

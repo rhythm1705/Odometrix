@@ -82,7 +82,7 @@ export function ConnectContent() {
       setSuccessVehicleId(refreshVehicleId);
       setSuccessVehicleName(formatVehicleName(matchingVehicle));
       setSuccessWaitingMessage(refreshed.telemetry_status !== 'connected'
-        ? refreshed.telemetry_error ?? 'Credentials were refreshed. Riviamigo is still waiting for vehicle data and will keep retrying.'
+        ? refreshed.telemetry_error ?? 'Credentials were refreshed. Odometrix is still waiting for vehicle data and will keep retrying.'
         : null);
       setVehicles([]);
       return;
@@ -136,7 +136,7 @@ export function ConnectContent() {
         subtitle={
           refreshVehicle
             ? `Update encrypted credentials for ${refreshVehicle.display_name}.`
-            : 'Connect your Rivian account so Riviamigo can securely prepare telemetry access.'
+            : 'Connect your Rivian account so Odometrix can securely prepare telemetry access.'
         }
         className="min-h-[calc(100vh-3rem)] justify-center [&>div:first-child]:justify-center [&>div:first-child>div]:text-center"
       >
@@ -226,7 +226,7 @@ const steps = [
   },
   {
     label: 'Vehicle saved',
-    description: 'Riviamigo encrypts tokens and sets the first connected vehicle as default.',
+    description: 'Odometrix encrypts tokens and sets the first connected vehicle as default.',
     icon: Car,
   },
 ];

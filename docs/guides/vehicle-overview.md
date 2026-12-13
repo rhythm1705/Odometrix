@@ -1,7 +1,7 @@
 ---
 title: Vehicle Overview
 description: Read and customize the Vehicle Overview panel, its five stat rows, and the current location map.
-slug: /using-riviamigo/vehicle-overview/
+slug: /using-odometrix/vehicle-overview/
 sidebar_label: Vehicle Overview
 ---
 
@@ -45,7 +45,7 @@ the place of the stat rows. The battery and the vehicle image stay.
 
 - **The marker** is a small overhead image of your vehicle, outlined in the
   accent color and turned the way its nose points. Rivian reports the direction
-  of travel, so after you back into a space Riviamigo turns that reading around
+  of travel, so after you back into a space Odometrix turns that reading around
   to show the way the vehicle actually faces.
 - **The wave** along the bottom of the map shows the gear and speed while the
   vehicle is moving, or **Parked**. Parked on a charger, a bolt beside

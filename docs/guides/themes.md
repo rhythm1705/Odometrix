@@ -5,7 +5,7 @@ description: Choose an account theme, customize chart colors, and work safely wi
 
 # Appearance and custom themes
 
-Open **Settings → Appearance** to change how Riviamigo looks. Your choices are
+Open **Settings → Appearance** to change how Odometrix looks. Your choices are
 saved to your account and follow you across supported browsers and devices.
 You can also choose Light, Dark, or System directly from the desktop sidebar
 or mobile menu, without changing your selected theme.
@@ -17,7 +17,7 @@ Appearance mode and theme are separate:
 - **Classic**, **RAD**, or one of your private custom themes controls the color
   system, chart palette, and available brand treatment.
 
-Riviamigo does not copy a previous browser's local theme setting into the
+Odometrix does not copy a previous browser's local theme setting into the
 account. Before sign-in and after logout it uses Classic dark.
 
 ## Classic and RAD
@@ -44,7 +44,7 @@ always inherit from the base, so a custom theme can stay small and focused.
 
 Saving creates a new immutable revision. Publishing makes that revision
 selectable, but does not move an account already pinned to an older revision.
-Use **Publish and apply** only when you want both actions together. Riviamigo
+Use **Publish and apply** only when you want both actions together. Odometrix
 keeps up to 20 active custom themes per account.
 
 The ordinary preview is scoped to Theme Studio. **Preview app** temporarily

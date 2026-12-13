@@ -1,13 +1,13 @@
 ---
 title: Manage dashboards
 description: Understand system defaults and personal copies, and reset, export, or restore dashboards.
-slug: /using-riviamigo/dashboard-customization/
+slug: /using-odometrix/dashboard-customization/
 sidebar_label: Manage dashboards
 ---
 
 # Manage dashboards
 
-Riviamigo keeps an installation-wide system version of each built-in dashboard and can also keep personal dashboards for each user. Open **Settings > Dashboards** to see which version you are managing.
+Odometrix keeps an installation-wide system version of each built-in dashboard and can also keep personal dashboards for each user. Open **Settings > Dashboards** to see which version you are managing.
 
 To change what a dashboard shows, see [Edit a dashboard](./dashboard-editing.md), [Vehicle Overview](./vehicle-overview.md), and [Sensor chips](./sensor-chips.md).
 
@@ -15,7 +15,7 @@ To change what a dashboard shows, see [Edit a dashboard](./dashboard-editing.md)
 
 ## System defaults and personal copies
 
-System defaults are shared within your Riviamigo installation. Administrators and super users can edit them, and those changes affect everyone who has not made a personal override.
+System defaults are shared within your Odometrix installation. Administrators and super users can edit them, and those changes affect everyone who has not made a personal override.
 
 Choose **Customize** on a system row to create your own copy with the same dashboard slug. That copy becomes **Active for you** and takes precedence when you open the normal dashboard route. Customizing does not change the system version or another user's view.
 
@@ -35,7 +35,7 @@ The recovery action depends on who owns the row:
 
 - **Reset to default** deletes a same-slug personal override. The system version immediately becomes active for that user again.
 - **Delete** removes a standalone personal dashboard that does not override a system slug.
-- **Restore bundled** is an administrator action for system defaults. It replaces that system row with the layout shipped in the installed Riviamigo version.
+- **Restore bundled** is an administrator action for system defaults. It replaces that system row with the layout shipped in the installed Odometrix version.
 
 For the administrator performing the restore, the saved default for the restored
 managed Overview chart is also aligned with the chart in that bundle. Other

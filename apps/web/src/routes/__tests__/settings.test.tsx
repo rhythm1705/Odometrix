@@ -772,7 +772,7 @@ describe('Settings page', () => {
     renderSettings();
 
     const versionLink = await screen.findByRole('link', { name: /^2026\.09\.4\+dev\. Update checks off/i });
-    expect(versionLink).toHaveAttribute('href', 'https://github.com/bballdavis/Riviamigo/releases');
+    expect(versionLink).toHaveAttribute('href', 'https://github.com/rhythm1705/Odometrix/releases');
     expect(versionLink).toHaveAttribute('target', '_blank');
     expect(versionLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(versionLink).toHaveTextContent('2026.09.4+dev');

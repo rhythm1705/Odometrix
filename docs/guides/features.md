@@ -1,12 +1,12 @@
 ---
 title: Features
-description: Review the dashboards, vehicles, telemetry, and workflows Riviamigo currently supports.
+description: Review the dashboards, vehicles, telemetry, and workflows Odometrix currently supports.
 slug: /overview/features/
 ---
 
 # Features
 
-Riviamigo is a private dashboard for the Rivian data you already have access to. It focuses on making that data useful on your own hardware.
+Odometrix is a private dashboard for the Rivian data you already have access to. It focuses on making that data useful on your own hardware.
 
 - **Overview:** current battery, range, lock state, tire pressure, cabin and vehicle information, plus configurable charts. The overview's location map shows the current gear and speed along its bottom edge while driving, and "Parked" otherwise, with a charging indicator while plugged in. While the vehicle is navigating, the map also shows its planned route, stops, and arrival time, live and without storing them.
 - **Battery and health:** battery history, state of charge, charging limits, and available health signals.
@@ -19,11 +19,11 @@ Riviamigo is a private dashboard for the Rivian data you already have access to.
 - **Accounts:** the first account owns the instance; owners can create activation links for other people they choose to invite. Each invitation can allow password sign-in, SSO, or both, according to the site's available methods. During invitation, an owner can assign any number of vehicles, including none; the invited account receives viewer access for every selected vehicle after activation.
 - **Demo vehicles:** administrators can create an R1T, R1S, or R2 with a realistic rolling 14-day history, including sparse telemetry, trips and maps, stored weather, charging sessions and a DC curve, software and battery history, health signals, and phantom-drain periods. No Rivian credentials or optional provider calls are required. Existing R2S demo records are renamed to R2 in place during migration, preserving their history and memberships.
 
-The exact information Rivian exposes can change, and a sleeping vehicle may not update immediately. Riviamigo presents what it receives rather than inventing missing values.
+The exact information Rivian exposes can change, and a sleeping vehicle may not update immediately. Odometrix presents what it receives rather than inventing missing values.
 
 ## Saving settings
 
-Changes in **Settings** are held until you save them. As soon as you change something, a bar appears at the bottom of the page with **Save** and **Discard**; **Save** stores every change on the page at once, and **Discard** puts everything back. On a computer, Ctrl+S (Cmd+S on a Mac) also saves. If you switch to another Settings section, another vehicle, or another page with changes still unsaved, Riviamigo asks whether to save or discard them first. Theme and map style changes preview immediately and return to your saved choice if you discard them. Actions such as creating an API key, deleting a place, running a backup, or testing a connection still happen as soon as you press them.
+Changes in **Settings** are held until you save them. As soon as you change something, a bar appears at the bottom of the page with **Save** and **Discard**; **Save** stores every change on the page at once, and **Discard** puts everything back. On a computer, Ctrl+S (Cmd+S on a Mac) also saves. If you switch to another Settings section, another vehicle, or another page with changes still unsaved, Odometrix asks whether to save or discard them first. Theme and map style changes preview immediately and return to your saved choice if you discard them. Actions such as creating an API key, deleting a place, running a backup, or testing a connection still happen as soon as you press them.
 
 ## Units
 
@@ -31,7 +31,7 @@ Changes in **Settings** are held until you save them. As soon as you change some
 
 ## Ownership costs
 
-**Ownership** starts every vehicle at its purchase price and adds costs as they land. Every Ownership setting lives in **Settings > Ownership**, which the settings button on the page opens. It is split into sections: **Purchase and value** (purchase price and date, odometer at purchase, resale value), **Running costs** (insurance and other monthly costs, tire set cost, a flat gas price), **Projection** (how many years the Project view covers), and **Maintenance schedules**. Changes are held until you press **Save** in the bar at the bottom of the page, which saves every section together; **Discard** puts them back. Resale value, monthly insurance, tire cost, and a flat gas price are optional and replace the built-in estimates when set. **Projection** sets how many years the **Project** view covers from the purchase date (5 when left blank, up to 20). A resale value is taken as what the vehicle is worth today, and later years depreciate from it. Home and DC fast charging are costed separately: each uses what your own priced sessions of that kind cost, so a session without a price is charged at your home rate or your fast-charging rate rather than one blended average. Fast charging means DC sessions: those typed DC by Riviamigo or by Rivian, and those Rivian billed on a DC-only network such as Superchargers or the Rivian Adventure Network, even a slow top-up whose peak power looked like Level 2. Rivian's Level 2 Waypoints chargers count as Level 2. A vehicle manager can edit these values; other members can view the page and try comparisons without saving them.
+**Ownership** starts every vehicle at its purchase price and adds costs as they land. Every Ownership setting lives in **Settings > Ownership**, which the settings button on the page opens. It is split into sections: **Purchase and value** (purchase price and date, odometer at purchase, resale value), **Running costs** (insurance and other monthly costs, tire set cost, a flat gas price), **Projection** (how many years the Project view covers), and **Maintenance schedules**. Changes are held until you press **Save** in the bar at the bottom of the page, which saves every section together; **Discard** puts them back. Resale value, monthly insurance, tire cost, and a flat gas price are optional and replace the built-in estimates when set. **Projection** sets how many years the **Project** view covers from the purchase date (5 when left blank, up to 20). A resale value is taken as what the vehicle is worth today, and later years depreciate from it. Home and DC fast charging are costed separately: each uses what your own priced sessions of that kind cost, so a session without a price is charged at your home rate or your fast-charging rate rather than one blended average. Fast charging means DC sessions: those typed DC by Odometrix or by Rivian, and those Rivian billed on a DC-only network such as Superchargers or the Rivian Adventure Network, even a slow top-up whose peak power looked like Level 2. Rivian's Level 2 Waypoints chargers count as Level 2. A vehicle manager can edit these values; other members can view the page and try comparisons without saving them.
 
 - **Your vehicle** takes its total miles from the odometer: today's reading minus the reading at purchase (zero unless you enter one). A month whose drives carry odometer readings takes its miles from them; the rest of the total is spread over the months that fall short of your average. Charging costs what your recorded sessions cost: home sessions are priced by the electricity plan on your home place (set it in **Settings > Places**) and fast sessions by what the network billed. A session without a price, such as an older one Rivian reported without a location, uses your average for its kind. Only months before your first recorded session, and months after today in the **Projected** view, are priced by the mile, from the months the odometer covers in full. Months after today follow the pace of your last year of odometer readings once they span three months, and your average since purchase until then; the **Odometer** tile shows the current reading, or in the **Project** view where that pace takes it. If your charging before tracking began covers far fewer miles than the odometer moved, the page suggests the odometer reading at purchase that would explain it. Without a purchase date the ledger starts at the first recorded drive or charge and counts recorded drives only. Months before tracking began and months after today are shaded as **Estimated** or **Projected**.
 - **Compared vehicles** are driven the same miles in the same months. Gas and hybrid vehicles pay that month's U.S. average pump price; electric vehicles pay what your charging cost per kWh that month, home and fast together, so they share your charging habits; projected months use the rate from the months the odometer covers in full. An electric vehicle's rated consumption is also adjusted for how you drive: the energy your Rivian has taken from the wall per mile over the months the odometer covers in full is compared with its own EPA rating, and the other vehicle's rating is raised or lowered by the same share (never below 80% or above 150% of its rating, and only once 500 miles of charging are recorded).
@@ -50,7 +50,7 @@ Fuel prices and vehicle search are optional [external connections](../guides/ext
 
 ## Maintenance jobs
 
-**Settings > Jobs** shows the background work Riviamigo does on its own and the repairs you can run without a terminal. Each job shows its status, when it last ran, and what that run did.
+**Settings > Jobs** shows the background work Odometrix does on its own and the repairs you can run without a terminal. Each job shows its status, when it last ran, and what that run did.
 
 ### Site-wide jobs
 
@@ -58,7 +58,7 @@ Site-wide jobs cover every vehicle, so only admins see this section.
 
 **Automatic** jobs run on their own schedule:
 
-- **Location and weather catch-up** runs every 6 hours, and once when Riviamigo starts. It fills in missing coordinates, saved places, and street addresses for trips and charging sessions, up to 100 addresses per pass, then queues a weather lookup for every trip without an outside temperature, including trips whose earlier lookup failed. **Run now** starts a pass straight away; a scheduled pass is skipped while yours is still going. Addresses and weather are looked up only when those services are turned on in **Settings > External Connections**.
+- **Location and weather catch-up** runs every 6 hours, and once when Odometrix starts. It fills in missing coordinates, saved places, and street addresses for trips and charging sessions, up to 100 addresses per pass, then queues a weather lookup for every trip without an outside temperature, including trips whose earlier lookup failed. **Run now** starts a pass straight away; a scheduled pass is skipped while yours is still going. Addresses and weather are looked up only when those services are turned on in **Settings > External Connections**.
 - **Weather lookups** works through the queued weather lookups one at a time and retries failed ones. Its row shows how many are waiting and how many finished in the last day. It shows **Paused** when the weather service is turned off or has reached its daily limit.
 - **Scheduled backups** shows the backup schedule and how the latest scheduled backup went. Change the schedule, back up now, or restore in **Settings > Backups**.
 - **Security log cleanup** runs daily and removes security log events older than a year.
@@ -73,8 +73,8 @@ Site-wide jobs cover every vehicle, so only admins see this section.
 
 Pick a vehicle from the list to see its jobs. Only the vehicle's owner or manager can start one; other members can see them.
 
-- **Charging history backfill** downloads the vehicle's full charging history from Rivian and merges it with the sessions Riviamigo recorded. Charges Rivian assigns to another vehicle on your account are left out, and so are Rivian Wall Charger charges that no vehicle reported, such as a non-Rivian EV sharing the charger. Running the backfill also removes such sessions that earlier versions added from Rivian's history, along with any corrections you made to them. If an earlier version had folded one of this vehicle's own charges into such a session, the backfill adds that charge back from Rivian's history without those corrections. Sessions the vehicle recorded itself are never removed.
-- **Recover missed charging sessions** adds sessions that the vehicle's charging telemetry shows but Riviamigo never recorded, and closes a session left open when Riviamigo restarted during a charge. It only adds sessions where nothing is recorded and only fills in values an open session is missing: it never changes, merges, or removes a recorded session or your corrections. Charges that ended in the last two hours are left for the normal charging tracker.
+- **Charging history backfill** downloads the vehicle's full charging history from Rivian and merges it with the sessions Odometrix recorded. Charges Rivian assigns to another vehicle on your account are left out, and so are Rivian Wall Charger charges that no vehicle reported, such as a non-Rivian EV sharing the charger. Running the backfill also removes such sessions that earlier versions added from Rivian's history, along with any corrections you made to them. If an earlier version had folded one of this vehicle's own charges into such a session, the backfill adds that charge back from Rivian's history without those corrections. Sessions the vehicle recorded itself are never removed.
+- **Recover missed charging sessions** adds sessions that the vehicle's charging telemetry shows but Odometrix never recorded, and closes a session left open when Odometrix restarted during a charge. It only adds sessions where nothing is recorded and only fills in values an open session is missing: it never changes, merges, or removes a recorded session or your corrections. Charges that ended in the last two hours are left for the normal charging tracker.
 
 ## Vehicle images
 
@@ -87,7 +87,7 @@ so they may not match your vehicle's actual color.
 
 Newly delivered vehicles and preorders may not have vehicle-specific artwork in
 Rivian yet. In that case the vehicle keeps the packaged image, its artwork
-status explains that Rivian has no artwork for it yet, and Riviamigo checks
+status explains that Rivian has no artwork for it yet, and Odometrix checks
 again about every 12 hours without reporting a Rivian account error.
 
 ## Exploring demo vehicles

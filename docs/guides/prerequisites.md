@@ -1,12 +1,12 @@
 ---
 title: Prerequisites
-description: Confirm the host, Docker, storage, browser, and network requirements for Riviamigo.
+description: Confirm the host, Docker, storage, browser, and network requirements for Odometrix.
 slug: /getting-started/prerequisites/
 ---
 
 # Prerequisites
 
-Riviamigo runs as a small Docker Compose stack. A home server, NAS that supports Docker Compose, or always-on Linux machine is a good fit.
+Odometrix runs as a small Docker Compose stack. A home server, NAS that supports Docker Compose, or always-on Linux machine is a good fit.
 
 The release stack pins PostgreSQL 18.7 with TimescaleDB 2.32.2, Redis 8.12, and immutable multi-architecture image digests. Operators do not need to install Node.js, pnpm, or Rust when using the published images.
 
@@ -19,7 +19,7 @@ The release stack pins PostgreSQL 18.7 with TimescaleDB 2.32.2, Redis 8.12, and 
 - Permission for Docker to create and manage the named volumes used by a new
   installation. Existing bind-mount installations must retain read/write access
   to their configured database, Redis, backup, and cache paths.
-- If you want remote access: an authenticated HTTPS tunnel or identity-aware reverse proxy. Do not forward a public port directly to Riviamigo.
+- If you want remote access: an authenticated HTTPS tunnel or identity-aware reverse proxy. Do not forward a public port directly to Odometrix.
 
 ## Helpful, but optional
 

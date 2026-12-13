@@ -75,7 +75,7 @@ describe('useGithubReleaseCheck', () => {
     await waitFor(() => expect(result.current.status.latestVersion).toBe('2026.10.1'));
     expect(result.current.updateAvailable).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.github.com/repos/bballdavis/Riviamigo/releases/latest');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.github.com/repos/rhythm1705/Odometrix/releases/latest');
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' });
   });
 

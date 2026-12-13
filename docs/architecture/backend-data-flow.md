@@ -10,7 +10,7 @@ This document is canonical for the high-level backend flow. Update it when the A
 
 ## Flow Summary
 
-1. User authenticates with Riviamigo through the auth routes.
+1. User authenticates with Odometrix through the auth routes.
 2. Vehicle credentials and session state are stored by the API.
 3. Per-vehicle ingestion workers maintain Rivian connectivity through WebSocket and supporting poll flows, with a watchdog that restarts a collector if the WebSocket stream goes silent while still holding the worker lock. The authenticated socket carries both `vehicleState` and the documented `chargingSession` subscription. A small one-shot `GetVehicleState` query at startup supplies a baseline for fields that have not changed since subscription.
 4. Parsed telemetry updates a canonical `vehicle_latest_status` row using per-field Rivian timestamps so older partial payloads cannot overwrite fresher SoC, range, charge-state, or odometer values. The same row saves whether the vehicle backed into position (`facing_reversed`); the worker clears it after storing telemetry that can change it, and the next status read works it out from recent drive/reverse telemetry and saves it again (`services/vehicle_facing.rs`).
@@ -27,7 +27,7 @@ charging timestamps are reported as
 field freshness diagnostics instead; parked vehicles are not expected to emit
 continuous trip or charging telemetry.
 
-Model year is a pure function of the VIN, so Riviamigo does not store it.
+Model year is a pure function of the VIN, so Odometrix does not store it.
 `GET /v1/vehicles` decodes `year` from `riviamigo.vehicles.vin` on every read.
 The decoder validates the 17-character VIN alphabet and uses its alphabetic
 seventh position to disambiguate the 2010-2039 tenth-position model-year codes;

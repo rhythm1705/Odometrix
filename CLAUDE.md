@@ -159,7 +159,7 @@ packages/
 ## References
 
 - Primary agent guide: [`AGENTS.md`](./AGENTS.md)
-- Published documentation site: [riviamigo.com](https://riviamigo.com/)
+- Published documentation site: [odometrix.app](https://odometrix.app/)
 - Docs hub: [`docs/index.md`](./docs/index.md)
 - Visual system: [`docs/branding.md`](./docs/branding.md)
 - Architecture: [`docs/architecture/overview.md`](./docs/architecture/overview.md)

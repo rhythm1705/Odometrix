@@ -1,6 +1,6 @@
 # Release Images
 
-This runbook owns Riviamigo's public container-image release process. The API, web application, nginx configuration, and backup tooling ship together as `ghcr.io/bballdavis/riviamigo`.
+This runbook owns Odometrix's public container-image release process. The API, web application, nginx configuration, and backup tooling ship together as `ghcr.io/bballdavis/riviamigo`.
 
 ## One-time GitHub setup
 

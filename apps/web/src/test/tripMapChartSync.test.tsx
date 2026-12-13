@@ -659,7 +659,7 @@ describe('TripMapChart', () => {
     );
   });
 
-  it('authenticates only Riviamigo basemap proxy requests without fetching configuration', async () => {
+  it('authenticates only Odometrix basemap proxy requests without fetching configuration', async () => {
     const mockMap = new MockMap();
     const mapConstructor = vi.fn(function Map(_options: unknown) { return mockMap; });
     const mapLoader = vi.fn(async () => ({ Map: mapConstructor }));

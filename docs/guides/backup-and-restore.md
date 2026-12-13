@@ -1,6 +1,6 @@
 ---
 title: Backup and restore
-description: Create, verify, download, and restore complete Riviamigo recovery packages.
+description: Create, verify, download, and restore complete Odometrix recovery packages.
 slug: /operations/backup-and-restore/
 ---
 
@@ -13,15 +13,15 @@ default. Temporary recovery work is removed when the operation finishes.
 
 Chart definitions, personal overrides, dashboard placements, and chart baseline metadata are included in the PostgreSQL backup. A restore keeps compatible chart records and rejects a newer unsupported definition with a visible compatibility error rather than silently dropping it.
 
-Riviamigo recovery packages are full durable-state packages. They include the PostgreSQL database and the persistent vehicle artwork cache, so a downloaded package can be restored into a clean installation running the same or a newer Riviamigo release.
+Odometrix recovery packages are full durable-state packages. They include the PostgreSQL database and the persistent vehicle artwork cache, so a downloaded package can be restored into a clean installation running the same or a newer Odometrix release.
 
-Redis live snapshots, browser storage, refresh sessions, Rivian/provider credentials, OIDC authentication settings and client secrets, provider connection activity history, installation keys, and backup target secrets are intentionally not restored. OIDC identity mappings remain in PostgreSQL. The restore pipeline recreates the authentication-settings singleton with OIDC off, password login on, and no provider secret; sign in with a preserved local super-user password, then re-enter and test the provider settings. Non-secret backup scheduling and target configuration is restored; reconnect providers and re-enter the backup target secret after a restore. During an in-place restore, Riviamigo preserves the host's backup catalog, backup execution history, and restore request history outside PostgreSQL and merges them into the restored database after startup. A clean installation can rebuild its S3 catalog from the configured bucket.
+Redis live snapshots, browser storage, refresh sessions, Rivian/provider credentials, OIDC authentication settings and client secrets, provider connection activity history, installation keys, and backup target secrets are intentionally not restored. OIDC identity mappings remain in PostgreSQL. The restore pipeline recreates the authentication-settings singleton with OIDC off, password login on, and no provider secret; sign in with a preserved local super-user password, then re-enter and test the provider settings. Non-secret backup scheduling and target configuration is restored; reconnect providers and re-enter the backup target secret after a restore. During an in-place restore, Odometrix preserves the host's backup catalog, backup execution history, and restore request history outside PostgreSQL and merges them into the restored database after startup. A clean installation can rebuild its S3 catalog from the configured bucket.
 
 ## Create and download a recovery package
 
 Open **Settings > Backups** and enable Local, S3, or both. Local retains a `.rma.tar.gz` package under `./data/backups`; S3 uploads the same verified package to the configured bucket and prefix. At least one destination is required. Use **Test S3 connection** after saving S3 settings to prove list, write, read, and delete access before relying on the schedule. Backup times use the shared application timezone configured by an administrator under **Settings > Units > Time zone**.
 
-If S3 is an enabled destination and its upload fails, the run is marked failed and Riviamigo retains the valid package locally even when Local retention was disabled. This prevents a remote-storage outage from silently appearing as a protected backup.
+If S3 is an enabled destination and its upload fails, the run is marked failed and Odometrix retains the valid package locally even when Local retention was disabled. This prevents a remote-storage outage from silently appearing as a protected backup.
 
 Selecting **Run now** starts the backup asynchronously and returns immediately. The Backups page polls the durable run record while the worker reports queued, dump, snapshot, packaging, validation, upload, and completion phases with progress. A second manual start is rejected while the existing run holds the backup lock. If the API restarts before a detached worker finishes, startup marks that run failed instead of leaving an indefinitely running history row.
 
@@ -57,7 +57,7 @@ ordinary relative paths, without traversal, hidden directories or drive names.
 
 ## Import and restore in the app
 
-On the target installation, sign in as an administrator and open **Settings > Backups**. In **Restore from backup**, choose a package from the local catalog or select **Import recovery package** to upload a `.rma.tar.gz` file from another Riviamigo server. Wait for upload and package validation to finish. The default upload limit is 16 GiB; validation also limits expanded archive and individual-member size to 64 GiB, member count to 10,000, and compression ratio to 200:1. The artifact volume must retain at least 2 GiB free before and during import. Any tunnel or reverse proxy in front of Riviamigo must also permit streaming uploads of the package size you use.
+On the target installation, sign in as an administrator and open **Settings > Backups**. In **Restore from backup**, choose a package from the local catalog or select **Import recovery package** to upload a `.rma.tar.gz` file from another Odometrix server. Wait for upload and package validation to finish. The default upload limit is 16 GiB; validation also limits expanded archive and individual-member size to 64 GiB, member count to 10,000, and compression ratio to 200:1. The artifact volume must retain at least 2 GiB free before and during import. Any tunnel or reverse proxy in front of Odometrix must also permit streaming uploads of the package size you use.
 
 Upload and restore share one recovery-mutation lock. A 30-minute upload deadline and four-hour restore deadline prevent an interrupted operation from holding it indefinitely. The service returns explicit too-large, insufficient-storage, validation, and deadline errors; repair the package or capacity and retry only after the active operation clears. Imported archives are streamed to a temporary file, fully validated before cataloging, and rejected for traversal/duplicate paths, unsupported members, unexpected content, or a resource-envelope breach. Operators can tighten these `RECOVERY_*` limits in the [environment reference](../environment-variables.md).
 
@@ -67,7 +67,7 @@ and cleanup before another recovery operation can begin. If candidate
 preparation reaches the restore deadline, the supervisor removes the candidate
 and disables the temporary import credentials before releasing admission.
 
-Select **Restore selected backup**. Riviamigo first performs an authenticated compatibility preflight and shows the source and target chain identities, schema heads, pending migrations, warnings, or a stable blocking reason. A source with an exact ledger prefix is upgraded normally. A v3 archive with historical SQLx bookkeeping may also proceed, but only after its isolated candidate matches both the archive's declared schema fingerprint and the immutable public baseline contract. Starting the restore requires that exact plan ID and package checksum. Review the replacement warning and type `RESTORE`. Riviamigo then:
+Select **Restore selected backup**. Odometrix first performs an authenticated compatibility preflight and shows the source and target chain identities, schema heads, pending migrations, warnings, or a stable blocking reason. A source with an exact ledger prefix is upgraded normally. A v3 archive with historical SQLx bookkeeping may also proceed, but only after its isolated candidate matches both the archive's declared schema fingerprint and the immutable public baseline contract. Starting the restore requires that exact plan ID and package checksum. Review the replacement warning and type `RESTORE`. Odometrix then:
 
 1. Restores PostgreSQL and TimescaleDB into an isolated candidate while the current application remains available.
 2. Verifies the actual source schema and migration ledger, reconstructs SQLx bookkeeping only inside the isolated candidate, runs pending forward migrations, and validates required relations, constraints, indexes, hypertables, policies, checksums, and foreign keys.
@@ -106,7 +106,7 @@ node scripts/restore-backup.mjs \
   --force
 ```
 
-The restore picker can browse Local, S3, or both catalogs. Selecting an S3 package downloads it into protected staging, validates its package and component checksums, creates the normal safety backup, and then hands it to the restore supervisor. A clean installation can therefore configure the original bucket, discover its Riviamigo packages, and restore without first copying the archive through a browser.
+The restore picker can browse Local, S3, or both catalogs. Selecting an S3 package downloads it into protected staging, validates its package and component checksums, creates the normal safety backup, and then hands it to the restore supervisor. A clean installation can therefore configure the original bucket, discover its Odometrix packages, and restore without first copying the archive through a browser.
 
 The in-app flow and host command do not restore Rivian credentials or live sessions. S3 secrets are also redacted from the package. After completion, sign in as an administrator, reconnect external providers, and re-enter the S3 secret unless the deployment supplies environment-backed credentials. Restored Rivian vehicles are marked as requiring reauthentication instead of retaining stale connected state. To resume vehicle telemetry, reconnect each Rivian vehicle from Settings; this stores encrypted credentials and restarts its ingestion worker. During an active charge, the worker publishes a short-lived live snapshot for the dashboard, while the live-session endpoint returns `204` when no current snapshot is available.
 
@@ -123,7 +123,7 @@ packages. Imported and safety packages are never pruned by scheduled retention.
 
 ## Compatibility and verification
 
-Recovery is forward-compatible through the versioned v3 schema contract. A recognized older v3 package with an exact catalog prefix is upgraded inside the isolated candidate. A v3 archive with a historical or unfamiliar ledger is never guessed at: its restored schema must match its declared fingerprint and the immutable public baseline before Riviamigo normalizes bookkeeping and applies forward migrations. Downgrades, unsupported package formats, schema-contract mismatches, incomplete schemas, incompatible PostgreSQL or TimescaleDB versions, and newer-source packages are rejected before swap.
+Recovery is forward-compatible through the versioned v3 schema contract. A recognized older v3 package with an exact catalog prefix is upgraded inside the isolated candidate. A v3 archive with a historical or unfamiliar ledger is never guessed at: its restored schema must match its declared fingerprint and the immutable public baseline before Odometrix normalizes bookkeeping and applies forward migrations. Downgrades, unsupported package formats, schema-contract mismatches, incomplete schemas, incompatible PostgreSQL or TimescaleDB versions, and newer-source packages are rejected before swap.
 
 The former five-migration pre-release chain remains a rollback path when a matching historical application image is available. A v3 archive from that era can be considered by the current restore engine only through the same candidate schema proof above; an incompatible candidate is rejected before activation. The explicit adoption command remains an operator action for a stopped installation: it verifies a recovery dump and complete canonical schema against a scratch baseline, then replaces only SQLx bookkeeping. It never replays baseline SQL on populated data and is never run automatically at startup, backup, or restore.
 

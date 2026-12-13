@@ -128,7 +128,7 @@ describe('ExternalConnectionsSection', () => {
     expect(screen.getByRole('switch', { name: 'Enable GitHub release checks' })).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByRole('switch', { name: 'Enable GitHub release checks' })).toBeDisabled();
     const releaseLink = screen.getByRole('link', { name: 'View releases' });
-    expect(releaseLink).toHaveAttribute('href', 'https://github.com/bballdavis/Riviamigo/releases');
+    expect(releaseLink).toHaveAttribute('href', 'https://github.com/rhythm1705/Odometrix/releases');
     expect(releaseLink).toHaveAttribute('target', '_blank');
   });
 

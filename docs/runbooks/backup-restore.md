@@ -52,7 +52,7 @@ The lab rechecks the package SHA-256, reads the expected source head and chain i
 ## Incident restore
 
 1. Preserve the recovery package and record its SHA-256 before using it.
-2. Prepare the target host with the same or newer Riviamigo release and a valid Compose env file.
+2. Prepare the target host with the same or newer Odometrix release and a valid Compose env file.
 3. Leave an existing application running while the command builds and validates its isolated candidate; the wrapper stops the app only after the candidate is ready for the atomic swap.
 4. Run `scripts/restore-backup.mjs` without `--force` first. It must refuse a target that already contains users.
 5. Use `--force` only after confirming the target is intentionally being replaced.
@@ -131,7 +131,7 @@ An S3-enabled run is successful only when the upload and retention operations su
 
 ## PostgreSQL 16 to 18 cutover
 
-1. Create a Riviamigo recovery package and restore it into an isolated stack before touching the source installation.
+1. Create a Odometrix recovery package and restore it into an isolated stack before touching the source installation.
 2. Create a raw PostgreSQL 16 custom-format dump with `pg_dump -Fc` and record its SHA-256.
 3. Stop the source stack and preserve the entire PG16 data directory as a rollback artifact.
 4. Initialize a new, empty PostgreSQL 18/TimescaleDB 2.32.2 volume. Do not reuse or mount the PG16 data directory.

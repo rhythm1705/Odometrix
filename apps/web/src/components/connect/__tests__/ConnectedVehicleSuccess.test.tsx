@@ -88,7 +88,7 @@ describe('ConnectedVehicleSuccess', () => {
       <ConnectedVehicleSuccess
         vehicleId="vehicle-1"
         vehicleName="Launch Green"
-        initialWaitingMessage="Credentials were refreshed. Riviamigo is still waiting for vehicle data and will keep retrying."
+        initialWaitingMessage="Credentials were refreshed. Odometrix is still waiting for vehicle data and will keep retrying."
         onOpenDashboard={() => undefined}
       />
     );

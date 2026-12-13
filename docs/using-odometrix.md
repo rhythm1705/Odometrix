@@ -1,13 +1,13 @@
 ---
-title: Using Riviamigo
+title: Using Odometrix
 description: Customize dashboards and control the optional services an installation uses.
-slug: /using-riviamigo/
-sidebar_label: Using Riviamigo
+slug: /using-odometrix/
+sidebar_label: Using Odometrix
 pagination_prev: null
 pagination_next: guides/dashboard-editing
 ---
 
-# Using Riviamigo
+# Using Odometrix
 
 Use this section after the installation is healthy and receiving vehicle data. It explains the product surfaces owners and everyday users are most likely to change.
 

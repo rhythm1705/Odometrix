@@ -1,6 +1,6 @@
 ---
 title: Runbooks
-description: Repeatable Riviamigo maintenance, publishing, recovery, release, and repair procedures.
+description: Repeatable Odometrix maintenance, publishing, recovery, release, and repair procedures.
 slug: /runbooks/
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: Operations
-description: Deploy, secure, update, back up, recover, troubleshoot, and maintain Riviamigo.
+description: Deploy, secure, update, back up, recover, troubleshoot, and maintain Odometrix.
 slug: /operations/
 sidebar_label: Operations
 pagination_prev: null

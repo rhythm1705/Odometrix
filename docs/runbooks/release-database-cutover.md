@@ -1,6 +1,6 @@
 # Release database cutover
 
-Riviamigo's migration coordinator uses one public SQLx ledger and starts fresh installs from one immutable baseline:
+Odometrix's migration coordinator uses one public SQLx ledger and starts fresh installs from one immutable baseline:
 apps/api/migrations/0001_initial_schema.sql. The baseline contains the complete
 release-era application schema, including backup, dashboard, and TimescaleDB
 objects. Later migrations remain forward-only upgrades; the numbered history

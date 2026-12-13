@@ -1,11 +1,11 @@
 ---
-title: Install Riviamigo on Synology DSM
-description: Deploy Riviamigo through Synology Container Manager and DSM Reverse Proxy.
+title: Install Odometrix on Synology DSM
+description: Deploy Odometrix through Synology Container Manager and DSM Reverse Proxy.
 slug: /getting-started/synology/
 sidebar_label: Synology DSM
 ---
 
-# Install Riviamigo on Synology DSM
+# Install Odometrix on Synology DSM
 
 Synology uses the same conservative Docker Compose deployment as every other
 Docker host. There is no Synology-specific Compose file, generator, Node.js
@@ -20,7 +20,7 @@ runtime, repository clone, or executable host script.
 
 ## Create the project
 
-1. Download `docker-compose.yml` and `example.env` from the matching Riviamigo
+1. Download `docker-compose.yml` and `example.env` from the matching Odometrix
    release. Rename `example.env` to `.env`.
 2. Put both files in one DSM project folder, such as
    `/volume1/docker/riviamigo`.

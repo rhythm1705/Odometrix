@@ -1,6 +1,6 @@
 ---
 title: Development
-description: Review Riviamigo architecture, implementation guidance, and contribution expectations.
+description: Review Odometrix architecture, implementation guidance, and contribution expectations.
 slug: /development/
 sidebar_label: Development
 pagination_prev: null
@@ -9,7 +9,7 @@ pagination_next: contributing
 
 # Development
 
-This section is the reviewable source for how Riviamigo is structured, implemented, and reviewed. Start with contributor orientation, then follow the subsystem or governance path that owns the work. Deployment and recovery procedures live in [Operations](./operations.md); lookup-oriented contracts live in [Reference](./reference.md).
+This section is the reviewable source for how Odometrix is structured, implemented, and reviewed. Start with contributor orientation, then follow the subsystem or governance path that owns the work. Deployment and recovery procedures live in [Operations](./operations.md); lookup-oriented contracts live in [Reference](./reference.md).
 
 ## Contributor orientation
 

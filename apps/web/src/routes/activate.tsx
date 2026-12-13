@@ -63,7 +63,7 @@ export function ActivatePage() {
   return <div className="min-h-screen bg-bg-page flex items-center justify-center px-4">
     <div className="w-full max-w-sm">
       <div className="flex flex-col items-center mb-8">
-        <img src={getBrandAsset('wordmark', { dark: isDark, palette })} alt="Riviamigo" className="block h-14 w-auto" />
+        <img src={getBrandAsset('wordmark', { dark: isDark, palette })} alt="Odometrix" className="block h-14 w-auto" />
       </div>
       <div className="bg-bg-glass backdrop-blur-md border border-border rounded-2xl p-6 shadow-xl">
         <p className="text-[11px] font-semibold text-fg-tertiary uppercase tracking-widest mb-4">Activate account</p>

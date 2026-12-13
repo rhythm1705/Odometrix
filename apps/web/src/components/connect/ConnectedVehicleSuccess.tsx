@@ -36,7 +36,7 @@ export function ConnectedVehicleSuccess({
     : needsAttention
       ? `${vehicleName} was saved, but its telemetry collector needs attention. Open the dashboard to review vehicle health.`
       : initialWaitingMessage
-        ?? `${vehicleName} was saved. Riviamigo is starting its telemetry collector; a sleeping vehicle may take a little while to report.`;
+        ?? `${vehicleName} was saved. Odometrix is starting its telemetry collector; a sleeping vehicle may take a little while to report.`;
 
   return (
     <div className="py-3 text-center">

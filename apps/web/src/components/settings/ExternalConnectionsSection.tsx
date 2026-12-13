@@ -229,7 +229,7 @@ function GitHubReleasesCard({ canManage, connectionsLoaded }: { canManage: boole
               <div>
                 <CardTitle>GitHub Releases</CardTitle>
                 <p className="mt-1 max-w-3xl text-sm text-fg-tertiary">
-                  Optionally check GitHub’s latest stable release directly from this browser. The request contains no user, vehicle, or usage data. Riviamigo receives no check counts or results, and checks run only while this app is open.
+                  Optionally check GitHub’s latest stable release directly from this browser. The request contains no user, vehicle, or usage data. Odometrix receives no check counts or results, and checks run only while this app is open.
                 </p>
               </div>
               <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 text-sm text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
@@ -744,7 +744,7 @@ function CustomFields({ connection, draft, setDraft, apiKey, setApiKey, bearerTo
       </> : null}
       {connection.id === 'nominatim' ? <>
         {textField('base_url', 'Nominatim base URL')}
-        {textField('request_identifier', 'Request identifier / contact', 'Riviamigo project identifier')}
+        {textField('request_identifier', 'Request identifier / contact', 'Odometrix project identifier')}
         <label className="flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={draft.custom_autocomplete ?? false} onChange={(event) => setDraft((current) => ({ ...current, custom_autocomplete: event.target.checked }))} className="mt-0.5" /><span>Allow debounced autocomplete on this self-hosted provider</span></label>
       </> : null}
       {connection.id === 'basemap' ? <>

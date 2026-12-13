@@ -1,4 +1,4 @@
-# Riviamigo Roadmap
+# Odometrix Roadmap
 
 This is a prioritized direction, not a promise of dates. Rivian's service is unofficial and can change without notice, so every feature that depends on upstream behavior must be verified against live responses and recorded fixtures before it is treated as supported.
 
@@ -69,12 +69,12 @@ Every command must have capability discovery, permission checks, explicit confir
 
 ### Installable app and offline browsing
 
-Implemented. Riviamigo installs as a progressive web app on Android, iOS/iPadOS,
+Implemented. Odometrix installs as a progressive web app on Android, iOS/iPadOS,
 and desktop Chromium and Safari, with a standalone safe-area layout, an update
 prompt, and read-only browsing of the last 24 hours of saved pages when the
 server is unreachable. Scope, caching policy, security boundaries, and test
 evidence are in [Installable app and offline browsing](./frontend/pwa.md); the
-user guide is [Install Riviamigo as an app](./guides/install-app.md). The
+user guide is [Install Odometrix as an app](./guides/install-app.md). The
 service worker never caches API responses, and offline browsing reuses the
 existing per-user, 24-hour device cache rather than storing more data.
 Notifications remain a later item.
@@ -93,7 +93,7 @@ The most useful contributions are model-specific fixtures from R1T/R1S owners, f
 
 ## Competitive parity without copying the wrong tradeoffs
 
-The roadmap tracks useful patterns visible in comparable Rivian tools: Roamer's trip grouping, mapped drives, charging curves, costs, battery health, tagged locations, multi-vehicle support, and daily phantom-drain views; and the community Home Assistant integration's climate and closure controls. Riviamigo's differentiator is keeping those capabilities self-hosted and auditable, with stronger model/fixture provenance and safer command boundaries rather than assuming every upstream field or command is universally available.
+The roadmap tracks useful patterns visible in comparable Rivian tools: Roamer's trip grouping, mapped drives, charging curves, costs, battery health, tagged locations, multi-vehicle support, and daily phantom-drain views; and the community Home Assistant integration's climate and closure controls. Odometrix's differentiator is keeping those capabilities self-hosted and auditable, with stronger model/fixture provenance and safer command boundaries rather than assuming every upstream field or command is universally available.
 
 - [Rivian Roamer Plus](https://rivianroamer.com/plus)
 - [Rivian Roamer trips](https://rivianroamer.com/changelog/trips)

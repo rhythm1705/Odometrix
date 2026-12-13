@@ -1,6 +1,6 @@
 ---
 title: Reference
-description: Look up Riviamigo API, metric, and dashboard-data contracts.
+description: Look up Odometrix API, metric, and dashboard-data contracts.
 slug: /reference/
 sidebar_label: Reference
 pagination_prev: null

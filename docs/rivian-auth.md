@@ -1,6 +1,6 @@
 # Rivian Auth Reference
 
-Rivian does not publish a supported public owner API. Riviamigo follows the same
+Rivian does not publish a supported public owner API. Odometrix follows the same
 cloud API shape used by the unofficial Home Assistant Rivian integration and the
 `rivian-python-client` package.
 
@@ -92,7 +92,7 @@ vehicle starts the worker.
 
 ## Advisory Renewal Policy
 
-Riviamigo treats the durable token bundle creation time as the most recent full
+Odometrix treats the durable token bundle creation time as the most recent full
 Rivian authentication. The API derives `expected_renewal_at` at 180 days and a
 typed `renewal_state`: `healthy`, `renewal_soon`, `renewal_due`, or
 `reauth_required`. The seven-day `renewal_soon` threshold is an application
@@ -121,10 +121,10 @@ retaining the valid encrypted credentials. The browser invalidates the vehicle,
 status, and health queries and explicitly reconnects the live vehicle socket
 after either result.
 
-## Local Riviamigo Auth Gotcha
+## Local Odometrix Auth Gotcha
 
-`/v1/vehicles/connect` is protected by Riviamigo's own JWT. A browser-side
-`401 Unauthorized` on that route can mean the local 15-minute Riviamigo access
+`/v1/vehicles/connect` is protected by Odometrix's own JWT. A browser-side
+`401 Unauthorized` on that route can mean the local 15-minute Odometrix access
 token expired before Rivian was contacted. The web API client retries protected
 requests once after calling `/v1/auth/refresh`.
 

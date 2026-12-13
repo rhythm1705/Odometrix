@@ -1,13 +1,13 @@
 ---
 title: Edit a dashboard
-description: Turn on edit mode, then move, resize, add, configure, and remove widgets on any Riviamigo dashboard.
-slug: /using-riviamigo/edit-dashboards/
+description: Turn on edit mode, then move, resize, add, configure, and remove widgets on any Odometrix dashboard.
+slug: /using-odometrix/edit-dashboards/
 sidebar_label: Edit a dashboard
 ---
 
 # Edit a dashboard
 
-Every Riviamigo dashboard (Overview, Battery, Charging, Trips, and Efficiency)
+Every Odometrix dashboard (Overview, Battery, Charging, Trips, and Efficiency)
 is a grid of widgets you can rearrange and reconfigure. You can move and resize
 widgets, add new ones from a catalog, change what each one shows, and hide a
 widget unless the vehicle is plugged in or unplugged. Nothing changes until you

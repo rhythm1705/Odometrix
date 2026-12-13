@@ -21,17 +21,17 @@ legacy `Chart rate curve`/`charge-session-curve` bundled entry is retired in
 favor of the DC charging chart; existing charge-session detail views are not
 removed.
 
-Use **Create chart** or **Import** for a personal chart. Imports are validated before a database row is created, and a slug conflict creates a copy instead of overwriting an app default. Export downloads a versioned `.riviamigo-chart.json` file containing the same validated database definition, and Import reads that same format. Riviamigo does not create or depend on separate per-chart definition files at runtime.
+Use **Create chart** or **Import** for a personal chart. Imports are validated before a database row is created, and a slug conflict creates a copy instead of overwriting an app default. Export downloads a versioned `.riviamigo-chart.json` file containing the same validated database definition, and Import reads that same format. Odometrix does not create or depend on separate per-chart definition files at runtime.
 
 ## Editor
 
-The full-window editor is available at `/settings/charts/new` and `/settings/charts/:chartId`. Rich-editable and independent charts use the curve-first workflow: choose values, then edit each supported curve input. Fixed-geometry bundled charts keep their established curve type, ordering, axes, and display behavior and show only supported color controls. Bundled charts inherit the active dashboard timeframe, while independent charts may choose dashboard, relative, or lifetime policies. The editor derives and validates the trusted X domain; Advanced JSON cannot change a bundled renderer's required X field or save an option that component ignores. The live preview uses the unsaved draft through the same runtime adapter as a saved chart, so supported visual changes appear before saving. Saved definitions can reference only Riviamigo's allowlisted source registry. They cannot contain SQL, JavaScript, remote URLs, HTML, or executable imports.
+The full-window editor is available at `/settings/charts/new` and `/settings/charts/:chartId`. Rich-editable and independent charts use the curve-first workflow: choose values, then edit each supported curve input. Fixed-geometry bundled charts keep their established curve type, ordering, axes, and display behavior and show only supported color controls. Bundled charts inherit the active dashboard timeframe, while independent charts may choose dashboard, relative, or lifetime policies. The editor derives and validates the trusted X domain; Advanced JSON cannot change a bundled renderer's required X field or save an option that component ignores. The live preview uses the unsaved draft through the same runtime adapter as a saved chart, so supported visual changes appear before saving. Saved definitions can reference only Odometrix's allowlisted source registry. They cannot contain SQL, JavaScript, remote URLs, HTML, or executable imports.
 
 Bundled charts always use the active dashboard date range. An independent chart may use a relative or lifetime policy, labeled by the editor and runtime so its scope is explicit. Dashboard-specific display settings continue to override visual defaults without changing the saved chart.
 
 The manager and editor are responsive surfaces. On mobile, assignment choices open in a touch-sized selector, editor sections are single-column, and Save remains in the sticky top bar.
 
-When an old mileage record is detected, Riviamigo repairs only the known
+When an old mileage record is detected, Odometrix repairs only the known
 incomplete migration fingerprint, keeps its allowed placement/color
 customizations, restores dashboard timeframe inheritance, and marks the editor draft unsaved. Review and Save persists
 the repaired definition; Cancel leaves the stored record unchanged. Reset

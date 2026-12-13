@@ -45,7 +45,7 @@ describe('AppStatusBanner', () => {
     window.addEventListener('riviamigo:retry-connection', retry);
     render(<AppStatusBanner />);
 
-    expect(screen.getByRole('status')).toHaveTextContent('Can’t reach the Riviamigo server');
+    expect(screen.getByRole('status')).toHaveTextContent('Can’t reach the Odometrix server');
     expect(screen.getByRole('status')).toHaveTextContent('Showing data saved on this device');
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: /retry now/i }));
@@ -63,7 +63,7 @@ describe('AppStatusBanner', () => {
   it('offers to reload into a waiting update', () => {
     swState.updateReady = true;
     render(<AppStatusBanner />);
-    expect(screen.getByRole('status')).toHaveTextContent('A new version of Riviamigo is ready');
+    expect(screen.getByRole('status')).toHaveTextContent('A new version of Odometrix is ready');
     fireEvent.click(screen.getByRole('button', { name: /reload/i }));
     expect(applyUpdate).toHaveBeenCalledTimes(1);
   });
@@ -72,7 +72,7 @@ describe('AppStatusBanner', () => {
     swState.updateReady = true;
     reachability.reachable = false;
     render(<AppStatusBanner />);
-    expect(screen.queryByText('A new version of Riviamigo is ready')).not.toBeInTheDocument();
+    expect(screen.queryByText('A new version of Odometrix is ready')).not.toBeInTheDocument();
   });
 
   it('asks for a gateway sign-in ahead of other notices', () => {
@@ -80,7 +80,7 @@ describe('AppStatusBanner', () => {
     reachability.reachable = false;
     swState.updateReady = true;
     render(<AppStatusBanner />);
-    expect(screen.getByRole('status')).toHaveTextContent('Sign in again to reach Riviamigo');
+    expect(screen.getByRole('status')).toHaveTextContent('Sign in again to reach Odometrix');
     expect(screen.getByRole('button', { name: /reload/i })).toBeInTheDocument();
   });
 });

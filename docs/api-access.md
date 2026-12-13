@@ -1,13 +1,13 @@
 ---
-title: Riviamigo integration API
-description: Create and use read-only, vehicle-scoped Riviamigo integration keys.
+title: Odometrix integration API
+description: Create and use read-only, vehicle-scoped Odometrix integration keys.
 slug: /reference/api-access/
 sidebar_label: Integration API
 ---
 
-# Riviamigo integration API
+# Odometrix integration API
 
-Riviamigo integration keys are read-only, bearer tokens scoped to one vehicle.
+Odometrix integration keys are read-only, bearer tokens scoped to one vehicle.
 Create and revoke them in **Settings > API Access**. The secret is shown once;
 store it in the integration's secret store rather than in a dashboard or source
 file.

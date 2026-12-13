@@ -1,5 +1,5 @@
-export const RELEASES_URL = 'https://github.com/bballdavis/Riviamigo/releases';
-export const LATEST_RELEASE_API_URL = 'https://api.github.com/repos/bballdavis/Riviamigo/releases/latest';
+export const RELEASES_URL = 'https://github.com/rhythm1705/Odometrix/releases';
+export const LATEST_RELEASE_API_URL = 'https://api.github.com/repos/rhythm1705/Odometrix/releases/latest';
 export const RELEASE_CHECK_STORAGE_KEY = 'rm-github-release-check-v1';
 export const RELEASE_CHECK_STATUS_EVENT = 'rm-github-release-status-change';
 

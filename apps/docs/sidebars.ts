@@ -43,8 +43,8 @@ const sidebars: SidebarsConfig = {
       items: ['guides/rivian-account', 'guides/verify-installation'],
     },
   ],
-  usingRiviamigoSidebar: [
-    'using-riviamigo',
+  usingOdometrixSidebar: [
+    'using-odometrix',
     {
       type: 'category',
       label: 'Customize your dashboards',

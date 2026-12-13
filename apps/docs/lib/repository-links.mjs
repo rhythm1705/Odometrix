@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(siteDir, '../..');
 const docsRoot = path.join(repoRoot, 'docs');
-const githubRoot = 'https://github.com/bballdavis/Riviamigo';
+const githubRoot = 'https://github.com/rhythm1705/Odometrix';
 
 function sourcePathOnDisk(sourceFilePath) {
   if (path.isAbsolute(sourceFilePath)) return sourceFilePath;

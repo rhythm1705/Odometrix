@@ -20,7 +20,7 @@ const requiredFiles = [
   "docs/architecture/backend-data-flow.md",
   "docs/architecture/logging.md",
   "docs/development.md",
-  "docs/using-riviamigo.md",
+  "docs/using-odometrix.md",
   "docs/operations.md",
   "docs/reference.md",
   "docs/runbooks/README.md",
@@ -197,14 +197,14 @@ function checkDocusaurusContracts() {
   const sidebars = readFile("apps/docs/sidebars.ts");
 
   for (const requiredSnippet of [
-    "url: 'https://riviamigo.com'",
+    "url: 'https://odometrix.app'",
     "baseUrl: '/'",
     "path: '../../docs'",
     "routeBasePath: 'docs'",
     "onBrokenLinks: 'throw'",
     "onBrokenAnchors: 'throw'",
     "@cmfcmf/docusaurus-search-local",
-    "label: 'Using Riviamigo'",
+    "label: 'Using Odometrix'",
     "label: 'Operations'",
     "label: 'Reference'",
   ]) {
@@ -216,7 +216,7 @@ function checkDocusaurusContracts() {
   for (const sidebarName of [
     "overviewSidebar",
     "gettingStartedSidebar",
-    "usingRiviamigoSidebar",
+    "usingOdometrixSidebar",
     "operationsSidebar",
     "developmentSidebar",
     "referenceSidebar",

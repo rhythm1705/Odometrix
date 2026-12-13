@@ -5,7 +5,7 @@ description: Enable Rivian-reported connectivity, efficiency, mass, and parked-e
 
 # Extended Vehicle Telemetry
 
-Riviamigo runs an integrated, isolated Parallax acquisition subsystem inside each vehicle worker. It adds
+Odometrix runs an integrated, isolated Parallax acquisition subsystem inside each vehicle worker. It adds
 privacy-filtered vehicle readings to the compact Connectivity and Signal
 Freshness panels at the top of Health, plus a Rivian-reported Parked Energy
 breakdown to Phantom Drain.
@@ -20,11 +20,11 @@ The Parked Energy card distinguishes the two available perspectives:
 
 - **Rivian reported:** vehicle-calculated energy attributed to vehicle systems,
   climate, Gear Guard, and outlets.
-- **Riviamigo battery-change estimate:** the existing calculation from
+- **Odometrix battery-change estimate:** the existing calculation from
   validated parked-session battery and range changes.
 
 The two sources are displayed separately because their windows and measurement
-methods differ. Riviamigo does not silently substitute one for the other.
+methods differ. Odometrix does not silently substitute one for the other.
 
 Health keeps the integrated acquisition state visible in the compact top panels, including
 never-observed, starting, connected, reconnecting, stale, disabled,
@@ -46,7 +46,7 @@ Those re-sent values keep the socket busy without the vehicle saying anything
 new, so a recent frame next to an old "Vehicle last reported" time means the
 vehicle is asleep or not reaching Rivian, not that live data is flowing.
 
-When the subscription delivers nothing for 60 seconds, Riviamigo sends it
+When the subscription delivers nothing for 60 seconds, Odometrix sends it
 again on the open socket. While the canonical connection shows the vehicle
 moving, Parallax must also deliver a fresh value within two minutes; re-sent
 values do not count. If two re-sends go unanswered, the socket is replaced.
@@ -65,7 +65,7 @@ Ordinary reconnect delays also carry random jitter. A database error while the
 socket is open is logged and retried; it does not close the socket.
 Legacy charging-session and repair-journal details are not part of that compact
 summary. When Parallax acquisition is unavailable,
-canonical telemetry and Riviamigo's derived Phantom Drain history continue
+canonical telemetry and Odometrix's derived Phantom Drain history continue
 normally.
 
 Connectivity collection excludes network names and hardware identifiers.
@@ -100,7 +100,7 @@ last progress after navigation ends.
 
 The same subscription carries the route the vehicle's own planner computed:
 the remaining stops with their names, the route line, and the arrival time.
-Riviamigo shows these live on the
+Odometrix shows these live on the
 [Vehicle Overview map](./vehicle-overview.md#navigation) and does not store
 them. They are held in the server's memory and sent only over the live
 connection to signed-in members of that vehicle. A route stops being shown
@@ -187,7 +187,7 @@ it changes, so the latest recognized Parallax state stays current until a newer
 state arrives. The values Rivian re-sends on each subscribe are accepted for
 state that only reports changes (power, gear, closures, locks, preconditioning,
 and defrost), even when their timestamps are older than five minutes, because
-they are still the vehicle's current state. This lets Riviamigo learn that the
+they are still the vehicle's current state. This lets Odometrix learn that the
 vehicle is in Go or in gear after a restart mid-drive. They keep their original
 timestamp for ordering, do not refresh the vehicle's "last seen" time, and are
 handled once even when Rivian re-sends them again. Old positions, odometer
@@ -198,7 +198,7 @@ rule follows that sample's source. Unrecognized power values remain unknown and
 do not become sleep or drive decisions.
 
 Parallax GNSS frames carry the vehicle's own ground speed and heading, which
-Riviamigo records as speed and heading. Position and speed take the time of
+Odometrix records as speed and heading. Position and speed take the time of
 the fix itself. Some vehicles send it in GPS time, which is recognised by its
 distance from the frame's timestamp and converted, and a fix time more than
 ten minutes from the frame's timestamp is ignored. A fix that leaves speed off
@@ -265,7 +265,7 @@ A capture file contains:
   and age, decode outcome, whether it reached the canonical worker, the decoded
   values, and the raw payload bytes (except GNSS, navigation, and network frames). Body
   frames also list each closure or lock position with the field it maps to, or
-  `null` when Riviamigo does not know the position;
+  `null` when Odometrix does not know the position;
 - `parallax_connection` and `legacy_connection`: subscribe, close, and
   connection-renewal events for both Rivian streams;
 - `legacy_frame`: each legacy WebSocket update with every reported field, its
@@ -288,7 +288,7 @@ Captures never include coordinates, credentials, the VIN, the vehicle ID, or
 vehicle and account names. GNSS frames record only that a location was present.
 Rivian error messages and close reasons are free text that can name the
 vehicle, so `legacy_connection` events keep only their type, codes, and
-Riviamigo's own classification of them.
+Odometrix's own classification of them.
 
 Operators can still follow API output with
 `docker compose --env-file .env -f compose/docker-compose.yml logs -f riviamigo`,

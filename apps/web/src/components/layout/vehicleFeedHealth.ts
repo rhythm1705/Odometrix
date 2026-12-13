@@ -31,7 +31,7 @@ export function getFeedHealthIssue(status?: FeedHealthStatus | null) {
       title: 'Vehicle feed unhealthy',
       message:
         status?.worker_health_msg ??
-        'Riviamigo is not receiving fresh vehicle telemetry. Open Health for collector details.',
+        'Odometrix is not receiving fresh vehicle telemetry. Open Health for collector details.',
     };
   }
   return null;
@@ -64,7 +64,7 @@ export function resolveVehicleOnlineState({
 }): VehicleOnlineState {
   if (!liveVehicleId) return 'offline';
   if (!vehicleSelectionReady) return 'connecting';
-  // Browser-to-Riviamigo transport is the first boundary. A stale or failed
+  // Browser-to-Odometrix transport is the first boundary. A stale or failed
   // browser socket must not surface an old server-side feed error as if it
   // were the current connection state.
   if (!connected || connectionState === 'failed') return 'connecting';
