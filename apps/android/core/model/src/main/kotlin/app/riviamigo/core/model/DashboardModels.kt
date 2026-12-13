@@ -4,6 +4,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class DashboardRecord(
@@ -64,6 +68,69 @@ data class DashboardWidgetConfig(
 )
 
 @Serializable
+data class ChartApiRecord(
+    val id: String,
+    val ownerId: String? = null,
+    val slug: String,
+    val name: String,
+    val description: String? = null,
+    val isDefault: Boolean = false,
+    val isLocked: Boolean = false,
+    val isEnabled: Boolean = true,
+    val config: JsonElement? = null,
+    val baselineRevision: Int? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+) {
+    fun toChartRecord(origin: String = if (ownerId == null) "system" else "personal", hasSystemBase: Boolean = isDefault): ChartRecord {
+        val placementsList = runCatching {
+            config?.jsonObject?.get("placements")?.jsonArray?.mapNotNull { el ->
+                el.jsonObject["dashboardSlug"]?.jsonPrimitive?.contentOrNull
+                    ?: el.jsonPrimitive.contentOrNull
+            }
+        }.getOrNull().orEmpty()
+        return ChartRecord(
+            id = id,
+            slug = slug,
+            name = name,
+            description = description,
+            enabled = isEnabled,
+            isBundled = hasSystemBase || isDefault,
+            isLocked = isLocked,
+            isCustomized = origin == "override",
+            ownerId = ownerId,
+            placements = placementsList,
+            config = config,
+        )
+    }
+}
+
+@Serializable
+data class ChartPermissions(
+    val read: Boolean = true,
+    val edit: Boolean = false,
+    val duplicate: Boolean = true,
+    val reset: Boolean = false,
+    val restore: Boolean = false,
+    val delete: Boolean = false,
+    val lock: Boolean = false,
+)
+
+@Serializable
+data class ChartManagerEntry(
+    val effective: ChartApiRecord,
+    val systemBase: ChartApiRecord? = null,
+    val personalOverride: ChartApiRecord? = null,
+    val origin: String = "system",
+    val permissions: ChartPermissions = ChartPermissions(),
+) {
+    fun toChartRecord(): ChartRecord = effective.toChartRecord(
+        origin = origin,
+        hasSystemBase = systemBase != null || effective.isDefault,
+    )
+}
+
+@Serializable
 data class ChartRecord(
     val id: String,
     val slug: String,
@@ -76,6 +143,7 @@ data class ChartRecord(
     @SerialName("owner_id") val ownerId: String? = null,
     val placements: List<String> = emptyList(),
     val definition: ChartDefinitionV1? = null,
+    val config: JsonElement? = null,
 )
 
 @Serializable
@@ -177,13 +245,29 @@ data class ThemeRevisionRecord(
 )
 
 @Serializable
+data class BasemapStyleDescriptor(
+    val id: String,
+    val label: String = "",
+    val kind: String = "style",
+    @SerialName("light_url") val lightUrl: String = "",
+    @SerialName("dark_url") val darkUrl: String = "",
+    @SerialName("perspective_3d") val perspective3d: Boolean = false,
+)
+
+@Serializable
+data class BasemapAttributionLink(
+    val label: String = "",
+    val url: String? = null,
+)
+
+@Serializable
 data class BasemapConfigResponse(
     val enabled: Boolean = true,
     @SerialName("provider_preference") val providerPreference: String = "auto",
     @SerialName("resolved_provider") val resolvedProvider: String = "openfreemap",
     val revision: String? = null,
-    val styles: Map<String, String> = emptyMap(),
-    val attributions: List<String> = emptyList(),
+    val styles: List<BasemapStyleDescriptor> = emptyList(),
+    val attributions: List<BasemapAttributionLink> = emptyList(),
 )
 
 data class SensorDefinition(
@@ -229,7 +313,9 @@ object BundledCatalogs {
         SensorDefinition("usable_capacity", "Usable Capacity", "batteryHealth", "usable_capacity_kwh", "kWh", "battery", "series-07", "line"),
         SensorDefinition("max_range", "Max Est. Range", "batteryHealth", "max_range_miles", "mi", "compass", "series-03", "line"),
         SensorDefinition("charge_count", "Charge Sessions", "batteryHealth", "charge_count", null, "plug", "series-02", "bar"),
-        SensorDefinition("charging_cycles_health", "Est. Cycles", "batteryHealth", "charging_cycles", null, "refresh-cw", "series-08", "none"),
+        SensorDefinition("charging_sessions_summary", "Charge Sessions", "chargingSummary", "session_count", null, "plug", "series-02", "bar"),
+        SensorDefinition("charging_cycles_health", "Charge Cycles", "batteryHealth", "charging_cycles", null, "refresh-cw", "series-08", "none"),
+        SensorDefinition("charging_cycles_summary", "Charge Cycles", "chargingSummary", "charging_cycles", null, "refresh-cw", "series-08", "none"),
         SensorDefinition("battery_energy_added", "Lifetime Energy", "batteryHealth", "energy_added_kwh", "kWh", "zap", "series-01", "none"),
         SensorDefinition("battery_charge_efficiency", "Charge Efficiency", "batteryHealth", "charge_efficiency_pct", "%", "percent", "series-09", "none"),
         SensorDefinition("charging_total_cost", "Charging Cost", "chargingSummary", "total_cost_usd", "USD", "dollar-sign", "series-10", "bar"),
@@ -265,15 +351,7 @@ object BundledCatalogs {
             isDefault = true,
             config = DashboardConfig(
                 widgets = listOf(
-                    DashboardWidgetConfig("b-health", "sensor", "battery_health_pct", "Battery Health", x = 0, y = 0, w = 3, h = 2),
-                    DashboardWidgetConfig("b-deg", "sensor", "estimated_degradation_pct", "Est. Degradation", x = 3, y = 0, w = 3, h = 2),
-                    DashboardWidgetConfig("b-cap", "sensor", "usable_capacity", "Usable Capacity", x = 6, y = 0, w = 3, h = 2),
-                    DashboardWidgetConfig("b-range", "sensor", "max_range", "Max Est. Range", x = 9, y = 0, w = 3, h = 2),
-                    DashboardWidgetConfig("b-charges", "sensor", "charge_count", "Charge Sessions", x = 0, y = 2, w = 3, h = 2),
-                    DashboardWidgetConfig("b-cycles", "sensor", "charging_cycles_health", "Est. Cycles", x = 3, y = 2, w = 3, h = 2),
-                    DashboardWidgetConfig("b-added", "sensor", "battery_energy_added", "Lifetime Energy", x = 6, y = 2, w = 3, h = 2),
-                    DashboardWidgetConfig("b-eff", "sensor", "battery_charge_efficiency", "Charge Efficiency", x = 9, y = 2, w = 3, h = 2),
-                    DashboardWidgetConfig("b-chart", "chart", "battery-capacity-mileage", "Battery Analytics", x = 0, y = 4, w = 12, h = 5, managed = true, managedKey = "battery:main"),
+                    DashboardWidgetConfig("b-chart", "chart", "battery-capacity-mileage", "Battery Analytics", x = 0, y = 0, w = 12, h = 5, managed = true, managedKey = "battery:main"),
                 ),
             ),
         )
@@ -285,12 +363,12 @@ object BundledCatalogs {
             config = DashboardConfig(
                 widgets = listOf(
                     DashboardWidgetConfig("c-conn", "custom", "charging.connection", "Active Connection", x = 0, y = 0, w = 12, h = 3, visibility = listOf(WidgetVisibilityRule("vehicle-connection", "plugged"))),
-                    DashboardWidgetConfig("c-energy", "sensor", "energy_charged", "Energy Charged", x = 0, y = 3, w = 4, h = 2),
-                    DashboardWidgetConfig("c-cost", "sensor", "charging_total_cost", "Charging Cost", x = 4, y = 3, w = 4, h = 2),
-                    DashboardWidgetConfig("c-home", "sensor", "charging_home_share", "Home Share", x = 8, y = 3, w = 4, h = 2),
-                    DashboardWidgetConfig("c-rate", "sensor", "charging_max_rate", "Peak Rate", x = 0, y = 5, w = 4, h = 2, visibility = listOf(WidgetVisibilityRule("vehicle-connection", "unplugged"))),
-                    DashboardWidgetConfig("c-avg", "sensor", "charging_avg_session", "Avg Session", x = 4, y = 5, w = 4, h = 2, visibility = listOf(WidgetVisibilityRule("vehicle-connection", "unplugged"))),
-                    DashboardWidgetConfig("c-dc", "sensor", "charging_dc_share", "DC Fast Share", x = 8, y = 5, w = 4, h = 2, visibility = listOf(WidgetVisibilityRule("vehicle-connection", "unplugged"))),
+                    DashboardWidgetConfig("c-rate", "sensor", "charging_max_rate", "Peak Charge Rate", icon = "bolt", x = 0, y = 3, w = 4, h = 2),
+                    DashboardWidgetConfig("c-avg", "sensor", "charging_avg_session", "Avg Session", icon = "bar-chart", x = 4, y = 3, w = 4, h = 2),
+                    DashboardWidgetConfig("c-dc", "sensor", "charging_dc_share", "DC Fast Share", icon = "zap", x = 8, y = 3, w = 4, h = 2),
+                    DashboardWidgetConfig("c-eff", "sensor", "charging_efficiency_summary", "Charge Efficiency", icon = "percent", x = 0, y = 5, w = 4, h = 2),
+                    DashboardWidgetConfig("c-cycles", "sensor", "charging_cycles_summary", "Charge Cycles", icon = "refresh-cw", x = 4, y = 5, w = 4, h = 2),
+                    DashboardWidgetConfig("c-limit", "sensor", "charging_max_limit", "Max Charge Limit", icon = "sliders", x = 8, y = 5, w = 4, h = 2),
                     DashboardWidgetConfig("c-chart", "chart", "charging-sessions-energy", "Charging Analytics", x = 0, y = 7, w = 12, h = 5, managed = true, managedKey = "charging:main"),
                     DashboardWidgetConfig("c-table", "table", "charging.sessions.table", "Charge Sessions", x = 0, y = 12, w = 12, h = 6),
                 ),

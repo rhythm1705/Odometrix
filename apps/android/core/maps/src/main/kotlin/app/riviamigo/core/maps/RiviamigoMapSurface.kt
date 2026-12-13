@@ -1,23 +1,58 @@
 package app.riviamigo.core.maps
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Power
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -25,20 +60,52 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.riviamigo.core.designsystem.AssistantWave
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.riviamigo.core.designsystem.ExpressiveLoadingIndicator
 import app.riviamigo.core.designsystem.RiviamigoTheme
+import app.riviamigo.core.designsystem.rememberAppHaptics
 import app.riviamigo.core.model.LiveNavigationState
+import app.riviamigo.core.model.TelemetryLabelFormatter
 import app.riviamigo.core.model.UnitConverter
 import app.riviamigo.core.model.UnitPreferences
 import app.riviamigo.core.model.VehicleStatus
-import kotlin.math.abs
+import app.riviamigo.core.model.humanizeTelemetry
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.maplibre.compose.camera.CameraPosition
+import org.maplibre.compose.camera.rememberCameraState
+import org.maplibre.compose.expressions.dsl.const
+import org.maplibre.compose.expressions.value.LineCap
+import org.maplibre.compose.expressions.value.LineJoin
+import org.maplibre.compose.layers.CircleLayer
+import org.maplibre.compose.layers.LineLayer
+import org.maplibre.compose.map.GestureOptions
+import org.maplibre.compose.map.MapOptions
+import org.maplibre.compose.map.MaplibreMap
+import org.maplibre.compose.map.OrnamentOptions
+import org.maplibre.compose.sources.GeoJsonData
+import org.maplibre.compose.sources.rememberGeoJsonSource
+import org.maplibre.compose.style.BaseStyle
+import org.maplibre.compose.util.ClickResult
+import org.maplibre.spatialk.geojson.BoundingBox
+import org.maplibre.spatialk.geojson.Position
 import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
+@Immutable
 data class MapRouteOverlay(
     val id: String,
     val points: List<GeoPoint>,
@@ -48,14 +115,82 @@ data class MapRouteOverlay(
     val selected: Boolean = false,
 )
 
+private fun resolveOpenFreeMapStyleUrl(mapStyle: String, isDark: Boolean): String = when (mapStyle) {
+    "positron" -> "https://tiles.openfreemap.org/styles/positron"
+    "bright" -> "https://tiles.openfreemap.org/styles/bright"
+    "liberty", "3d" -> "https://tiles.openfreemap.org/styles/liberty"
+    "dark" -> "https://tiles.openfreemap.org/styles/dark"
+    "fiord" -> "https://tiles.openfreemap.org/styles/fiord"
+    else -> if (isDark) {
+        "https://tiles.openfreemap.org/styles/dark"
+    } else {
+        "https://tiles.openfreemap.org/styles/positron"
+    }
+}
+
+private fun buildLineStringGeoJson(points: List<GeoPoint>, id: String = "route"): String =
+    buildJsonObject {
+        put("type", "FeatureCollection")
+        put(
+            "features",
+            buildJsonArray {
+                if (points.size >= 2) {
+                    add(
+                        buildJsonObject {
+                            put("type", "Feature")
+                            put("properties", buildJsonObject { put("id", id) })
+                            put(
+                                "geometry",
+                                buildJsonObject {
+                                    put("type", "LineString")
+                                    put(
+                                        "coordinates",
+                                        buildJsonArray {
+                                            points.forEach { pt ->
+                                                add(JsonArray(listOf(JsonPrimitive(pt.longitude), JsonPrimitive(pt.latitude))))
+                                            }
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                }
+            },
+        )
+    }.toString()
+
+private fun buildPointsGeoJson(points: List<GeoPoint>): String =
+    buildJsonObject {
+        put("type", "FeatureCollection")
+        put(
+            "features",
+            buildJsonArray {
+                points.forEachIndexed { idx, pt ->
+                    add(
+                        buildJsonObject {
+                            put("type", "Feature")
+                            put("properties", buildJsonObject { put("index", idx) })
+                            put(
+                                "geometry",
+                                buildJsonObject {
+                                    put("type", "Point")
+                                    put("coordinates", JsonArray(listOf(JsonPrimitive(pt.longitude), JsonPrimitive(pt.latitude))))
+                                },
+                            )
+                        },
+                    )
+                }
+            },
+        )
+    }.toString()
+
 /**
- * Interactive Riviamigo geospatial map surface (`RiviamigoMapSurface`) implementing:
- * - Follow-Appearance themed vector grid/ground palette (`BasemapThemeTransformer`)
- * - Deterministic 6-color multi-route polylines & tap-to-select
- * - Heading-rotated Rivian vehicle silhouette marker (`facing_deg`)
- * - Live navigation route ahead/traveled segments & destination/charging stop pins
- * - Synchronized Trip Detail hover pin
- * - Compact attribution info button + 250ms-delayed `AssistantWave` loading overlay
+ * Interactive Riviamigo geospatial map surface (`RiviamigoMapSurface`) backed by MapLibre Compose + OpenFreeMap vector tiles:
+ * - Real OpenFreeMap vector tiles matching dark/light appearance & user basemap preference
+ * - Deterministic multi-route GeoJSON polylines with tap-to-select
+ * - Vehicle location marker, live navigation polylines & stop pins, and synchronized Trip Detail hover pin
+ * - Compact attribution info button + `AssistantWave` loading overlay
  */
 @Composable
 fun RiviamigoMapSurface(
@@ -66,6 +201,7 @@ fun RiviamigoMapSurface(
     vehicleFacingDeg: Float? = null,
     activeHoverPoint: GeoPoint? = null,
     navigation: LiveNavigationState? = null,
+    mapStyle: String = "follow-theme",
     loading: Boolean = false,
     showExpandControl: Boolean = false,
     expanded: Boolean = false,
@@ -73,14 +209,39 @@ fun RiviamigoMapSurface(
     wholeRouteMode: Boolean = false,
     onToggleWholeRoute: (() -> Unit)? = null,
     onRouteTap: ((String) -> Unit)? = null,
+    interactive: Boolean = false,
+    enablePopupOnTap: Boolean = !interactive,
+    popupTitle: String = "Interactive Map",
+    popupSubtitle: String = "Drag to pan · Pinch to zoom",
+    navigationTarget: GeoPoint? = null,
+    navigationLabel: String? = null,
+    onMapClick: (() -> Unit)? = null,
     bottomOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val tokens = RiviamigoTheme.tokens
+    val haptics = rememberAppHaptics()
+    val context = LocalContext.current
     val groundColor = remember(tokens) { BasemapThemeTransformer.mapGround(tokens) }
     val roadGridColor = remember(tokens) { BasemapThemeTransformer.roadFill(tokens) }
+    val isPreview = LocalInspectionMode.current
     var showAttribution by remember { mutableStateOf(false) }
-    var zoomScale by remember { mutableFloatStateOf(1f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var mapReady by remember { mutableStateOf(false) }
+    var showInteractivePopup by remember { mutableStateOf(false) }
+
+    val effectiveStaticTap: (() -> Unit)? = remember(interactive, onMapClick, enablePopupOnTap) {
+        if (interactive) {
+            null
+        } else if (onMapClick != null) {
+            onMapClick
+        } else if (enablePopupOnTap) {
+            {
+                haptics.click()
+                showInteractivePopup = true
+            }
+        } else {
+            null
+        }
+    }
 
     val navPoints = remember(navigation) {
         if (navigation?.active == true) {
@@ -92,12 +253,22 @@ fun RiviamigoMapSurface(
         }
     }
 
-    val allGeoPoints = remember(routes, vehicleLocation, navPoints, navigation) {
+    val validRoutes = remember(routes) {
+        routes.filter { route ->
+            route.points.count { it.latitude != 0.0 || it.longitude != 0.0 } >= 2
+        }
+    }
+
+    val allGeoPoints = remember(validRoutes, vehicleLocation, navPoints, navigation) {
         buildList {
-            routes.forEach { addAll(it.points) }
-            addAll(navPoints)
-            navigation?.route?.stops?.forEach { add(GeoPoint(it.latitude, it.longitude)) }
-            vehicleLocation?.let { add(it) }
+            validRoutes.forEach { route ->
+                route.points.filterTo(this) { it.latitude != 0.0 || it.longitude != 0.0 }
+            }
+            navPoints.filterTo(this) { it.latitude != 0.0 || it.longitude != 0.0 }
+            navigation?.route?.stops?.forEach {
+                if (it.latitude != 0.0 || it.longitude != 0.0) add(GeoPoint(it.latitude, it.longitude))
+            }
+            vehicleLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }?.let { add(it) }
         }
     }
 
@@ -105,53 +276,80 @@ fun RiviamigoMapSurface(
     val maxLat = allGeoPoints.maxOfOrNull { it.latitude } ?: 37.45
     val minLng = allGeoPoints.minOfOrNull { it.longitude } ?: -122.15
     val maxLng = allGeoPoints.maxOfOrNull { it.longitude } ?: -122.05
+    val centerLat = (minLat + maxLat) / 2.0
+    val centerLng = (minLng + maxLng) / 2.0
     val latSpan = max(maxLat - minLat, 0.004)
     val lngSpan = max(maxLng - minLng, 0.004)
+    val styleUrl = remember(mapStyle, tokens.isDark) { resolveOpenFreeMapStyleUrl(mapStyle, tokens.isDark) }
+    val tiltDeg = if (mapStyle == "3d") 45.0 else 0.0
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .then(if (height != Dp.Unspecified) Modifier.height(height) else Modifier)
             .clip(MaterialTheme.shapes.medium)
-            .background(groundColor)
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    zoomScale = (zoomScale * zoom).coerceIn(0.8f, 6f)
-                    panOffset = Offset(
-                        (panOffset.x + pan.x).coerceIn(-400f, 400f),
-                        (panOffset.y + pan.y).coerceIn(-400f, 400f),
-                    )
-                }
-            },
+            .background(groundColor),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val pad = 28.dp.toPx()
-            val w = (size.width - pad * 2).coerceAtLeast(1f)
-            val h = (size.height - pad * 2).coerceAtLeast(1f)
-            val cx = size.width / 2f
-            val cy = size.height / 2f
+        val density = LocalDensity.current
+        val boxWidthDp = maxWidth.value.roundToInt().coerceIn(220, 720)
+        val boxHeightDp = maxHeight.value.roundToInt().coerceIn(140, 480)
+        val snapshotRequest = remember(
+            styleUrl,
+            minLat,
+            maxLat,
+            minLng,
+            maxLng,
+            allGeoPoints.size <= 1,
+            bottomOverlay != null,
+            boxWidthDp,
+            boxHeightDp,
+            density.density,
+        ) {
+            MapSnapshotRequest(
+                styleUrl = styleUrl,
+                minLat = minLat,
+                maxLat = maxLat,
+                minLng = minLng,
+                maxLng = maxLng,
+                singlePoint = allGeoPoints.size <= 1,
+                bottomOverlayExtraPad = bottomOverlay != null,
+                widthDp = boxWidthDp,
+                heightDp = boxHeightDp,
+                pixelRatio = density.density.coerceIn(1f, 2f),
+            )
+        }
+        val cachedSnapshotKey = snapshotRequest.cacheKey
+        var cachedSnapshot by remember(cachedSnapshotKey) {
+            mutableStateOf(MapSnapshotCache.peekMemory(cachedSnapshotKey))
+        }
+        if (!isPreview && (!interactive || cachedSnapshot == null)) {
+            LaunchedEffect(cachedSnapshotKey, allGeoPoints.isNotEmpty()) {
+                if (allGeoPoints.isNotEmpty() && cachedSnapshot == null) {
+                    val loaded = MapSnapshotCache.getOrRender(context, snapshotRequest)
+                    if (loaded != null) {
+                        cachedSnapshot = loaded
+                    }
+                }
+            }
+        }
 
-            fun project(pt: GeoPoint): Offset {
-                val baseX = pad + (((pt.longitude - minLng) / lngSpan).toFloat() * w)
-                val baseY = pad + ((1f - ((pt.latitude - minLat) / latSpan).toFloat()) * h)
-                return Offset(
-                    cx + (baseX - cx) * zoomScale + panOffset.x,
-                    cy + (baseY - cy) * zoomScale + panOffset.y,
+        if (isPreview) {
+            // Lightweight Compose Preview fallback when OpenGL/MapLibre isn't available
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val pad = 28.dp.toPx()
+                val w = (size.width - pad * 2).coerceAtLeast(1f)
+                val h = (size.height - pad * 2).coerceAtLeast(1f)
+                fun project(pt: GeoPoint): Offset = Offset(
+                    pad + (((pt.longitude - minLng) / lngSpan).toFloat() * w),
+                    pad + ((1f - ((pt.latitude - minLat) / latSpan).toFloat()) * h),
                 )
-            }
-
-            // Quiet Follow-Appearance topographic/road grid backdrop
-            val gridCount = 8
-            for (i in 0..gridCount) {
-                val gx = (size.width / gridCount) * i
-                val gy = (size.height / gridCount) * i
-                drawLine(roadGridColor.copy(alpha = 0.28f), Offset(gx, 0f), Offset(gx, size.height), 1.dp.toPx())
-                drawLine(roadGridColor.copy(alpha = 0.28f), Offset(0f, gy), Offset(size.width, gy), 1.dp.toPx())
-            }
-
-            // Trip routes
-            routes.forEach { route ->
-                if (route.points.size >= 2) {
+                for (i in 0..8) {
+                    val gx = (size.width / 8) * i
+                    val gy = (size.height / 8) * i
+                    drawLine(roadGridColor.copy(alpha = 0.25f), Offset(gx, 0f), Offset(gx, size.height), 1.dp.toPx())
+                    drawLine(roadGridColor.copy(alpha = 0.25f), Offset(0f, gy), Offset(size.width, gy), 1.dp.toPx())
+                }
+                validRoutes.forEach { route ->
                     val path = Path()
                     route.points.forEachIndexed { idx, pt ->
                         val o = project(pt)
@@ -160,67 +358,432 @@ fun RiviamigoMapSurface(
                     drawPath(
                         path = path,
                         color = route.color.copy(alpha = if (route.selected) 1f else route.alpha),
-                        style = Stroke(
-                            width = (if (route.selected) route.strokeWidthDp + 1.5f else route.strokeWidthDp).dp.toPx(),
+                        style = Stroke(width = route.strokeWidthDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+                vehicleLocation?.let { loc ->
+                    val pos = project(loc)
+                    rotate(degrees = vehicleFacingDeg ?: 0f, pivot = pos) {
+                        drawCircle(tokens.accent, radius = 7.dp.toPx(), center = pos)
+                    }
+                }
+            }
+        } else if (!interactive) {
+            // Inline card map: zero-stutter cached MapLibre OpenFreeMap bitmap + exact Mercator vector overlay.
+            // Scrolling out of a LazyColumn and back in hits LruCache synchronously (0ms, zero SurfaceView churn).
+            val snap = cachedSnapshot
+            if (snap != null) {
+                Image(
+                    bitmap = snap.imageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            val hoverState = rememberUpdatedState(activeHoverPoint)
+            val vehicleState = rememberUpdatedState(vehicleLocation)
+            val stops = navigation?.route?.stops.orEmpty()
+            val accentColor = tokens.accent
+            val bgSurfaceColor = tokens.bgSurface
+            val driveWaveLineColor = tokens.driveWaveLine
+            val driveWaveCrestColor = tokens.driveWaveCrest
+
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width.coerceAtLeast(1f)
+                        val h = size.height.coerceAtLeast(1f)
+                        val proj = snap?.projection
+
+                        // Fallback projection while the very first off-screen MapSnapshotter render is in flight
+                        val pad = 28.dp.toPx()
+                        val fbW = (w - pad * 2).coerceAtLeast(1f)
+                        val fbH = (h - pad * 2).coerceAtLeast(1f)
+                        fun projectPoint(lat: Double, lng: Double): Offset =
+                            proj?.project(lat, lng, w, h) ?: Offset(
+                                pad + (((lng - minLng) / lngSpan).toFloat() * fbW),
+                                pad + ((1f - ((lat - minLat) / latSpan).toFloat()) * fbH),
+                            )
+
+                        data class PreparedRoute(
+                            val path: Path,
+                            val casingColor: Color,
+                            val casingStroke: Stroke,
+                            val lineColor: Color,
+                            val lineStroke: Stroke,
+                        )
+
+                        val preparedRoutes = validRoutes.map { route ->
+                            val path = Path()
+                            var started = false
+                            for (pt in route.points) {
+                                if (pt.latitude == 0.0 && pt.longitude == 0.0) continue
+                                val o = projectPoint(pt.latitude, pt.longitude)
+                                if (!started) {
+                                    path.moveTo(o.x, o.y)
+                                    started = true
+                                } else {
+                                    path.lineTo(o.x, o.y)
+                                }
+                            }
+                            val strokeDp =
+                                if (route.selected) route.strokeWidthDp + 1.5f else route.strokeWidthDp
+                            val layerAlpha = if (route.selected) 1f else route.alpha
+                            PreparedRoute(
+                                path = path,
+                                casingColor = bgSurfaceColor.copy(alpha = layerAlpha * 0.72f),
+                                casingStroke = Stroke(
+                                    width = (strokeDp + 2.5f).dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                                lineColor = route.color.copy(alpha = layerAlpha),
+                                lineStroke = Stroke(
+                                    width = strokeDp.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+
+                        val navPath = if (navPoints.size >= 2) {
+                            Path().apply {
+                                navPoints.forEachIndexed { idx, pt ->
+                                    val o = projectPoint(pt.latitude, pt.longitude)
+                                    if (idx == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y)
+                                }
+                            }
+                        } else null
+                        val navCasingStroke = Stroke(
+                            width = 7.5.dp.toPx(),
                             cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
+                            join = StrokeJoin.Round
+                        )
+                        val navLineStroke = Stroke(
+                            width = 5.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                        val stopOffsets = stops.mapNotNull { st ->
+                            if (st.latitude == 0.0 && st.longitude == 0.0) null
+                            else projectPoint(st.latitude, st.longitude)
+                        }
+                        val gridStrokePx = 1.dp.toPx()
+                        val stopRadius = 7.dp.toPx()
+                        val stopBorder = 2.5.dp.toPx()
+                        val vehHaloRadius = 14.dp.toPx()
+                        val vehDotRadius = 7.5.dp.toPx()
+                        val vehBorder = 2.5.dp.toPx()
+                        val hoverHaloRadius = 12.dp.toPx()
+                        val hoverDotRadius = 6.5.dp.toPx()
+
+                        onDrawBehind {
+                            if (snap == null) {
+                                // Clean subtle vector grid placeholder while first-ever tiles snapshot renders
+                                for (i in 1..7) {
+                                    val gx = (w / 8f) * i
+                                    val gy = (h / 8f) * i
+                                    drawLine(
+                                        roadGridColor.copy(alpha = 0.22f),
+                                        Offset(gx, 0f),
+                                        Offset(gx, h),
+                                        gridStrokePx
+                                    )
+                                    drawLine(
+                                        roadGridColor.copy(alpha = 0.22f),
+                                        Offset(0f, gy),
+                                        Offset(w, gy),
+                                        gridStrokePx
+                                    )
+                                }
+                            }
+
+                            for (r in preparedRoutes) {
+                                drawPath(
+                                    path = r.path,
+                                    color = r.casingColor,
+                                    style = r.casingStroke
+                                )
+                                drawPath(path = r.path, color = r.lineColor, style = r.lineStroke)
+                            }
+
+                            if (navPath != null) {
+                                drawPath(
+                                    path = navPath,
+                                    color = bgSurfaceColor.copy(alpha = 0.75f),
+                                    style = navCasingStroke
+                                )
+                                drawPath(
+                                    path = navPath,
+                                    color = driveWaveLineColor,
+                                    style = navLineStroke
+                                )
+                            }
+
+                            for (stPos in stopOffsets) {
+                                drawCircle(
+                                    color = bgSurfaceColor,
+                                    radius = stopRadius + stopBorder,
+                                    center = stPos
+                                )
+                                drawCircle(
+                                    color = driveWaveCrestColor,
+                                    radius = stopRadius,
+                                    center = stPos
+                                )
+                            }
+
+                            val vLoc = vehicleState.value
+                            if (vLoc != null && (vLoc.latitude != 0.0 || vLoc.longitude != 0.0)) {
+                                val vp = projectPoint(vLoc.latitude, vLoc.longitude)
+                                drawCircle(
+                                    color = accentColor.copy(alpha = 0.24f),
+                                    radius = vehHaloRadius,
+                                    center = vp
+                                )
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = vehDotRadius + vehBorder,
+                                    center = vp
+                                )
+                                drawCircle(color = accentColor, radius = vehDotRadius, center = vp)
+                            }
+
+                            val hp = hoverState.value
+                            if (hp != null && (hp.latitude != 0.0 || hp.longitude != 0.0)) {
+                                val hPos = projectPoint(hp.latitude, hp.longitude)
+                                drawCircle(
+                                    color = accentColor.copy(alpha = 0.28f),
+                                    radius = hoverHaloRadius,
+                                    center = hPos
+                                )
+                                drawCircle(
+                                    color = bgSurfaceColor,
+                                    radius = hoverDotRadius + vehBorder,
+                                    center = hPos
+                                )
+                                drawCircle(
+                                    color = accentColor,
+                                    radius = hoverDotRadius,
+                                    center = hPos
+                                )
+                            }
+                        }
+                    },
+            )
+        } else {
+            val cameraState = rememberCameraState(
+                firstPosition = CameraPosition(
+                    target = Position(longitude = centerLng, latitude = centerLat),
+                    zoom = if (allGeoPoints.size <= 1) 14.0 else 11.0,
+                    tilt = tiltDeg,
+                ),
+            )
+
+            // Fit camera whenever route set, vehicle location, or wholeRouteMode changes
+            val cameraFitKey = remember(allGeoPoints.size, minLat, maxLat, minLng, maxLng, wholeRouteMode, expanded, tiltDeg) {
+                "${allGeoPoints.size}:${"%.4f".format(minLat)}:${"%.4f".format(maxLat)}:${"%.4f".format(minLng)}:${"%.4f".format(maxLng)}:$wholeRouteMode:$expanded:$tiltDeg"
+            }
+            LaunchedEffect(cameraFitKey) {
+                if (allGeoPoints.isEmpty()) return@LaunchedEffect
+                if (allGeoPoints.size == 1 || (maxLat - minLat < 0.0008 && maxLng - minLng < 0.0008)) {
+                    val target = vehicleLocation ?: allGeoPoints.first()
+                    cameraState.animateTo(
+                        finalPosition = CameraPosition(
+                            target = Position(longitude = target.longitude, latitude = target.latitude),
+                            zoom = 14.5,
+                            tilt = tiltDeg,
                         ),
+                        duration = 450.milliseconds,
+                    )
+                } else {
+                    cameraState.animateTo(
+                        boundingBox = BoundingBox(
+                            west = minLng,
+                            south = minLat,
+                            east = maxLng,
+                            north = maxLat,
+                        ),
+                        tilt = tiltDeg,
+                        padding = PaddingValues(
+                            start = 36.dp,
+                            top = 36.dp,
+                            end = 36.dp,
+                            bottom = if (bottomOverlay != null) 82.dp else 36.dp,
+                        ),
+                        duration = 500.milliseconds,
                     )
                 }
             }
 
-            // Live Navigation route ahead (5dp)
-            if (navPoints.size >= 2) {
-                val navPath = Path()
-                navPoints.forEachIndexed { idx, pt ->
-                    val o = project(pt)
-                    if (idx == 0) navPath.moveTo(o.x, o.y) else navPath.lineTo(o.x, o.y)
+            // Dismiss the loading veil promptly once routes are rendered or after a short settle timeout
+            LaunchedEffect(styleUrl, validRoutes.isNotEmpty()) {
+                if (!mapReady) {
+                    kotlinx.coroutines.delay(if (validRoutes.isNotEmpty()) 450.milliseconds else 1200.milliseconds)
+                    mapReady = true
                 }
-                drawPath(
-                    path = navPath,
-                    color = tokens.driveWaveLine,
-                    style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
             }
 
-            // Live Navigation stop & destination pins
-            navigation?.route?.stops?.forEachIndexed { idx, stop ->
-                val isDest = idx == navigation.route!!.stops.lastIndex
-                val pos = project(GeoPoint(stop.latitude, stop.longitude))
-                drawCircle(tokens.bgSurface, radius = 11.dp.toPx(), center = pos)
-                drawCircle(
-                    color = if (isDest) tokens.driveWaveCrest else tokens.driveWaveLine,
-                    radius = 8.dp.toPx(),
-                    center = pos,
-                    style = if (isDest) androidx.compose.ui.graphics.drawscope.Fill else Stroke(2.dp.toPx()),
-                )
-            }
+            MaplibreMap(
+                modifier = Modifier.fillMaxSize(),
+                baseStyle = BaseStyle.Uri(styleUrl),
+                cameraState = cameraState,
+                options = MapOptions(
+                    gestureOptions = GestureOptions.Standard,
+                    ornamentOptions = OrnamentOptions(
+                        isLogoEnabled = false,
+                        isAttributionEnabled = false,
+                        isCompassEnabled = false,
+                        isScaleBarEnabled = false,
+                    ),
+                ),
+                onMapLoadFinished = { mapReady = true },
+                onMapLoadFailed = { mapReady = true },
+            ) {
+                // Render each trip route as a smooth GeoJSON LineLayer with casing
+                validRoutes.forEachIndexed { idx, route ->
+                    val geoJson = remember(route.id, route.points) { buildLineStringGeoJson(route.points, route.id) }
+                    val source = rememberGeoJsonSource(data = GeoJsonData.JsonString(geoJson))
+                    val strokeDp = if (route.selected) route.strokeWidthDp + 1.5f else route.strokeWidthDp
+                    val layerAlpha = if (route.selected) 1f else route.alpha
 
-            // Synchronized Trip Detail hover marker
-            activeHoverPoint?.let { hp ->
-                val pos = project(hp)
-                drawCircle(tokens.bgSurface, radius = 9.dp.toPx(), center = pos)
-                drawCircle(tokens.accent, radius = 6.dp.toPx(), center = pos)
-            }
+                    LineLayer(
+                        id = "trip-route-casing-$idx-${route.id}",
+                        source = source,
+                        color = const(tokens.bgSurface),
+                        opacity = const(layerAlpha * 0.7f),
+                        width = const((strokeDp + 2.5f).dp),
+                        cap = const(LineCap.Round),
+                        join = const(LineJoin.Round),
+                    )
+                    LineLayer(
+                        id = "trip-route-line-$idx-${route.id}",
+                        source = source,
+                        color = const(route.color),
+                        opacity = const(layerAlpha),
+                        width = const(strokeDp.dp),
+                        cap = const(LineCap.Round),
+                        join = const(LineJoin.Round),
+                        onClick = if (onRouteTap != null) {
+                            {
+                                onRouteTap(route.id)
+                                ClickResult.Consume
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
 
-            // Heading-rotated Rivian vehicle silhouette marker
-            vehicleLocation?.let { loc ->
-                val pos = project(loc)
-                rotate(degrees = vehicleFacingDeg ?: 0f, pivot = pos) {
-                    val carPath = Path().apply {
-                        val halfW = 7.dp.toPx()
-                        val halfL = 16.dp.toPx()
-                        moveTo(pos.x, pos.y - halfL)
-                        lineTo(pos.x + halfW, pos.y - halfL * 0.45f)
-                        lineTo(pos.x + halfW, pos.y + halfL * 0.85f)
-                        lineTo(pos.x - halfW, pos.y + halfL * 0.85f)
-                        lineTo(pos.x - halfW, pos.y - halfL * 0.45f)
-                        close()
+                // Live Navigation polyline ahead
+                if (navPoints.size >= 2) {
+                    val navJson = remember(navPoints) { buildLineStringGeoJson(navPoints, "live-nav") }
+                    val navSource = rememberGeoJsonSource(data = GeoJsonData.JsonString(navJson))
+                    LineLayer(
+                        id = "trip-live-nav-casing",
+                        source = navSource,
+                        color = const(tokens.bgSurface),
+                        opacity = const(0.75f),
+                        width = const(7.5.dp),
+                        cap = const(LineCap.Round),
+                        join = const(LineJoin.Round),
+                    )
+                    LineLayer(
+                        id = "trip-live-nav-line",
+                        source = navSource,
+                        color = const(tokens.driveWaveLine),
+                        width = const(5.dp),
+                        cap = const(LineCap.Round),
+                        join = const(LineJoin.Round),
+                    )
+                }
+
+                // Live Navigation stop & destination pins
+                val stops = navigation?.route?.stops.orEmpty()
+                if (stops.isNotEmpty()) {
+                    val stopsJson = remember(stops) {
+                        buildPointsGeoJson(stops.map { GeoPoint(it.latitude, it.longitude) })
                     }
-                    drawPath(carPath, color = tokens.bgSurface)
-                    drawPath(carPath, color = tokens.accent, style = Stroke(width = 2.dp.toPx()))
+                    val stopsSource = rememberGeoJsonSource(data = GeoJsonData.JsonString(stopsJson))
+                    CircleLayer(
+                        id = "trip-nav-stops",
+                        source = stopsSource,
+                        radius = const(7.dp),
+                        color = const(tokens.driveWaveCrest),
+                        strokeColor = const(tokens.bgSurface),
+                        strokeWidth = const(2.5.dp),
+                    )
+                }
+
+                // Vehicle live location marker with soft halo
+                vehicleLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }?.let { loc ->
+                    val vehJson = remember(loc) { buildPointsGeoJson(listOf(loc)) }
+                    val vehSource = rememberGeoJsonSource(data = GeoJsonData.JsonString(vehJson))
+                    CircleLayer(
+                        id = "trip-vehicle-halo",
+                        source = vehSource,
+                        radius = const(14.dp),
+                        color = const(tokens.accent),
+                        opacity = const(0.24f),
+                    )
+                    CircleLayer(
+                        id = "trip-vehicle-dot",
+                        source = vehSource,
+                        radius = const(7.5.dp),
+                        color = const(tokens.accent),
+                        strokeColor = const(Color.White),
+                        strokeWidth = const(2.5.dp),
+                    )
+                }
+
+                // Synchronized Trip Detail chart-scrub hover marker
+                activeHoverPoint?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }?.let { hp ->
+                    val hoverJson = remember(hp) { buildPointsGeoJson(listOf(hp)) }
+                    val hoverSource = rememberGeoJsonSource(data = GeoJsonData.JsonString(hoverJson))
+                    CircleLayer(
+                        id = "trip-hover-halo",
+                        source = hoverSource,
+                        radius = const(12.dp),
+                        color = const(tokens.accent),
+                        opacity = const(0.28f),
+                    )
+                    CircleLayer(
+                        id = "trip-hover-pin",
+                        source = hoverSource,
+                        radius = const(6.5.dp),
+                        color = const(tokens.accent),
+                        strokeColor = const(tokens.bgSurface),
+                        strokeWidth = const(2.5.dp),
+                    )
                 }
             }
+        }
+
+        // Static-mode touch shield: sits above MaplibreMap so scrolls/swipes pass cleanly to
+        // parent containers while tapping opens the interactive Material 3 Card popup.
+        if (!interactive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (effectiveStaticTap != null) {
+                            Modifier.clickable(
+                                onClickLabel = "Open interactive map",
+                                onClick = effectiveStaticTap,
+                            )
+                        } else {
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent()
+                                    }
+                                }
+                            }
+                        },
+                    ),
+            )
         }
 
         // Top-left compact attribution toggle (clear of OverviewDriveWave)
@@ -231,7 +794,7 @@ fun RiviamigoMapSurface(
                 .padding(6.dp)
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(tokens.bgElevated.copy(alpha = 0.65f)),
+                .background(tokens.bgElevated.copy(alpha = 0.72f)),
         ) {
             Icon(
                 Icons.Rounded.Info,
@@ -259,12 +822,41 @@ fun RiviamigoMapSurface(
             }
         }
 
-        // Top-right action tab group (Whole-Route + Expand)
-        if (showExpandControl || onToggleWholeRoute != null) {
+        // Top-right action tab group (Whole-Route + Expand / Static Tap-to-Explore pill)
+        if (!interactive && effectiveStaticTap != null) {
+            Surface(
+                onClick = effectiveStaticTap,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInFull,
+                        contentDescription = "Open interactive map",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "Explore",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        } else if (showExpandControl || onToggleWholeRoute != null) {
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd),
                 shape = RoundedCornerShape(bottomStart = 12.dp),
-                color = tokens.bgElevated.copy(alpha = 0.65f),
+                color = tokens.bgElevated.copy(alpha = 0.72f),
                 border = BorderStroke(1.dp, tokens.borderDefault),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -306,25 +898,198 @@ fun RiviamigoMapSurface(
         // Optional bottom overlay (OverviewDriveWave)
         bottomOverlay?.invoke(this)
 
-        // MapLoadingState (`AssistantWave` with 250ms reveal)
-        if (loading) {
+        // Material 3 Expressive Loading overlay — only shown while initial telemetry loads or
+        // while an interactive full-screen MaplibreMap initializes (cached card maps render immediately).
+        val showLoadingVeil =
+            (loading && validRoutes.isEmpty() && vehicleLocation == null && cachedSnapshot == null) ||
+                    (!isPreview && interactive && !mapReady && allGeoPoints.isNotEmpty())
+        if (showLoadingVeil) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(tokens.bgSurface.copy(alpha = 0.72f)),
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(horizontal = 24.dp),
                 ) {
-                    AssistantWave(compact = height < 300.dp)
+                    ExpressiveLoadingIndicator(compact = height != Dp.Unspecified && height < 240.dp, delayed = false)
                     Text(
                         text = "Loading map",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+            }
+        }
+    }
+
+    // Universal interactive Material 3 Card popup with bottom Navigate & Close buttons
+    if (showInteractivePopup) {
+        val resolvedNavTarget = navigationTarget
+            ?: vehicleLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+            ?: navigation?.route?.stops?.lastOrNull()
+                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+                ?.let { GeoPoint(it.latitude, it.longitude) }
+            ?: validRoutes.firstOrNull()?.points?.lastOrNull()
+                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
+        val resolvedNavLabel = navigationLabel?.takeIf { it.isNotBlank() }
+            ?: navigation?.route?.stops?.lastOrNull()?.name?.takeIf { it.isNotBlank() }
+            ?: popupTitle
+        val canNavigate = resolvedNavTarget != null || !navigationLabel.isNullOrBlank()
+
+        Dialog(
+            onDismissRequest = { showInteractivePopup = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            ElevatedCard(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 22.dp)
+                    .systemBarsPadding(),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 8.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = if (canNavigate) {
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    haptics.click()
+                                    NavigationIntents.openLocation(
+                                        context = context,
+                                        latitude = resolvedNavTarget?.latitude,
+                                        longitude = resolvedNavTarget?.longitude,
+                                        label = resolvedNavLabel,
+                                        query = navigationLabel,
+                                    )
+                                }
+                                .padding(vertical = 2.dp)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = popupTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (canNavigate) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Directions,
+                                    contentDescription = "Open in navigation app",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = popupSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(MaterialTheme.shapes.large),
+                    ) {
+                        RiviamigoMapSurface(
+                            routes = routes,
+                            modifier = Modifier.fillMaxSize(),
+                            height = Dp.Unspecified,
+                            vehicleLocation = vehicleLocation,
+                            vehicleFacingDeg = vehicleFacingDeg,
+                            activeHoverPoint = activeHoverPoint,
+                            navigation = navigation,
+                            mapStyle = mapStyle,
+                            loading = loading,
+                            wholeRouteMode = wholeRouteMode,
+                            onToggleWholeRoute = onToggleWholeRoute,
+                            onRouteTap = onRouteTap,
+                            interactive = true,
+                            enablePopupOnTap = false,
+                            bottomOverlay = bottomOverlay,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (canNavigate) {
+                            Button(
+                                onClick = {
+                                    haptics.click()
+                                    NavigationIntents.openLocation(
+                                        context = context,
+                                        latitude = resolvedNavTarget?.latitude,
+                                        longitude = resolvedNavTarget?.longitude,
+                                        label = resolvedNavLabel,
+                                        query = navigationLabel,
+                                    )
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Directions,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Navigate")
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.click()
+                                showInteractivePopup = false
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Close")
+                        }
+                    }
                 }
             }
         }
@@ -332,8 +1097,8 @@ fun RiviamigoMapSurface(
 }
 
 /**
- * Riviamigo `OverviewDriveWave`: runs along the map panel's bottom edge with smooth animated humps
- * hugging gear/charging state, speed or "Parked", and destination ETA.
+ * Clean floating Material 3 Expressive drive-status pill integrated inside the bottom edge
+ * of the Overview map, displaying gear/charging state, speed or "Parked", and destination ETA.
  */
 @Composable
 fun OverviewDriveWave(
@@ -343,127 +1108,207 @@ fun OverviewDriveWave(
     modifier: Modifier = Modifier,
 ) {
     val tokens = RiviamigoTheme.tokens
-    val gear = status?.effectiveGear?.uppercase()?.take(1)
+    val gear = TelemetryLabelFormatter.formatGearShort(status?.effectiveGear)
     val inReverse = gear == "R"
-    val inGear = gear in setOf("D", "R", "N") && (status?.effectiveSpeedMph ?: 0.0) >= 0.5
+    val isDriving = status?.isDriving == true
     val isPlugged = status?.isPluggedIn == true
     val isCharging = status?.isCharging == true
     val speedParts = UnitConverter.formatSpeedParts(status?.effectiveSpeedMph, units)
-
-    val humpHeight by animateFloatAsState(
-        targetValue = if (inGear) 1f else 0.65f,
-        label = "drive-wave-hump",
-    )
-
-    val lineColor = if (inReverse) tokens.statusWarning else tokens.driveWaveLine
-    val crestColor = if (inReverse) tokens.statusWarning else tokens.driveWaveCrest
+    val remainingMin = status?.timeToEndOfChargeMin?.toInt()?.takeIf { it > 0 }
+    val etaFormatted = remember(navigation?.destinationEta) {
+        val raw = navigation?.destinationEta?.trim().orEmpty()
+        if (raw.isEmpty()) null else runCatching {
+            val instant = java.time.OffsetDateTime.parse(raw).toInstant()
+            java.time.format.DateTimeFormatter.ofPattern("h:mm a")
+                .withZone(java.time.ZoneId.systemDefault())
+                .format(instant)
+        }.getOrElse { raw.takeLast(8).take(5) }
+    }
+    val destName = navigation?.route?.stops?.lastOrNull()?.name?.takeIf { it.isNotBlank() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val baseY = h * 0.72f
-            val peakY = h * (0.68f - 0.52f * humpHeight)
-            val path = Path().apply {
-                moveTo(0f, baseY)
-                cubicTo(w * 0.18f, baseY, w * 0.25f, peakY + 8.dp.toPx(), w * 0.36f, peakY + 4.dp.toPx())
-                cubicTo(w * 0.44f, peakY, w * 0.56f, peakY, w * 0.64f, peakY + 4.dp.toPx())
-                cubicTo(w * 0.75f, peakY + 8.dp.toPx(), w * 0.82f, baseY, w, baseY)
-            }
-            val fillPath = Path().apply {
-                addPath(path)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(fillPath, color = tokens.bgSurface.copy(alpha = 0.88f))
-            drawPath(
-                path = path,
-                brush = Brush.horizontalGradient(
-                    0f to lineColor,
-                    0.35f to lineColor,
-                    0.5f to crestColor,
-                    0.65f to lineColor,
-                    1f to lineColor,
-                ),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Bottom,
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
         ) {
-            // Left hump: Gear or Charging state
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 when {
-                    inGear && gear != null -> Text(
-                        text = gear,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (inReverse) tokens.statusWarning else tokens.textPrimary,
-                    )
-                    isPlugged -> {
+                    isDriving -> {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (inReverse) {
+                                tokens.statusWarning.copy(alpha = 0.2f)
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                        ) {
+                            Text(
+                                text = gear,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (inReverse) tokens.statusWarning else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = speedParts.value,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = speedParts.unit,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                        }
+                    }
+                    isCharging -> {
                         Icon(
                             Icons.Rounded.Bolt,
-                            contentDescription = if (isCharging) "Charging" else "Plugged in",
-                            tint = if (isCharging) tokens.accent else tokens.textTertiary,
-                            modifier = Modifier.size(18.dp),
+                            contentDescription = "Charging",
+                            tint = tokens.statusPositive,
+                            modifier = Modifier.size(16.dp),
                         )
+                        val powerLabel = status.chargePowerKw?.takeIf { it > 0.1 }?.let { UnitConverter.formatPower(it) }
+                        val remLabel = remainingMin?.let { mins ->
+                            if (mins >= 60) "${mins / 60}h ${mins % 60}m left" else "${mins}m left"
+                        }
                         Text(
-                            text = if (isCharging) "Charging" else "Plugged in",
-                            fontSize = 9.sp,
-                            color = tokens.textSecondary,
+                            text = listOfNotNull("Charging", powerLabel, remLabel).joinToString(" · "),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
                         )
                     }
-                    else -> Spacer(Modifier.width(24.dp))
+                    isPlugged -> {
+                        Icon(
+                            Icons.Rounded.Power,
+                            contentDescription = "Plugged in",
+                            tint = tokens.statusInfo,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        val statusText = status.chargerState?.humanizeTelemetry("Plugged In")
+                            ?: "Plugged In"
+                        Text(
+                            text = if (statusText.equals("Plugged In", ignoreCase = true)) {
+                                "Plugged in · Parked"
+                            } else {
+                                "Plugged in · $statusText"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                        Text(
+                            text = "Parked",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
-            }
 
-            // Center hump: Speed or Parked
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (inGear) {
-                    Text(
-                        text = speedParts.value,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = tokens.textPrimary,
-                    )
-                    Text(
-                        text = speedParts.unit,
-                        fontSize = 10.sp,
-                        color = tokens.textSecondary,
-                    )
+                if (navigation?.active == true && etaFormatted != null) {
+                    val destStop = navigation.route?.stops?.lastOrNull()
+                    val navContext = LocalContext.current
+                    Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = destStop != null || destName != null) {
+                                NavigationIntents.openLocation(
+                                    context = navContext,
+                                    latitude = destStop?.latitude,
+                                    longitude = destStop?.longitude,
+                                    label = destName,
+                                    query = destName,
+                                )
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (destName != null) "ETA $etaFormatted · $destName" else "ETA $etaFormatted",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (destStop != null || destName != null) {
+                            Icon(
+                                imageVector = Icons.Rounded.Directions,
+                                contentDescription = "Open destination in navigation app",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                 } else {
-                    Text(
-                        text = "Parked",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary,
-                    )
-                }
-            }
-
-            // Right hump: Navigation ETA when navigating
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (navigation?.active == true && !navigation.destinationEta.isNullOrBlank()) {
-                    Text(
-                        text = navigation.destinationEta!!.takeLast(8).take(5),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = tokens.textPrimary,
-                    )
-                    Text(
-                        text = "ETA",
-                        fontSize = 9.sp,
-                        color = tokens.textSecondary,
-                    )
-                } else {
-                    Spacer(Modifier.width(24.dp))
+                    val loc = status?.resolvedLocation
+                    val locLat = loc?.resolvedLat
+                    val locLng = loc?.resolvedLng
+                    if (locLat != null && locLng != null && (locLat != 0.0 || locLng != 0.0)) {
+                        val navContext = LocalContext.current
+                        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    NavigationIntents.openLocation(
+                                        context = navContext,
+                                        latitude = locLat,
+                                        longitude = locLng,
+                                        label = "Vehicle Location",
+                                    )
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Directions,
+                                contentDescription = "Navigate to vehicle",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Navigate",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
             }
         }

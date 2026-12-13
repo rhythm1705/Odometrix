@@ -1,0 +1,35 @@
+# Riviamigo Baseline Profile rules (installed via androidx.profileinstaller)
+# Startup, App Shell, and Navigation 3
+HSPLapp/riviamigo/android/RiviamigoApplication;->**(**)**
+HSPLapp/riviamigo/android/MainActivity;->**(**)**
+HSPLapp/riviamigo/android/MainActivityKt;->**(**)**
+HSPLapp/riviamigo/android/AppShellViewModel;->**(**)**
+Lapp/riviamigo/android/navigation/RiviamigoKey**;
+
+# Design System, MaterialKolor HCT Theme, Expressive Shapes, and Haze Blur
+HSPLapp/riviamigo/core/designsystem/RiviamigoExpressiveThemeKt;->**(**)**
+HSPLapp/riviamigo/core/designsystem/ExpressiveComponentsKt;->**(**)**
+HSPLapp/riviamigo/core/designsystem/ExpressiveShapesKt;->**(**)**
+HSPLapp/riviamigo/core/designsystem/BuiltInTokens;->**(**)**
+HSPLapp/riviamigo/core/designsystem/AppIconKt;->**(**)**
+
+# Telemetry Charts (Vico 3.4.0 + drawWithCache Sparklines)
+HSPLapp/riviamigo/core/charts/VicoChartsKt;->**(**)**
+HSPLapp/riviamigo/core/charts/SparklineChartKt;->**(**)**
+HSPLapp/riviamigo/core/charts/RichTimeSeriesChartKt;->**(**)**
+HSPLapp/riviamigo/core/charts/ChartSmoothing;->**(**)**
+
+# Core Dashboards, Auth, Trips, Charging, and Settings
+HSPLapp/riviamigo/feature/dashboards/DashboardPageShellKt;->**(**)**
+HSPLapp/riviamigo/feature/dashboards/CustomWidgetsKt;->**(**)**
+HSPLapp/riviamigo/feature/dashboards/DashboardViewModel;->**(**)**
+HSPLapp/riviamigo/feature/trips/TripsScreensKt;->**(**)**
+HSPLapp/riviamigo/feature/charging/ChargingScreensKt;->**(**)**
+HSPLapp/riviamigo/feature/settings/SettingsScreenKt;->**(**)**
+HSPLapp/riviamigo/feature/auth/AuthScreensKt;->**(**)**
+
+# Data & Live Telemetry Networking
+HSPLapp/riviamigo/core/data/RiviamigoSessionRepository;->**(**)**
+HSPLapp/riviamigo/core/data/TelemetryRepository;->**(**)**
+HSPLapp/riviamigo/core/network/RiviamigoApiClient;->**(**)**
+HSPLapp/riviamigo/core/network/LiveTelemetryClient;->**(**)**
