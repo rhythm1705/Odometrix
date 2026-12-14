@@ -11,6 +11,7 @@ sealed interface OdometrixKey : NavKey {
     @Serializable data class Connect(val refreshVehicleId: String? = null) : OdometrixKey
 
     @Serializable data object Overview : OdometrixKey
+    @Serializable data class VehicleSpatialStatus(val vehicleId: String) : OdometrixKey
     @Serializable data object Battery : OdometrixKey
     @Serializable data object PhantomDrain : OdometrixKey
     @Serializable data object Charging : OdometrixKey
@@ -26,4 +27,13 @@ sealed interface OdometrixKey : NavKey {
     @Serializable data class ChartEditor(val chartId: String? = null) : OdometrixKey
     @Serializable data class ThemeStudio(val themeId: String) : OdometrixKey
     @Serializable data object Users : OdometrixKey
+}
+
+/** Maps a top-level navigation hub key to its dashboard scroll-state slug. */
+fun OdometrixKey.dashboardScrollSlug(): String? = when (this) {
+    OdometrixKey.Overview -> "dashboard"
+    OdometrixKey.Battery -> "battery"
+    OdometrixKey.Charging -> "charging"
+    OdometrixKey.Trips -> "trips"
+    else -> null
 }

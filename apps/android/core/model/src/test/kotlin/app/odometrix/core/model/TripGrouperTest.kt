@@ -1,0 +1,210 @@
+package app.odometrix.core.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TripGrouperTest {
+
+    private fun drive(
+        id: String,
+        vehicleId: String? = "veh-1",
+        startedAt: String?,
+        endedAt: String? = null,
+        durationSeconds: Long? = null,
+        distanceMi: Double? = null,
+        energyKwh: Double? = null,
+        effWhMi: Double? = null,
+        socStart: Double? = null,
+        socEnd: Double? = null,
+        startPlace: String? = null,
+        endPlace: String? = null,
+        tags: List<TripTag> = emptyList(),
+    ) = TripSummary(
+        id = id,
+        vehicleId = vehicleId,
+        startedAt = startedAt,
+        endedAt = endedAt,
+        durationSecondsLegacy = durationSeconds,
+        distanceMi = distanceMi,
+        energyUsedKwh = energyKwh,
+        efficiencyWhMi = effWhMi,
+        socStart = socStart,
+        socEnd = socEnd,
+        startPlace = startPlace,
+        endPlace = endPlace,
+        tags = tags,
+    )
+
+    @Test
+    fun `returns empty list for empty input`() {
+        assertTrue(TripGrouper.group(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `keeps single isolated drive as 1-leg trip preserving id and metrics`() {
+        val d = drive(
+            id = "d1",
+            startedAt = "2026-04-01T08:00:00Z",
+            endedAt = "2026-04-01T08:30:00Z",
+            durationSeconds = 1800,
+            distanceMi = 20.0,
+            energyKwh = 8.0,
+            socStart = 80.0,
+            socEnd = 74.0,
+            startPlace = "Home",
+            endPlace = "Office",
+        )
+
+        val groups = TripGrouper.group(listOf(d))
+        assertEquals(1, groups.size)
+        val g = groups.first()
+        assertEquals("d1", g.tripId)
+        assertEquals(1, g.legCount)
+        assertFalse(g.isMultiLeg)
+        assertEquals("Home → Office", g.routeTitle)
+        assertEquals(20.0, g.totalDistanceMiles!!, 1e-6)
+        assertEquals(1800L, g.totalDurationSeconds)
+        assertEquals(8.0, g.totalEnergyUsedKwh!!, 1e-6)
+        assertEquals(400.0, g.averageEfficiencyWhMi!!, 1e-6)
+        assertTrue(g.stopDurationsSeconds.isEmpty())
+    }
+
+    @Test
+    fun `groups consecutive drives within threshold and aggregates route, distance, duration, energy, stops, and tags`() {
+        val tagRoadTrip = TripTag(id = "t1", name = "Road Trip")
+        val tagFamily = TripTag(id = "t2", name = "Family")
+
+        // Provided out-of-order (newest-first, like API responses) to prove deterministic chronological sorting
+        val leg2 = drive(
+            id = "leg-2",
+            startedAt = "2026-04-01T11:30:00Z", // 90 min after leg1 ended (within 180m default)
+            endedAt = "2026-04-01T13:00:00Z",
+            durationSeconds = 5400,
+            distanceMi = 90.0,
+            energyKwh = 36.0,
+            socStart = 68.0,
+            socEnd = 42.0,
+            startPlace = "Rancho Charger",
+            endPlace = "Tahoe Cabin",
+            tags = listOf(tagRoadTrip, tagFamily),
+        )
+        val leg1 = drive(
+            id = "leg-1",
+            startedAt = "2026-04-01T09:00:00Z",
+            endedAt = "2026-04-01T10:00:00Z",
+            durationSeconds = 3600,
+            distanceMi = 60.0,
+            energyKwh = 24.0,
+            socStart = 85.0,
+            socEnd = 68.0,
+            startPlace = "Home",
+            endPlace = "Rancho Charger",
+            tags = listOf(tagRoadTrip),
+        )
+
+        val groups = TripGrouper.group(listOf(leg2, leg1), maxGapMinutes = 180)
+        assertEquals(1, groups.size)
+        val g = groups.first()
+        assertEquals(2, g.legCount)
+        assertTrue(g.isMultiLeg)
+        assertEquals(1, g.stopCount)
+        assertEquals("Home → Tahoe Cabin", g.routeTitle)
+        assertEquals("2026-04-01T09:00:00Z", g.startTime)
+        assertEquals("2026-04-01T13:00:00Z", g.endTime)
+        assertEquals(150.0, g.totalDistanceMiles!!, 1e-6)
+        assertEquals(9000L, g.totalDurationSeconds)
+        assertEquals(60.0, g.totalEnergyUsedKwh!!, 1e-6)
+        assertEquals(400.0, g.averageEfficiencyWhMi!!, 1e-6)
+        assertEquals(85.0, g.socStart!!, 1e-6)
+        assertEquals(42.0, g.socEnd!!, 1e-6)
+        assertEquals(listOf(5400L), g.stopDurationsSeconds)
+        assertEquals(listOf("leg-1", "leg-2"), g.drives.map { it.id })
+        assertEquals(2, g.tags.size)
+    }
+
+    @Test
+    fun `splits consecutive drives when idle gap exceeds threshold and honors exact boundary`() {
+        val d1 = drive(
+            id = "d1",
+            startedAt = "2026-04-01T08:00:00Z",
+            endedAt = "2026-04-01T09:00:00Z",
+            distanceMi = 10.0,
+        )
+        // Exactly 180 minutes after d1 ended -> merged
+        val d2 = drive(
+            id = "d2",
+            startedAt = "2026-04-01T12:00:00Z",
+            endedAt = "2026-04-01T12:30:00Z",
+            distanceMi = 15.0,
+        )
+        // 181 minutes after d2 ended -> separate trip
+        val d3 = drive(
+            id = "d3",
+            startedAt = "2026-04-01T15:31:00Z",
+            endedAt = "2026-04-01T16:00:00Z",
+            distanceMi = 12.0,
+        )
+
+        val groups = TripGrouper.group(listOf(d1, d2, d3), maxGapMinutes = 180)
+        assertEquals(2, groups.size)
+        // Returned newest-first
+        assertEquals("d3", groups[0].tripId)
+        assertEquals(1, groups[0].legCount)
+        assertEquals(2, groups[1].legCount)
+        assertEquals(listOf(10_800L), groups[1].stopDurationsSeconds)
+    }
+
+    @Test
+    fun `never merges drives from different vehicles even with overlapping or small gaps`() {
+        val v1Drive = drive(
+            id = "v1-d1",
+            vehicleId = "veh-1",
+            startedAt = "2026-04-01T08:00:00Z",
+            endedAt = "2026-04-01T08:30:00Z",
+            distanceMi = 10.0,
+        )
+        val v2Drive = drive(
+            id = "v2-d1",
+            vehicleId = "veh-2",
+            startedAt = "2026-04-01T08:40:00Z",
+            endedAt = "2026-04-01T09:00:00Z",
+            distanceMi = 12.0,
+        )
+
+        val groups = TripGrouper.group(listOf(v1Drive, v2Drive), maxGapMinutes = 180)
+        assertEquals(2, groups.size)
+        assertTrue(groups.all { it.legCount == 1 })
+    }
+
+    @Test
+    fun `falls back to startedAt plus durationSeconds when endedAt is missing`() {
+        val d1 = drive(
+            id = "d1",
+            startedAt = "2026-04-01T10:00:00Z",
+            endedAt = null,
+            durationSeconds = 1800, // ends at 10:30Z
+            distanceMi = 20.0,
+            effWhMi = 380.0,
+        )
+        val d2 = drive(
+            id = "d2",
+            startedAt = "2026-04-01T11:00:00Z", // 30m after 10:30Z
+            endedAt = "2026-04-01T11:20:00Z",
+            durationSeconds = 1200,
+            distanceMi = 10.0,
+            effWhMi = 440.0,
+        )
+
+        val groups = TripGrouper.group(listOf(d1, d2), maxGapMinutes = 60)
+        assertEquals(1, groups.size)
+        val g = groups.first()
+        assertEquals(2, g.legCount)
+        assertEquals(listOf(1800L), g.stopDurationsSeconds)
+        // Distance-weighted fallback efficiency when energyUsedKwh is missing: (380*20 + 440*10) / 30 = 400.0
+        assertEquals(400.0, g.averageEfficiencyWhMi!!, 1e-6)
+        assertNull(g.totalEnergyUsedKwh)
+    }
+}

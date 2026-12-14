@@ -520,8 +520,11 @@ class OdometrixApiClient(
 
     suspend fun getLiveChargeSession(vehicleId: String): LiveChargeSessionResponse? {
         val response = httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/live-session")
-        if (response.status.value == 204) return null
-        return response.unwrap()
+        if (response.status.value == 204 || response.status.value == 404) return null
+        if (!response.status.isSuccess()) return null
+        val raw = runCatching { response.bodyAsText().trim() }.getOrDefault("")
+        if (raw.isEmpty() || raw == "null" || raw == "{}") return null
+        return json.decodeFromString<LiveChargeSessionResponse>(raw)
     }
 
     suspend fun getChargingNetworks(vehicleId: String): List<ChargingNetworkStat> =

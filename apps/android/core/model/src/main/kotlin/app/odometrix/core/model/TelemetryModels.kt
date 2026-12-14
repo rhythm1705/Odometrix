@@ -350,17 +350,28 @@ data class ChargeSessionSummary(
     @SerialName("ended_at") val endedAt: String? = null,
     @SerialName("duration_minutes") val durationMinutes: Double? = null,
     @SerialName("duration_min") val durationMin: Double? = null,
+    @SerialName("duration_seconds") val durationSecondsWire: Long? = null,
     @SerialName("soc_start") val socStart: Double? = null,
     @SerialName("soc_end") val socEnd: Double? = null,
+    @SerialName("charge_limit") val chargeLimit: Double? = null,
     @SerialName("kwh_added") val kwhAdded: Double? = null,
     @SerialName("energy_added_kwh") val energyAddedKwh: Double? = null,
+    @SerialName("total_energy_kwh") val totalEnergyKwh: Double? = null,
+    @SerialName("energy_kwh") val energyKwh: Double? = null,
     @SerialName("energy_added_wh") val energyAddedWhLegacy: Double? = null,
     @SerialName("range_added_km") val rangeAddedKm: Double? = null,
+    @SerialName("range_added_mi") val rangeAddedMi: Double? = null,
+    @SerialName("range_added_miles") val rangeAddedMilesWire: Double? = null,
     @SerialName("max_charge_rate_kw") val maxChargeRateKw: Double? = null,
     @SerialName("peak_power_kw") val peakPowerKw: Double? = null,
+    @SerialName("avg_charge_rate_kw") val avgChargeRateKw: Double? = null,
+    @SerialName("average_power_kw") val averagePowerKw: Double? = null,
+    @SerialName("avg_power_kw") val avgPowerKw: Double? = null,
     @SerialName("charger_type") val chargerType: String? = null,
     @SerialName("rivian_charger_type") val rivianChargerType: String? = null,
     @SerialName("network_vendor") val networkVendor: String? = null,
+    @SerialName("charger_id") val chargerId: String? = null,
+    @SerialName("is_rivian_network") val isRivianNetwork: Boolean? = null,
     @SerialName("location_name") val locationName: String? = null,
     @SerialName("is_home") val isHome: Boolean? = null,
     @SerialName("is_public") val isPublic: Boolean? = null,
@@ -372,37 +383,97 @@ data class ChargeSessionSummary(
     @SerialName("cost_override_mode") val costOverrideMode: String? = null,
     @SerialName("cost_override_usd") val costOverrideUsd: Double? = null,
     @SerialName("cost_usd") val costUsd: Double? = null,
+    @SerialName("estimated_cost_usd") val estimatedCostUsd: Double? = null,
     @SerialName("rivian_paid_total") val rivianPaidTotal: Double? = null,
     @SerialName("cost_currency") val costCurrency: String? = null,
+    @SerialName("currency_code") val currencyCode: String? = null,
     @SerialName("is_free_session") val isFreeSession: Boolean? = null,
     val source: String? = null,
     @SerialName("telemetry_sample_count") val telemetrySampleCount: Int? = null,
     @SerialName("rivian_city") val rivianCity: String? = null,
+    @SerialName("session_day_local") val sessionDayLocal: String? = null,
+    // Live in-progress session fields returned by /v1/charging/sessions & /v1/charging/sessions/:id
+    @SerialName("live_total_charged_kwh") val liveTotalChargedKwh: Double? = null,
+    @SerialName("live_soc_pct") val liveSocPct: Double? = null,
+    @SerialName("live_power_kw") val livePowerKw: Double? = null,
+    @SerialName("live_range_added_km") val liveRangeAddedKm: Double? = null,
+    @SerialName("live_charge_rate_kph") val liveChargeRateKph: Double? = null,
+    @SerialName("live_time_elapsed_seconds") val liveTimeElapsedSeconds: Long? = null,
+    @SerialName("live_time_remaining_min") val liveTimeRemainingMin: Double? = null,
+    @SerialName("live_current_price") val liveCurrentPrice: Double? = null,
+    @SerialName("live_current_currency") val liveCurrentCurrency: String? = null,
+    @SerialName("live_started_at") val liveStartedAt: String? = null,
+    @SerialName("live_charger_state") val liveChargerState: String? = null,
+    @SerialName("live_charger_status") val liveChargerStatus: String? = null,
 ) {
     val isLive: Boolean get() = endedAt == null
     val isFree: Boolean get() = isFreeSession == true
     val resolvedLat: Double? get() = locationLat ?: sourceLocationLat
     val resolvedLng: Double? get() = locationLng ?: sourceLocationLng
-    val resolvedCostUsd: Double? get() = costUsd ?: costOverrideUsd ?: rivianPaidTotal
-    val durationSeconds: Long? get() = (durationMinutes ?: durationMin)?.let { (it * 60.0).toLong() }
-    val resolvedEnergyKwh: Double? get() = kwhAdded ?: energyAddedKwh ?: energyAddedWhLegacy?.let { it / 1000.0 }
+    val resolvedCurrency: String? get() = costCurrency ?: currencyCode ?: liveCurrentCurrency
+    val resolvedCostUsd: Double?
+        get() = costUsd
+            ?: costOverrideUsd
+            ?: estimatedCostUsd
+            ?: rivianPaidTotal
+            ?: liveCurrentPrice
+
+    val resolvedChargerType: String?
+        get() = chargerType?.takeIf { it.isNotBlank() }
+            ?: rivianChargerType?.takeIf { it.isNotBlank() }
+
+    val resolvedSocEnd: Double?
+        get() = socEnd ?: liveSocPct
+
+    val resolvedSocDelta: Double?
+        get() {
+            val start = socStart ?: return null
+            val end = resolvedSocEnd ?: return null
+            return end - start
+        }
+
+    fun resolvedDurationSeconds(nowEpochMs: Long = System.currentTimeMillis()): Long? {
+        durationSecondsWire?.takeIf { it > 0L }?.let { return it }
+        (durationMinutes ?: durationMin)?.takeIf { it.isFinite() && it > 0.0 }?.let { return (it * 60.0).toLong() }
+        liveTimeElapsedSeconds?.takeIf { it > 0L }?.let { return it }
+        val startMs = UnitConverter.parseIsoEpochMillis(startedAt ?: liveStartedAt) ?: return null
+        val endMs = UnitConverter.parseIsoEpochMillis(endedAt) ?: if (isLive) nowEpochMs else return null
+        val diffSec = (endMs - startMs) / 1000L
+        return diffSec.takeIf { it > 0L }
+    }
+
+    val durationSeconds: Long? get() = resolvedDurationSeconds()
+
+    val resolvedEnergyKwh: Double?
+        get() = kwhAdded?.takeIf { it.isFinite() }
+            ?: energyAddedKwh?.takeIf { it.isFinite() }
+            ?: totalEnergyKwh?.takeIf { it.isFinite() }
+            ?: energyKwh?.takeIf { it.isFinite() }
+            ?: liveTotalChargedKwh?.takeIf { it.isFinite() }
+            ?: energyAddedWhLegacy?.takeIf { it.isFinite() }?.let { it / 1000.0 }
+
     val resolvedAveragePowerKw: Double?
         get() {
+            val explicit = (avgChargeRateKw ?: averagePowerKw ?: avgPowerKw)?.takeIf { it.isFinite() && it > 0.0 }
+            if (explicit != null) return explicit
             val kwh = resolvedEnergyKwh?.takeIf { it > 0.0 } ?: return null
             val secs = durationSeconds?.takeIf { it >= 60L } ?: return null
             val avg = kwh / (secs / 3600.0)
             return avg.takeIf { it.isFinite() && it > 0.0 }
         }
+
     val resolvedPeakPowerKw: Double?
         get() {
             val rawPeak = (maxChargeRateKw ?: peakPowerKw)?.takeIf { it.isFinite() && it > 0.0 }
+            val liveKw = livePowerKw?.takeIf { it.isFinite() && it > 0.0 }
             val avg = resolvedAveragePowerKw
-            return when {
-                rawPeak != null && avg != null -> maxOf(rawPeak, avg)
-                else -> rawPeak
-            }
+            return listOfNotNull(rawPeak, liveKw, avg).maxOrNull()
         }
-    val rangeAddedMiles: Double? get() = rangeAddedKm?.let { it / UnitConverter.MILES_TO_KM }
+
+    val rangeAddedMiles: Double?
+        get() = (rangeAddedMi ?: rangeAddedMilesWire)?.takeIf { it.isFinite() }
+            ?: (rangeAddedKm ?: liveRangeAddedKm)?.takeIf { it.isFinite() }?.let { it / UnitConverter.MILES_TO_KM }
+
     val displayLocation: String
         get() = locationName?.takeIf { it.isNotBlank() }
             ?: "Home".takeIf { isHome == true }
@@ -427,24 +498,69 @@ data class ChargeSessionDetailResponse(
 @Serializable
 data class PaginatedChargingResponse(
     val data: List<ChargeSessionSummary> = emptyList(),
+    val items: List<ChargeSessionSummary> = emptyList(),
     val total: Int = 0,
     val limit: Int = 50,
     val offset: Int = 0,
     val page: Int = 1,
     @SerialName("per_page") val perPage: Int = 50,
-)
+) {
+    val resolvedSessions: List<ChargeSessionSummary>
+        get() = if (data.isNotEmpty()) data else items
+}
 
 @Serializable
 data class LiveChargeSessionResponse(
     @SerialName("power_kw") val powerKw: Double? = null,
+    @SerialName("live_power_kw") val livePowerKw: Double? = null,
     @SerialName("energy_kwh") val energyKwh: Double? = null,
+    @SerialName("total_energy_kwh") val totalEnergyKwh: Double? = null,
+    @SerialName("kwh_added") val kwhAdded: Double? = null,
+    @SerialName("live_total_charged_kwh") val liveTotalChargedKwh: Double? = null,
     @SerialName("pack_energy_kwh") val packEnergyKwh: Double? = null,
     @SerialName("thermal_energy_kwh") val thermalEnergyKwh: Double? = null,
     @SerialName("time_remaining_min") val timeRemainingMin: Double? = null,
+    @SerialName("live_time_remaining_min") val liveTimeRemainingMin: Double? = null,
+    @SerialName("time_elapsed_seconds") val timeElapsedSeconds: Long? = null,
+    @SerialName("live_time_elapsed_seconds") val liveTimeElapsedSeconds: Long? = null,
     @SerialName("charge_rate_mph") val chargeRateMph: Double? = null,
+    @SerialName("charge_rate_kph") val chargeRateKph: Double? = null,
+    @SerialName("live_charge_rate_kph") val liveChargeRateKph: Double? = null,
+    @SerialName("soc_pct") val socPct: Double? = null,
+    @SerialName("live_soc_pct") val liveSocPct: Double? = null,
+    @SerialName("current_price") val currentPrice: Double? = null,
+    @SerialName("live_current_price") val liveCurrentPrice: Double? = null,
+    @SerialName("current_currency") val currentCurrency: String? = null,
+    @SerialName("live_current_currency") val liveCurrentCurrency: String? = null,
     @SerialName("charger_state") val chargerState: String? = null,
-    val provenance: String? = null,
-)
+    @SerialName("live_charger_state") val liveChargerState: String? = null,
+    val provenance: JsonElement? = null,
+) {
+    val resolvedPowerKw: Double?
+        get() = (powerKw ?: livePowerKw)?.takeIf { it.isFinite() }
+
+    val resolvedEnergyKwh: Double?
+        get() = (energyKwh ?: totalEnergyKwh ?: kwhAdded ?: liveTotalChargedKwh)?.takeIf { it.isFinite() }
+
+    val resolvedTimeRemainingMin: Double?
+        get() = (timeRemainingMin ?: liveTimeRemainingMin)?.takeIf { it.isFinite() && it >= 0.0 }
+
+    val resolvedTimeElapsedSeconds: Long?
+        get() = (timeElapsedSeconds ?: liveTimeElapsedSeconds)?.takeIf { it > 0L }
+
+    val resolvedChargeRateMph: Double?
+        get() = chargeRateMph?.takeIf { it.isFinite() }
+            ?: (chargeRateKph ?: liveChargeRateKph)?.takeIf { it.isFinite() }?.let { it / UnitConverter.MILES_TO_KM }
+
+    val resolvedSocPct: Double?
+        get() = (socPct ?: liveSocPct)?.takeIf { it.isFinite() }
+
+    val resolvedCurrentPrice: Double?
+        get() = (currentPrice ?: liveCurrentPrice)?.takeIf { it.isFinite() }
+
+    val resolvedChargerState: String?
+        get() = chargerState?.takeIf { it.isNotBlank() } ?: liveChargerState?.takeIf { it.isNotBlank() }
+}
 
 @Serializable
 data class ChargeCurvePoint(

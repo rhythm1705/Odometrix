@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Tune
@@ -88,6 +89,7 @@ import app.odometrix.core.designsystem.BentoHeroStat
 import app.odometrix.core.designsystem.BuiltInTokens
 import app.odometrix.core.designsystem.ExpressiveCard
 import app.odometrix.core.designsystem.ExpressiveDateFastScroller
+import app.odometrix.core.designsystem.ExpressiveIconBadge
 import app.odometrix.core.designsystem.ExpressiveLoadingSkeleton
 import app.odometrix.core.designsystem.ExpressivePullToRefreshBox
 import app.odometrix.core.designsystem.FastScrollEntry
@@ -175,6 +177,17 @@ class DashboardViewModel @Inject constructor(
 
     fun listStateFor(slug: String): LazyListState =
         scrollStates.getOrPut(slug) { LazyListState() }
+
+    /**
+     * Smoothly scrolls the primary [LazyListState] for [slug] back to index 0 when
+     * the user re-taps the currently selected top-level navigation item.
+     */
+    suspend fun scrollToTop(slug: String) {
+        val state = scrollStates[slug] ?: return
+        if (state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0) {
+            state.animateScrollToItem(0)
+        }
+    }
 
     private fun CachedChartSeriesPayload.toChartSeriesList(): List<ChartSeriesData> {
         val mark = if (isBar) SeriesMark.BAR else SeriesMark.LINE
@@ -587,6 +600,10 @@ class DashboardViewModel @Inject constructor(
     fun setEfficiencyDisplay(mode: String) {
         viewModelScope.launch { appPrefs.setEfficiencyDisplayOverride(mode) }
     }
+
+    fun setTripGroupGapMinutes(minutes: Int) {
+        viewModelScope.launch { appPrefs.setTripGroupGapMinutes(minutes) }
+    }
 }
 
 private sealed interface WidgetRowItem {
@@ -688,6 +705,7 @@ fun DashboardPageShell(
     fastScrollEntries: List<FastScrollEntry> = emptyList(),
     onRefreshExtra: (() -> Unit)? = null,
     onOpenPhantomDrain: (() -> Unit)? = null,
+    onOpenVehicleStatus: (() -> Unit)? = null,
 ) {
     val snapshots by viewModel.snapshots.collectAsState()
     val session by viewModel.sessionState.collectAsState()
@@ -1064,6 +1082,7 @@ fun DashboardPageShell(
                                                         )
                                                     }
                                                 },
+                                                onOpenSpatialStatus = onOpenVehicleStatus,
                                             )
                                         }
 
@@ -1118,8 +1137,14 @@ fun DashboardPageShell(
                                                                 vertical = 4.dp
                                                             ),
                                                         verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     ) {
+                                                        ExpressiveIconBadge(
+                                                            icon = Icons.AutoMirrored.Rounded.ShowChart,
+                                                            containerColor = tokens.accent.copy(alpha = if (tokens.isDark) 0.18f else 0.12f),
+                                                            contentColor = tokens.accent,
+                                                            modifier = Modifier.size(34.dp),
+                                                        )
                                                         Text(
                                                             text = chartTitle,
                                                             style = MaterialTheme.typography.titleMedium,

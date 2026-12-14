@@ -1,5 +1,6 @@
 package app.odometrix.android.widgets
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -72,6 +73,22 @@ class OdometrixVehicleStatusWidget : GlanceAppWidget() {
 
 class OdometrixVehicleStatusWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = OdometrixVehicleStatusWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetSyncWorker.schedulePeriodic(context)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        WidgetSyncWorker.schedulePeriodic(context)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
 }
 
 /**
@@ -101,6 +118,22 @@ class OdometrixBatteryActivityWidget : GlanceAppWidget() {
 
 class OdometrixBatteryActivityWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = OdometrixBatteryActivityWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetSyncWorker.schedulePeriodic(context)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        WidgetSyncWorker.schedulePeriodic(context)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
 }
 
 /**

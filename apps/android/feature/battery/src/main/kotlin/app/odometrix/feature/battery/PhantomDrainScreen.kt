@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -73,6 +74,7 @@ import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.data.TelemetryRepository
 import app.odometrix.core.data.TimeframeBounds
 import app.odometrix.core.designsystem.ExpressiveCard
+import app.odometrix.core.designsystem.ExpressiveIconBadge
 import app.odometrix.core.designsystem.ExpressiveDateFastScroller
 import app.odometrix.core.designsystem.ExpressiveEmptyState
 import app.odometrix.core.designsystem.ExpressiveErrorCard
@@ -350,6 +352,13 @@ fun LazyListScope.phantomDrainSectionItems(
                         subtitle = sample?.let {
                             "Updated ${UnitConverter.formatHumanDateTime(it.sourceAt ?: it.receivedAt)}"
                         } ?: "Vehicle-reported energy use by system",
+                        leading = {
+                            ExpressiveIconBadge(
+                                icon = Icons.Rounded.Bedtime,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        },
                     )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         windows.forEachIndexed { idx, (key, label) ->
@@ -540,7 +549,17 @@ fun LazyListScope.phantomDrainSectionItems(
             }
             ExpressiveCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExpressiveSectionHeader(title = "Idle Drain Rate Trend", subtitle = "Per parked period")
+                    ExpressiveSectionHeader(
+                        title = "Idle Drain Rate Trend",
+                        subtitle = "Per parked period",
+                        leading = {
+                            ExpressiveIconBadge(
+                                icon = Icons.AutoMirrored.Rounded.TrendingDown,
+                                containerColor = tokens.statusWarning.copy(alpha = if (tokens.isDark) 0.20f else 0.14f),
+                                contentColor = tokens.statusWarning,
+                            )
+                        },
+                    )
                     RichTimeSeriesChart(
                         series = drainTrendSeries,
                         height = 180.dp,

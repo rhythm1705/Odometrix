@@ -18,7 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -46,6 +48,7 @@ import app.odometrix.core.data.TelemetryRepository
 import app.odometrix.core.designsystem.ExpressiveCard
 import app.odometrix.core.designsystem.ExpressiveEmptyState
 import app.odometrix.core.designsystem.ExpressiveErrorCard
+import app.odometrix.core.designsystem.ExpressiveIconBadge
 import app.odometrix.core.designsystem.ExpressiveLoadingIndicator
 import app.odometrix.core.designsystem.ExpressiveLoadingSkeleton
 import app.odometrix.core.designsystem.ExpressivePullToRefreshBox
@@ -331,17 +334,26 @@ fun LazyListScope.ownershipSectionItems(
                 val haptics = rememberAppHaptics()
                 ExpressiveCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Cost Timeline", style = MaterialTheme.typography.titleMedium)
-                            FilterChip(
-                                selected = ui.showNetOfResale,
-                                onClick = {
-                                    haptics.toggle(!ui.showNetOfResale)
-                                    onToggleNetOfResale()
-                                },
-                                label = { Text(if (ui.showNetOfResale) "Net of resale" else "Money spent") },
-                            )
-                        }
+                        ExpressiveSectionHeader(
+                            title = "Cost Timeline",
+                            leading = {
+                                ExpressiveIconBadge(
+                                    icon = Icons.AutoMirrored.Rounded.ShowChart,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            },
+                            trailing = {
+                                FilterChip(
+                                    selected = ui.showNetOfResale,
+                                    onClick = {
+                                        haptics.toggle(!ui.showNetOfResale)
+                                        onToggleNetOfResale()
+                                    },
+                                    label = { Text(if (ui.showNetOfResale) "Net of resale" else "Money spent") },
+                                )
+                            },
+                        )
                         val names = data.breakdowns.associate { it.vehicleId to it.name }
                         CostTimelineChart(
                             timeline = data.timeline,
@@ -359,7 +371,16 @@ fun LazyListScope.ownershipSectionItems(
                 val tokens = OdometrixTheme.tokens
                 ExpressiveCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Cost Breakdown (Cheapest First)", style = MaterialTheme.typography.titleMedium)
+                        ExpressiveSectionHeader(
+                            title = "Cost Breakdown (Cheapest First)",
+                            leading = {
+                                ExpressiveIconBadge(
+                                    icon = Icons.Rounded.AccountBalanceWallet,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            },
+                        )
                         val maxNet = (sortedBreakdowns.maxOfOrNull { it.netCostUsd } ?: 1.0).coerceAtLeast(1.0)
                         sortedBreakdowns.forEach { row ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -411,6 +432,13 @@ fun LazyListScope.ownershipSectionItems(
                                 UnitConverter.formatHumanDate(data.usage?.trackedFrom, includeYear = true).takeIf { it != UnitConverter.NO_DATA },
                                 UnitConverter.formatHumanDate(data.usage?.trackedTo, includeYear = true).takeIf { it != UnitConverter.NO_DATA },
                             ).joinToString(" → ").ifBlank { null },
+                            leading = {
+                                ExpressiveIconBadge(
+                                    icon = Icons.Rounded.CalendarMonth,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            },
                         )
                         months.takeLast(12).reversed().forEachIndexed { idx, month ->
                             if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

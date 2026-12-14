@@ -42,8 +42,9 @@ class BasemapThemeTransformerTest {
     @Test
     fun `style transformer preserves trip overlay layers while theming OpenFreeMap layers`() {
         val sample = """{"layers":[{"id":"bg","type":"background","paint":{"background-color":"#000000"}},{"id":"trip-route-0","type":"line","paint":{"line-color":"#123456"}}]}"""
+        val expectedGround = BasemapThemeTransformer.toCssHex(BasemapThemeTransformer.mapGround(BuiltInTokens.RadDark))
         val out = BasemapThemeTransformer.transformOpenFreeMapStyleJson(sample, BuiltInTokens.RadDark)
-        assertTrue(out.contains("#10363B"))
+        assertTrue("Expected transformed background to contain $expectedGround, got $out", out.contains(expectedGround))
         assertTrue(out.contains("#123456"))
     }
 }

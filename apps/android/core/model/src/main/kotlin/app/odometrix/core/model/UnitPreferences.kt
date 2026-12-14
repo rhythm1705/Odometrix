@@ -352,6 +352,11 @@ object UnitConverter {
             .format(zoned)
     }
 
+    fun parseIsoEpochMillis(iso: String?): Long? {
+        if (iso.isNullOrBlank()) return null
+        return parseIsoToLocalZoned(iso)?.toInstant()?.toEpochMilli()
+    }
+
     private fun parseIsoToLocalZoned(iso: String): java.time.ZonedDateTime? {
         val trimmed = iso.trim()
         val zone = java.time.ZoneId.systemDefault()
