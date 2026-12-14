@@ -1,6 +1,15 @@
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "apps/api/Dockerfile.railway"
+watchPatterns = [
+  "apps/api/**",
+  "apps/web/**",
+  "packages/**",
+  "railway.toml",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+]
 
 [deploy]
 healthcheckPath = "/health"
