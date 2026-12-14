@@ -1399,7 +1399,7 @@ async fn register(
         .await?
         .unwrap_or(0);
     let is_first_owner = user_count == 0;
-    if !is_first_owner && !is_saas_open_signup_enabled(&state.pool).await? {
+    if !is_first_owner && !is_saas_open_signup_enabled(&mut *tx).await? {
         return Err(AppError::Forbidden);
     }
     if is_first_owner && state.config.is_production() {
@@ -2646,7 +2646,10 @@ fn generate_random_token_hex() -> String {
     hex::encode(bytes)
 }
 
-async fn is_saas_open_signup_enabled(pool: &sqlx::PgPool) -> Result<bool, AppError> {
+async fn is_saas_open_signup_enabled<'e, E>(executor: E) -> Result<bool, AppError>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     if let Ok(val) = std::env::var("ODOMETRIX_SAAS_OPEN_SIGNUP") {
         let trimmed = val.trim().to_ascii_lowercase();
         if matches!(trimmed.as_str(), "true" | "1" | "yes") {
@@ -2659,7 +2662,7 @@ async fn is_saas_open_signup_enabled(pool: &sqlx::PgPool) -> Result<bool, AppErr
     let enabled: Option<bool> = sqlx::query_scalar(
         "SELECT saas_open_signup FROM odometrix.authentication_settings WHERE id = TRUE",
     )
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(enabled.unwrap_or(false))
 }
