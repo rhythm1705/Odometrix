@@ -469,6 +469,9 @@ async fn update_user(
         crate::services::sessions::revoke_user_sessions(&mut tx, target_user_id).await?;
     }
     tx.commit().await?;
+    if body.is_disabled == Some(true) {
+        crate::services::sessions::invalidate_user_cache(target_user_id);
+    }
     tracing::info!(
         actor_user_id = %auth.user_id,
         user_id = %target_user_id,
@@ -548,6 +551,7 @@ async fn delete_user(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    crate::services::sessions::invalidate_user_cache(target_user_id);
     tracing::info!(
         actor_user_id = %auth.user_id,
         user_id = %target_user_id,
@@ -1071,7 +1075,7 @@ async fn create_admin_docs_session(
         "; Secure"
     };
     let cookie = format!(
-        "odometrix_docs_token={token}; HttpOnly{secure}; SameSite=Lax; Path=/docs; Max-Age=900"
+        "odometrix_docs_token={token}; HttpOnly{secure}; SameSite=Lax; Path=/; Max-Age=900"
     );
     Ok((
         [(SET_COOKIE, cookie)],
@@ -1092,7 +1096,7 @@ async fn clear_admin_docs_session(
         "; Secure"
     };
     let cookie =
-        format!("odometrix_docs_token=; HttpOnly{secure}; SameSite=Lax; Path=/docs; Max-Age=0");
+        format!("odometrix_docs_token=; HttpOnly{secure}; SameSite=Lax; Path=/; Max-Age=0");
     Ok((
         [(SET_COOKIE, cookie)],
         Json(serde_json::json!({ "ok": true })),

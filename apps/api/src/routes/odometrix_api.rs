@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    db::vehicles::require_vehicle_read_access,
+    db::vehicles::{require_vehicle_manager_access, require_vehicle_read_access},
     errors::AppError,
     middleware::auth::{AppState, AuthUser},
     models::canonical::{
@@ -417,10 +417,10 @@ async fn create_energy_session(
     Path(vehicle_id): Path<Uuid>,
     Json(req): Json<CreateEnergySessionRequest>,
 ) -> Result<Json<EnergySessionDto>, AppError> {
-    if auth.api_access_level.as_deref() == Some("view") {
+    if auth.api_access_level.is_some() {
         return Err(AppError::Forbidden);
     }
-    require_vehicle_read_access(&state.pool, &auth, vehicle_id).await?;
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
     validate_energy_session_request(&req)?;
 
     let row = sqlx::query_as::<_, EnergySessionRow>(

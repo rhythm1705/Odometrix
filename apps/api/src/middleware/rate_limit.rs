@@ -147,13 +147,27 @@ fn parse_forwarded_ip(headers: &HeaderMap) -> Option<IpAddr> {
             headers
                 .get("x-forwarded-for")
                 .and_then(|value| value.to_str().ok())
-                // nginx supplies one authoritative peer, never an appended chain.
-                .and_then(|raw| raw.trim().parse().ok())
+                .and_then(|raw| {
+                    raw.split(',')
+                        .map(str::trim)
+                        .find(|part| !part.is_empty())
+                        .and_then(|first| first.parse().ok())
+                })
         })
 }
 
 fn is_trusted_proxy(ip: IpAddr) -> bool {
-    ip.is_loopback()
+    match ip {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                // RFC 6598 CGNAT / Railway internal proxy space (100.64.0.0/10)
+                || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 64)
+        }
+        IpAddr::V6(v6) => v6.is_loopback() || ((v6.segments()[0] & 0xfe00) == 0xfc00),
+    }
 }
 
 #[cfg(test)]
@@ -182,5 +196,41 @@ mod tests {
             .unwrap();
 
         assert_eq!(trusted_client_ip(&req), Some(IpAddr::from([127, 0, 0, 1])));
+    }
+
+    #[test]
+    fn trusted_private_proxy_extracts_first_forwarded_for_ip() {
+        let mut req = Request::builder()
+            .uri("/v1/auth/login")
+            .header("x-forwarded-for", "198.51.100.42, 10.0.0.5")
+            .body(())
+            .unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(SocketAddr::from((
+                [100, 64, 0, 12],
+                443,
+            ))));
+        assert_eq!(
+            trusted_client_ip(&req),
+            Some(IpAddr::from([198, 51, 100, 42]))
+        );
+    }
+
+    #[test]
+    fn untrusted_public_peer_ignores_forwarded_headers() {
+        let mut req = Request::builder()
+            .uri("/v1/auth/login")
+            .header("x-forwarded-for", "198.51.100.42")
+            .body(())
+            .unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(SocketAddr::from((
+                [203, 0, 113, 9],
+                12345,
+            ))));
+        assert_eq!(
+            trusted_client_ip(&req),
+            Some(IpAddr::from([203, 0, 113, 9]))
+        );
     }
 }

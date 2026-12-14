@@ -172,18 +172,55 @@ async fn run() -> anyhow::Result<()> {
     let docs_state = state.clone();
     let mut app = routes::build_router(state);
     if let Ok(docs_dir) = std::env::var("ODOMETRIX_DOCS_DIST_DIR") {
-        let docs_path = std::path::PathBuf::from(&docs_dir);
-        if docs_path.is_dir() {
-            tracing::info!(dir = %docs_path.display(), "serving admin-protected docs at /docs");
-            let docs_service = tower_http::services::ServeDir::new(&docs_path)
+        let docs_root = std::path::PathBuf::from(&docs_dir);
+        let docs_html_dir = if docs_root.join("docs").is_dir() {
+            docs_root.join("docs")
+        } else {
+            docs_root.clone()
+        };
+        if docs_html_dir.is_dir() {
+            tracing::info!(dir = %docs_html_dir.display(), "serving admin-protected docs at /docs");
+            let docs_index = docs_html_dir.join("index.html");
+            let docs_service = tower_http::services::ServeDir::new(&docs_html_dir)
                 .append_index_html_on_directories(true);
-            let docs_router = axum::Router::new().fallback_service(docs_service).layer(
-                axum::middleware::from_fn_with_state(docs_state, require_admin_docs_auth),
-            );
-            app = app.nest("/docs", docs_router);
+            let docs_auth_layer =
+                axum::middleware::from_fn_with_state(docs_state.clone(), require_admin_docs_auth);
+            let docs_router = axum::Router::new()
+                .fallback_service(docs_service)
+                .layer(docs_auth_layer.clone());
+            app = app
+                .route(
+                    "/docs/",
+                    axum::routing::get_service(tower_http::services::ServeFile::new(&docs_index))
+                        .layer(docs_auth_layer),
+                )
+                .nest("/docs", docs_router);
+
+            let assets_dir = docs_root.join("assets");
+            if assets_dir.is_dir() {
+                let assets_service = tower_http::services::ServeDir::new(&assets_dir);
+                let assets_router = axum::Router::new().fallback_service(assets_service).layer(
+                    axum::middleware::from_fn_with_state(
+                        docs_state.clone(),
+                        require_admin_docs_auth,
+                    ),
+                );
+                app = app.nest("/assets", assets_router);
+            }
+
+            // Docusaurus references root-level static files (favicon, logos,
+            // search indexes). When no bundled web app owns the root, serve
+            // them from the docs build behind the same admin docs auth.
+            if std::env::var("ODOMETRIX_WEB_DIST_DIR").is_err() {
+                let root_service = tower_http::services::ServeDir::new(&docs_root);
+                app =
+                    app.fallback_service(axum::Router::new().fallback_service(root_service).layer(
+                        axum::middleware::from_fn_with_state(docs_state, require_admin_docs_auth),
+                    ));
+            }
         } else {
             tracing::warn!(
-                dir = %docs_path.display(),
+                dir = %docs_html_dir.display(),
                 "ODOMETRIX_DOCS_DIST_DIR is set but directory was not found; skipping /docs"
             );
         }
@@ -283,6 +320,15 @@ async fn require_admin_docs_auth(
     response.headers_mut().insert(
         http::header::X_FRAME_OPTIONS,
         http::HeaderValue::from_static("SAMEORIGIN"),
+    );
+    // Docusaurus ships small inline bootstrap scripts (theme/color mode).
+    response.headers_mut().insert(
+        http::header::CONTENT_SECURITY_POLICY,
+        http::HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
+             script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; \
+             frame-ancestors 'self'",
+        ),
     );
     Ok(response)
 }

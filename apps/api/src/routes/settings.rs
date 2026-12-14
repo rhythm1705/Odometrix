@@ -150,8 +150,9 @@ async fn get_timezone(
 
 async fn get_update_check_settings(
     State(state): State<AppState>,
-    _auth: AuthUser,
+    auth: AuthUser,
 ) -> Result<Json<UpdateCheckSettingsResponse>, AppError> {
+    require_admin(&state, auth.user_id).await?;
     let (enabled, frequency): (bool, String) = sqlx::query_as(
         "SELECT enabled, frequency FROM odometrix.update_check_settings WHERE id = TRUE",
     )

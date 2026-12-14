@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Duration, Utc};
 use redis::AsyncCommands;
-use sqlx::{pool::PoolConnection, PgPool, Postgres};
+use sqlx::PgPool;
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
@@ -39,7 +39,8 @@ mod state_decisions;
 use state_decisions::{is_synthetic_control, runtime_health_update_for_ws_control};
 
 const MIN_TRIP_DISTANCE_MILES: f64 = 0.1;
-const ADVISORY_LOCK_NAMESPACE: i64 = 0x52_49_56_57; // "RIVW"
+const COLLECTOR_LOCK_TTL_SECS: i64 = 60;
+const COLLECTOR_LOCK_RENEW_SECS: u64 = 20;
 const WS_WATCHDOG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 /// Legacy fused speed above this means the vehicle is moving (Parallax watchdog).
 const LEGACY_MOTION_MPH: f64 = 5.0;
@@ -241,8 +242,8 @@ pub async fn run_vehicle_worker(
         }
     };
 
-    let mut lock_conn = match acquire_collector_lock(&pool, vehicle_id).await {
-        Ok(Some(conn)) => conn,
+    let collector_lease = match acquire_collector_lock(&redis, vehicle_id).await {
+        Ok(Some(lease)) => lease,
         Ok(None) => {
             increment_counter(&pool, vehicle_id, "collector_lock_skips").await;
             upsert_health(
@@ -300,7 +301,7 @@ pub async fn run_vehicle_worker(
                 reason="vehicle_missing",
                 "worker stopped: vehicle row not found"
             );
-            release_collector_lock_logged(&mut lock_conn, vehicle_id).await;
+            release_collector_lock_logged(collector_lease, vehicle_id).await;
             return WorkerExit::NeedsAction;
         }
         Err(e) => {
@@ -310,7 +311,7 @@ pub async fn run_vehicle_worker(
                 reason="vehicle_lookup_failed",
                 "worker stopped on a transient failure; it will restart"
             );
-            release_collector_lock_logged(&mut lock_conn, vehicle_id).await;
+            release_collector_lock_logged(collector_lease, vehicle_id).await;
             return WorkerExit::Retry;
         }
     };
@@ -354,7 +355,7 @@ pub async fn run_vehicle_worker(
                 None,
             )
             .await;
-            release_collector_lock_logged(&mut lock_conn, vehicle_id).await;
+            release_collector_lock_logged(collector_lease, vehicle_id).await;
             return WorkerExit::Retry;
         }
     };
@@ -1254,14 +1255,14 @@ pub async fn run_vehicle_worker(
             }
         }
     }
-    release_collector_lock_logged(&mut lock_conn, vehicle_id).await;
+    release_collector_lock_logged(collector_lease, vehicle_id).await;
     exit
 }
 
 /// Releases the collector lock on a path that is already leaving the worker.
 /// A failed release is logged here because nothing else would report it.
-async fn release_collector_lock_logged(conn: &mut PoolConnection<Postgres>, vehicle_id: Uuid) {
-    if let Err(error) = release_collector_lock(conn, vehicle_id).await {
+async fn release_collector_lock_logged(lease: CollectorLease, vehicle_id: Uuid) {
+    if let Err(error) = release_collector_lock(lease).await {
         tracing::warn!(vehicle_id=%vehicle_id, error=?error, "collector lock release failed");
     }
 }
@@ -2360,15 +2361,6 @@ fn stewardship_counter_column(column: &str) -> Option<&'static str> {
     }
 }
 
-fn collector_lock_key(vehicle_id: Uuid) -> i64 {
-    let bytes = vehicle_id.as_bytes();
-    let mut first = [0u8; 8];
-    let mut second = [0u8; 8];
-    first.copy_from_slice(&bytes[0..8]);
-    second.copy_from_slice(&bytes[8..16]);
-    i64::from_be_bytes(first) ^ i64::from_be_bytes(second) ^ ADVISORY_LOCK_NAMESPACE
-}
-
 async fn load_active_charge_snapshot(
     pool: &PgPool,
     vehicle_id: Uuid,
@@ -2481,25 +2473,98 @@ async fn load_active_charge_snapshot(
     })
 }
 
-async fn acquire_collector_lock(
-    pool: &PgPool,
-    vehicle_id: Uuid,
-) -> anyhow::Result<Option<PoolConnection<Postgres>>> {
-    let mut conn = pool.acquire().await?;
-    let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
-        .bind(collector_lock_key(vehicle_id))
-        .fetch_one(&mut *conn)
-        .await?;
-    Ok(acquired.then_some(conn))
+struct CollectorLease {
+    redis: redis::Client,
+    key: String,
+    token: String,
+    renew_task: Option<tokio::task::JoinHandle<()>>,
 }
 
-async fn release_collector_lock(
-    conn: &mut PoolConnection<Postgres>,
+impl Drop for CollectorLease {
+    fn drop(&mut self) {
+        if let Some(handle) = self.renew_task.take() {
+            handle.abort();
+        }
+    }
+}
+
+async fn acquire_collector_lock(
+    redis: &redis::Client,
     vehicle_id: Uuid,
-) -> anyhow::Result<()> {
-    let _: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1)")
-        .bind(collector_lock_key(vehicle_id))
-        .fetch_one(&mut **conn)
+) -> anyhow::Result<Option<CollectorLease>> {
+    let mut conn = redis.get_multiplexed_async_connection().await?;
+    let key = format!("odometrix:collector_lock:{vehicle_id}");
+    let token = Uuid::new_v4().to_string();
+    let res: Option<String> = redis::cmd("SET")
+        .arg(&key)
+        .arg(&token)
+        .arg("NX")
+        .arg("EX")
+        .arg(COLLECTOR_LOCK_TTL_SECS)
+        .query_async(&mut conn)
+        .await?;
+    if res.is_none() {
+        return Ok(None);
+    }
+
+    let renew_redis = redis.clone();
+    let renew_key = key.clone();
+    let renew_token = token.clone();
+    let renew_task = tokio::spawn(async move {
+        const RENEW_LUA: &str = r#"
+            if redis.call("GET", KEYS[1]) == ARGV[1] then
+                return redis.call("EXPIRE", KEYS[1], ARGV[2])
+            else
+                return 0
+            end
+        "#;
+        let mut interval =
+            tokio::time::interval(std::time::Duration::from_secs(COLLECTOR_LOCK_RENEW_SECS));
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            if let Ok(mut c) = renew_redis.get_multiplexed_async_connection().await {
+                let renewed: redis::RedisResult<i32> = redis::cmd("EVAL")
+                    .arg(RENEW_LUA)
+                    .arg(1)
+                    .arg(&renew_key)
+                    .arg(&renew_token)
+                    .arg(COLLECTOR_LOCK_TTL_SECS)
+                    .query_async(&mut c)
+                    .await;
+                if matches!(renewed, Ok(0)) {
+                    break;
+                }
+            }
+        }
+    });
+
+    Ok(Some(CollectorLease {
+        redis: redis.clone(),
+        key,
+        token,
+        renew_task: Some(renew_task),
+    }))
+}
+
+async fn release_collector_lock(mut lease: CollectorLease) -> anyhow::Result<()> {
+    if let Some(handle) = lease.renew_task.take() {
+        handle.abort();
+    }
+    const RELEASE_LUA: &str = r#"
+        if redis.call("GET", KEYS[1]) == ARGV[1] then
+            return redis.call("DEL", KEYS[1])
+        else
+            return 0
+        end
+    "#;
+    let mut conn = lease.redis.get_multiplexed_async_connection().await?;
+    let _: i32 = redis::cmd("EVAL")
+        .arg(RELEASE_LUA)
+        .arg(1)
+        .arg(&lease.key)
+        .arg(&lease.token)
+        .query_async(&mut conn)
         .await?;
     Ok(())
 }

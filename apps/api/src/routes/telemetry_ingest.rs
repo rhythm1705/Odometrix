@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    db::vehicles::require_vehicle_read_access,
+    db::vehicles::require_vehicle_manager_access,
     errors::AppError,
     ingestion::pipeline::{BatchIngestSummary, IngestionPipeline},
     middleware::auth::AppState,
@@ -133,10 +133,10 @@ async fn ingest_batch(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<TelemetryBatchResponse>, AppError> {
-    if auth.api_access_level.as_deref() == Some("view") {
+    if auth.api_access_level.is_some() {
         return Err(AppError::Forbidden);
     }
-    require_vehicle_read_access(&state.pool, &auth, vehicle_id).await?;
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
 
     let req = decode_batch_payload(&headers, &body)?;
     validate_frames(&req.frames)?;
