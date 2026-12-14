@@ -68,6 +68,7 @@ pub struct LoginResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[allow(dead_code)]
 pub struct MeResponse {
+    #[serde(alias = "user_id")]
     pub id: String,
     pub email: String,
     pub role: String,
