@@ -207,4 +207,54 @@ class TripGrouperTest {
         assertEquals(400.0, g.averageEfficiencyWhMi!!, 1e-6)
         assertNull(g.totalEnergyUsedKwh)
     }
+
+    @Test
+    fun `buildTimeline attaches mid-trip charging to multi-leg trip and interleaves between-trip charges`() {
+        val d1 = drive(
+            id = "d1",
+            startedAt = "2026-04-01T09:00:00Z",
+            endedAt = "2026-04-01T10:00:00Z",
+            distanceMi = 50.0,
+        )
+        val d2 = drive(
+            id = "d2",
+            startedAt = "2026-04-01T10:45:00Z",
+            endedAt = "2026-04-01T11:30:00Z",
+            distanceMi = 40.0,
+        )
+        val d3 = drive(
+            id = "d3",
+            startedAt = "2026-04-02T08:00:00Z",
+            endedAt = "2026-04-02T08:30:00Z",
+            distanceMi = 15.0,
+        )
+        val midCharge = ChargeSessionSummary(
+            id = "c-mid",
+            startedAt = "2026-04-01T10:05:00Z",
+            endedAt = "2026-04-01T10:40:00Z",
+            kwhAdded = 32.0,
+            chargerType = "DC",
+        )
+        val homeCharge = ChargeSessionSummary(
+            id = "c-home",
+            startedAt = "2026-04-01T21:00:00Z",
+            endedAt = "2026-04-02T02:00:00Z",
+            kwhAdded = 45.0,
+            chargerType = "AC",
+        )
+
+        val timeline = TripGrouper.buildTimeline(
+            drives = listOf(d1, d2, d3),
+            chargeSessions = listOf(midCharge, homeCharge),
+            maxGapMinutes = 120,
+        )
+
+        assertEquals(3, timeline.size)
+        assertTrue(timeline[0] is TripsTimelineItem.TripItem) // d3 (Apr 2 08:00)
+        assertTrue(timeline[1] is TripsTimelineItem.ChargeStopItem) // c-home (Apr 1 21:00)
+        assertTrue(timeline[2] is TripsTimelineItem.TripItem) // d1+d2 (Apr 1 09:00)
+        val multiLeg = (timeline[2] as TripsTimelineItem.TripItem).group
+        assertEquals(1, multiLeg.midTripCharges[0]?.size)
+        assertEquals("c-mid", multiLeg.midTripCharges[0]?.first()?.id)
+    }
 }

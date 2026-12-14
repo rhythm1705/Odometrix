@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -53,7 +54,9 @@ import app.odometrix.android.R
  */
 class OdometrixVehicleStatusWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
-    override val sizeMode = SizeMode.Exact
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(120.dp, 120.dp), DpSize(240.dp, 120.dp)),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val fallback = WidgetSnapshotStore.read(context)
@@ -98,7 +101,9 @@ class OdometrixVehicleStatusWidgetReceiver : GlanceAppWidgetReceiver() {
  */
 class OdometrixBatteryActivityWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
-    override val sizeMode = SizeMode.Exact
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(240.dp, 120.dp), DpSize(320.dp, 140.dp)),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val fallback = WidgetSnapshotStore.read(context)
@@ -172,30 +177,47 @@ private fun CompactVehicleStatusContent(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.Vertical.CenterVertically,
         ) {
-            Text(
-                text = snapshot.vehicleName,
-                style = TextStyle(
-                    color = GlanceTheme.colors.onSurface,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                maxLines = 1,
-                modifier = GlanceModifier.defaultWeight(),
-            )
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = snapshot.vehicleName,
+                    style = TextStyle(
+                        color = GlanceTheme.colors.onSurface,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${snapshot.vehicleModel} · ${snapshot.connectionStatus}",
+                    style = TextStyle(
+                        color = if (snapshot.isOnline) GlanceTheme.colors.primary else GlanceTheme.colors.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+            }
             Box(
                 modifier = GlanceModifier
-                    .size(28.dp)
-                    .cornerRadius(14.dp)
-                    .background(GlanceTheme.colors.secondaryContainer)
+                    .size(48.dp)
+                    .cornerRadius(24.dp)
                     .clickable(actionRunCallback<RefreshVehicleWidgetAction>()),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_refresh),
-                    contentDescription = "Refresh status",
-                    colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
-                    modifier = GlanceModifier.size(16.dp),
-                )
+                Box(
+                    modifier = GlanceModifier
+                        .size(28.dp)
+                        .cornerRadius(14.dp)
+                        .background(GlanceTheme.colors.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_refresh),
+                        contentDescription = "Refresh status",
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+                        modifier = GlanceModifier.size(16.dp),
+                    )
+                }
             }
         }
 
@@ -227,6 +249,9 @@ private fun CompactVehicleStatusContent(
             if (snapshot.isCharging && snapshot.powerLabel.isNotBlank()) {
                 append(" · ")
                 append(snapshot.powerLabel)
+            } else if (snapshot.lastSeenLabel.isNotBlank()) {
+                append(" · ")
+                append(snapshot.lastSeenLabel)
             } else if (snapshot.isLocked != null) {
                 append(" · ")
                 append(if (snapshot.isLocked) "Locked" else "Unlocked")
@@ -289,11 +314,23 @@ private fun WideBatteryActivityContent(
             verticalAlignment = Alignment.Vertical.CenterVertically,
         ) {
             Text(
-                text = snapshot.vehicleName,
+                text = "${snapshot.vehicleName} · ${snapshot.vehicleModel}",
                 style = TextStyle(
                     color = GlanceTheme.colors.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+            Text(
+                text = buildString {
+                    append(snapshot.connectionStatus)
+                    if (snapshot.lastSeenLabel.isNotBlank()) append(" · ${snapshot.lastSeenLabel}")
+                },
+                style = TextStyle(
+                    color = if (snapshot.isOnline) GlanceTheme.colors.primary else GlanceTheme.colors.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
                 ),
                 maxLines = 1,
             )
@@ -453,6 +490,367 @@ private fun WideBatteryActivityContent(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Material 3 Live Location Glance Widget.
+ * Shows vehicle name & model, coordinates/address, parked/driving state, and tap-to-open map deep link.
+ */
+class OdometrixLiveLocationWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(120.dp, 120.dp), DpSize(240.dp, 120.dp)),
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val fallback = WidgetSnapshotStore.read(context)
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val snap = if (prefs[WidgetPrefKeys.VEHICLE_NAME] != null) WidgetPrefKeys.fromPreferences(prefs) else fallback
+            GlanceTheme {
+                LiveLocationWidgetContent(context = context, snapshot = snap)
+            }
+        }
+    }
+}
+
+class OdometrixLiveLocationWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = OdometrixLiveLocationWidget()
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetSyncWorker.schedulePeriodic(context)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+}
+
+@Composable
+private fun LiveLocationWidgetContent(context: Context, snapshot: VehicleWidgetSnapshot) {
+    val openOverviewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("riviamigo://nav/overview"), context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val mapIntent = if (snapshot.latitude.isNotBlank() && snapshot.longitude.isNotBlank()) {
+        Intent(Intent.ACTION_VIEW, Uri.parse("geo:${snapshot.latitude},${snapshot.longitude}?q=${snapshot.latitude},${snapshot.longitude}(${Uri.encode(snapshot.vehicleName)})")).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+    } else {
+        openOverviewIntent
+    }
+
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(24.dp)
+            .background(GlanceTheme.colors.widgetBackground)
+            .clickable(actionStartActivity(mapIntent))
+            .padding(14.dp),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+    ) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = "${snapshot.vehicleName} · ${snapshot.vehicleModel}",
+                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+                Text(
+                    text = snapshot.movementState,
+                    style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = GlanceModifier
+                    .size(48.dp)
+                    .cornerRadius(24.dp)
+                    .clickable(actionRunCallback<RefreshVehicleWidgetAction>()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = GlanceModifier.size(28.dp).cornerRadius(14.dp).background(GlanceTheme.colors.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_refresh),
+                        contentDescription = "Refresh location",
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+                        modifier = GlanceModifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        Spacer(GlanceModifier.defaultWeight())
+        Text(
+            text = snapshot.locationLabel,
+            style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            maxLines = 2,
+        )
+        Spacer(GlanceModifier.height(6.dp))
+        Box(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(12.dp)
+                .background(GlanceTheme.colors.primaryContainer)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = "Tap to open map · ${snapshot.lastSeenLabel.ifBlank { snapshot.updatedAtLabel }}",
+                style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Material 3 4-Wheel Tire Pressure Glance Widget.
+ */
+class OdometrixTirePressureWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(120.dp, 120.dp), DpSize(240.dp, 120.dp)),
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val fallback = WidgetSnapshotStore.read(context)
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val snap = if (prefs[WidgetPrefKeys.VEHICLE_NAME] != null) WidgetPrefKeys.fromPreferences(prefs) else fallback
+            GlanceTheme {
+                TirePressureWidgetContent(context = context, snapshot = snap)
+            }
+        }
+    }
+}
+
+class OdometrixTirePressureWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = OdometrixTirePressureWidget()
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetSyncWorker.schedulePeriodic(context)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+}
+
+@Composable
+private fun TirePressureWidgetContent(context: Context, snapshot: VehicleWidgetSnapshot) {
+    val openOverviewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("riviamigo://nav/overview"), context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(24.dp)
+            .background(GlanceTheme.colors.widgetBackground)
+            .clickable(actionStartActivity(openOverviewIntent))
+            .padding(14.dp),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+    ) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = "${snapshot.vehicleName} · ${snapshot.vehicleModel}",
+                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+                Text(
+                    text = "Tires (${snapshot.tireUnitLabel})",
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp),
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = GlanceModifier
+                    .size(48.dp)
+                    .cornerRadius(24.dp)
+                    .clickable(actionRunCallback<RefreshVehicleWidgetAction>()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = GlanceModifier.size(28.dp).cornerRadius(14.dp).background(GlanceTheme.colors.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_refresh),
+                        contentDescription = "Refresh tires",
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+                        modifier = GlanceModifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        Spacer(GlanceModifier.defaultWeight())
+        Row(modifier = GlanceModifier.fillMaxWidth()) {
+            TireCell(label = "FL", value = snapshot.tireFlLabel, warning = snapshot.tireFlWarning, modifier = GlanceModifier.defaultWeight())
+            Spacer(GlanceModifier.width(6.dp))
+            TireCell(label = "FR", value = snapshot.tireFrLabel, warning = snapshot.tireFrWarning, modifier = GlanceModifier.defaultWeight())
+        }
+        Spacer(GlanceModifier.height(6.dp))
+        Row(modifier = GlanceModifier.fillMaxWidth()) {
+            TireCell(label = "RL", value = snapshot.tireRlLabel, warning = snapshot.tireRlWarning, modifier = GlanceModifier.defaultWeight())
+            Spacer(GlanceModifier.width(6.dp))
+            TireCell(label = "RR", value = snapshot.tireRrLabel, warning = snapshot.tireRrWarning, modifier = GlanceModifier.defaultWeight())
+        }
+    }
+}
+
+@Composable
+private fun TireCell(
+    label: String,
+    value: String,
+    warning: Boolean,
+    modifier: GlanceModifier = GlanceModifier,
+) {
+    Box(
+        modifier = modifier
+            .cornerRadius(12.dp)
+            .background(if (warning) GlanceTheme.colors.errorContainer else GlanceTheme.colors.secondaryContainer)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+            Text(
+                text = label,
+                style = TextStyle(
+                    color = if (warning) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSecondaryContainer,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                modifier = GlanceModifier.defaultWeight(),
+            )
+            Text(
+                text = value,
+                style = TextStyle(
+                    color = if (warning) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSecondaryContainer,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Material 3 Quick Status / Closures Glance Widget.
+ * Shows vehicle model, lock state, cabin temp/climate, and any open doors/windows/frunk/trunk alert.
+ */
+class OdometrixClosuresStatusWidget : GlanceAppWidget() {
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(120.dp, 120.dp), DpSize(240.dp, 120.dp)),
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val fallback = WidgetSnapshotStore.read(context)
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val snap = if (prefs[WidgetPrefKeys.VEHICLE_NAME] != null) WidgetPrefKeys.fromPreferences(prefs) else fallback
+            GlanceTheme {
+                ClosuresStatusWidgetContent(context = context, snapshot = snap)
+            }
+        }
+    }
+}
+
+class OdometrixClosuresStatusWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = OdometrixClosuresStatusWidget()
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WidgetSyncWorker.schedulePeriodic(context)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        WidgetSyncWorker.enqueueOneTime(context)
+    }
+}
+
+@Composable
+private fun ClosuresStatusWidgetContent(context: Context, snapshot: VehicleWidgetSnapshot) {
+    val openOverviewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("riviamigo://nav/overview"), context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val hasOpenAlert = snapshot.openClosuresAlert != "All Closed"
+    val lockText = when (snapshot.isLocked) {
+        true -> "Locked"
+        false -> "Unlocked"
+        null -> "Lock unknown"
+    }
+
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .cornerRadius(24.dp)
+            .background(GlanceTheme.colors.widgetBackground)
+            .clickable(actionStartActivity(openOverviewIntent))
+            .padding(14.dp),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+    ) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = "${snapshot.vehicleName} · ${snapshot.vehicleModel}",
+                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+                Text(
+                    text = "$lockText · Cabin ${snapshot.cabinTempLabel}",
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = GlanceModifier
+                    .size(48.dp)
+                    .cornerRadius(24.dp)
+                    .clickable(actionRunCallback<RefreshVehicleWidgetAction>()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = GlanceModifier.size(28.dp).cornerRadius(14.dp).background(GlanceTheme.colors.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_refresh),
+                        contentDescription = "Refresh closures",
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer),
+                        modifier = GlanceModifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        Spacer(GlanceModifier.defaultWeight())
+        Text(
+            text = snapshot.climateLabel,
+            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+            maxLines = 1,
+        )
+        Spacer(GlanceModifier.height(6.dp))
+        Box(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(12.dp)
+                .background(if (hasOpenAlert) GlanceTheme.colors.errorContainer else GlanceTheme.colors.secondaryContainer)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = snapshot.openClosuresAlert,
+                style = TextStyle(
+                    color = if (hasOpenAlert) GlanceTheme.colors.onErrorContainer else GlanceTheme.colors.onSecondaryContainer,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
         }
     }
 }

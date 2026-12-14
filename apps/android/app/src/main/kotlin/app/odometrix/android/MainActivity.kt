@@ -156,7 +156,6 @@ import app.odometrix.core.network.LocalNetworkHelper
 import app.odometrix.feature.auth.ActivateAccountScreen
 import app.odometrix.feature.auth.AuthViewModel
 import app.odometrix.feature.auth.LoginScreen
-import app.odometrix.feature.auth.ServerSetupScreen
 import app.odometrix.feature.battery.PhantomDrainScreen
 import app.odometrix.feature.battery.PhantomDrainViewModel
 import app.odometrix.feature.battery.buildIdleDrainFastScrollEntries
@@ -178,7 +177,6 @@ import app.odometrix.feature.health.vehicleHealthSectionItems
 import app.odometrix.feature.ownership.OwnershipScreen
 import app.odometrix.feature.ownership.OwnershipViewModel
 import app.odometrix.feature.ownership.ownershipSectionItems
-import app.odometrix.feature.settings.ChartEditorScreen
 import app.odometrix.feature.settings.SettingsScreen
 import app.odometrix.feature.settings.SettingsViewModel
 import app.odometrix.feature.settings.ThemeStudioScreen
@@ -186,8 +184,6 @@ import app.odometrix.feature.trips.TripDetailScreen
 import app.odometrix.feature.trips.TripDetailViewModel
 import app.odometrix.feature.trips.TripsDashboardScreen
 import app.odometrix.feature.trips.TripsViewModel
-import app.odometrix.feature.users.UserManagementScreen
-import app.odometrix.feature.users.UsersViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -276,6 +272,9 @@ class AppShellViewModel @Inject constructor(
                     if (vehicle != null && status != null) {
                         val contentSig = buildString {
                             append(vehicle.id).append('|')
+                            append(vehicle.model).append('|')
+                            append(status.isOnline).append('|')
+                            append(status.powerState).append('|')
                             append(status.batteryLevel?.roundToInt()).append('|')
                             append(status.effectiveRangeMiles?.roundToInt()).append('|')
                             append(status.isCharging).append('|')
@@ -283,9 +282,18 @@ class AppShellViewModel @Inject constructor(
                             append(status.isPluggedIn).append('|')
                             append(status.doorsLocked).append('|')
                             append(status.chargePowerKw?.roundToInt()).append('|')
+                            append(status.cabinTempC?.roundToInt()).append('|')
+                            append(status.tireFlPsi?.roundToInt()).append('|')
+                            append(status.tireFrPsi?.roundToInt()).append('|')
+                            append(status.tireRlPsi?.roundToInt()).append('|')
+                            append(status.tireRrPsi?.roundToInt()).append('|')
+                            append(status.doorFrontLeftClosed).append(status.doorFrontRightClosed)
+                            append(status.doorRearLeftClosed).append(status.doorRearRightClosed)
+                            append(status.closureFrunkClosed).append(status.closureTailgateClosed).append(status.closureLiftgateClosed).append('|')
+                            append(status.resolvedLocation?.resolvedLat).append(',').append(status.resolvedLocation?.resolvedLng).append('|')
                             append(session.preferences.units.hashCode())
                         }
-                        val stateSig = "${vehicle.id}|${status.isCharging}|${status.isDriving}|${status.isPluggedIn}|${status.doorsLocked}"
+                        val stateSig = "${vehicle.id}|${status.isOnline}|${status.powerState}|${status.isCharging}|${status.isDriving}|${status.isPluggedIn}|${status.doorsLocked}|${status.doorFrontLeftClosed}|${status.closureFrunkClosed}"
                         if (widgetThrottler.shouldPublish(contentSig, stateSig, System.currentTimeMillis())) {
                             withContext(Dispatchers.IO) {
                                 runCatching {
@@ -587,12 +595,10 @@ private fun RiviamigoRootApp(
         return
     }
 
-    // Unauthenticated flow: Server Setup -> Login / Activate
+    // Unauthenticated flow: Login / Activate (built-in default server)
     if (!session.isAuthenticated) {
         val authBackStack = remember(session.activeServer?.id) {
-            mutableStateListOf<OdometrixKey>(
-                if (session.activeServer == null) OdometrixKey.ServerSetup else OdometrixKey.Login,
-            )
+            mutableStateListOf<OdometrixKey>(OdometrixKey.Login)
         }
         LaunchedEffect(pendingInvite) {
             val tok = pendingInvite ?: return@LaunchedEffect
@@ -603,19 +609,9 @@ private fun RiviamigoRootApp(
             backStack = authBackStack,
             onBack = { if (authBackStack.size > 1) authBackStack.removeAt(authBackStack.lastIndex) },
             entryProvider = entryProvider {
-                entry<OdometrixKey.ServerSetup> {
-                    ServerSetupScreen(
-                        viewModel = authVm,
-                        onConnected = {
-                            authBackStack.clear()
-                            authBackStack.add(OdometrixKey.Login)
-                        },
-                    )
-                }
                 entry<OdometrixKey.Login> {
                     LoginScreen(
                         viewModel = authVm,
-                        onChangeServer = { authBackStack.add(OdometrixKey.ServerSetup) },
                         onOpenActivate = { authBackStack.add(OdometrixKey.Activate()) },
                     )
                 }
@@ -1301,6 +1297,7 @@ private fun RiviamigoRootApp(
                                                                     navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id)
                                                                 }
                                                             },
+                                                            onOpenChargeSession = { cid -> pushRoute(OdometrixKey.ChargeSessionDetail(cid)) },
                                                         )
                                                     }
                                                 },
@@ -1336,6 +1333,7 @@ private fun RiviamigoRootApp(
                                                 dashboardViewModel = dashboardVm,
                                                 tripsViewModel = tripsVm,
                                                 onOpenTrip = { id -> pushRoute(OdometrixKey.TripDetail(id)) },
+                                                onOpenChargeSession = { cid -> pushRoute(OdometrixKey.ChargeSessionDetail(cid)) },
                                             )
                                         }
                                     }
@@ -1410,25 +1408,7 @@ private fun RiviamigoRootApp(
                                         initialSectionId = key.sectionId,
                                         viewModel = vm,
                                         onOpenConnect = { vid -> pushRoute(OdometrixKey.Connect(vid)) },
-                                        onOpenChartEditor = { cid -> pushRoute(OdometrixKey.ChartEditor(cid)) },
                                         onOpenThemeStudio = { tid -> pushRoute(OdometrixKey.ThemeStudio(tid)) },
-                                        onOpenUsers = { pushRoute(OdometrixKey.Users) },
-                                        onBack = ::popBack,
-                                    )
-                                }
-                                entry<OdometrixKey.ChartEditor> { key ->
-                                    ChartEditorScreen(
-                                        chartId = key.chartId,
-                                        onSave = { definition ->
-                                            shellVm.saveChart(
-                                                chartId = key.chartId,
-                                                definition = definition,
-                                                onSuccess = { popBack() },
-                                                onError = { msg ->
-                                                    appScope.launch { snackbarHostState.showSnackbar(msg) }
-                                                },
-                                            )
-                                        },
                                         onBack = ::popBack,
                                     )
                                 }
@@ -1436,13 +1416,6 @@ private fun RiviamigoRootApp(
                                     ThemeStudioScreen(
                                         themeId = key.themeId,
                                         onPreviewTheme = shellVm.sessionRepo::setFullAppPreviewTheme,
-                                        onBack = ::popBack,
-                                    )
-                                }
-                                entry<OdometrixKey.Users> {
-                                    val vm: UsersViewModel = hiltViewModel()
-                                    UserManagementScreen(
-                                        viewModel = vm,
                                         onBack = ::popBack,
                                     )
                                 }

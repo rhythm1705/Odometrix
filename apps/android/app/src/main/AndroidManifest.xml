@@ -109,6 +109,45 @@
                 android:resource="@xml/widget_battery_activity_info" />
         </receiver>
 
+        <!-- Jetpack Glance 2x2 Live Location Widget -->
+        <receiver
+            android:name=".widgets.OdometrixLiveLocationWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_live_location_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_live_location_info" />
+        </receiver>
+
+        <!-- Jetpack Glance 2x2 Tire Pressure Widget -->
+        <receiver
+            android:name=".widgets.OdometrixTirePressureWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_tire_pressure_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tire_pressure_info" />
+        </receiver>
+
+        <!-- Jetpack Glance 2x2 Closures & Climate Widget -->
+        <receiver
+            android:name=".widgets.OdometrixClosuresStatusWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_closures_status_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_closures_status_info" />
+        </receiver>
+
         <!-- Quick Settings Tile -->
         <service
             android:name=".tile.OdometrixQsTileService"

@@ -36,7 +36,32 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class ExternalVehicleProvider(
+    val id: String,
+    val displayName: String,
+    val subtitle: String,
+    val supportedModels: List<String>,
+    val isAvailable: Boolean,
+) {
+    RIVIAN(
+        id = "rivian",
+        displayName = "Rivian",
+        subtitle = "Live telemetry, trips, charging curves & remote status",
+        supportedModels = listOf("R1T", "R1S", "R2"),
+        isAvailable = true,
+    ),
+    COMING_SOON(
+        id = "more",
+        displayName = "More EV Providers",
+        subtitle = "Additional vehicle integrations coming soon",
+        supportedModels = emptyList(),
+        isAvailable = false,
+    ),
+}
+
 enum class ConnectStep {
+    VEHICLE_SETUP,
+    EXTERNAL_SERVICES,
     CREDENTIALS,
     OTP,
     VEHICLE_PICKER,
@@ -44,7 +69,9 @@ enum class ConnectStep {
 }
 
 data class ConnectUiState(
-    val step: ConnectStep = ConnectStep.CREDENTIALS,
+    val step: ConnectStep = ConnectStep.VEHICLE_SETUP,
+    val selectedModelHint: String = "R1S",
+    val selectedProvider: ExternalVehicleProvider = ExternalVehicleProvider.RIVIAN,
     val loading: Boolean = false,
     val error: String? = null,
     val challengeId: String? = null,
@@ -62,6 +89,45 @@ class ConnectViewModel @Inject constructor(
 
     private val _ui = MutableStateFlow(ConnectUiState())
     val ui: StateFlow<ConnectUiState> = _ui.asStateFlow()
+    val sessionState = sessionRepo.state
+
+    fun initMode(refreshVehicleId: String?) {
+        _ui.value = if (refreshVehicleId != null) {
+            ConnectUiState(step = ConnectStep.CREDENTIALS)
+        } else {
+            ConnectUiState(step = ConnectStep.VEHICLE_SETUP)
+        }
+    }
+
+    fun selectModelHint(model: String) {
+        _ui.update { it.copy(selectedModelHint = model, error = null) }
+    }
+
+    fun proceedToExternalServices() {
+        _ui.update { it.copy(step = ConnectStep.EXTERNAL_SERVICES, error = null) }
+    }
+
+    fun startProviderAuth(provider: ExternalVehicleProvider) {
+        if (!provider.isAvailable) return
+        _ui.update { it.copy(selectedProvider = provider, step = ConnectStep.CREDENTIALS, error = null) }
+    }
+
+    fun selectExistingVehicle(vehicleId: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            sessionRepo.selectVehicle(vehicleId)
+            onDone()
+        }
+    }
+
+    fun goBackStep(onExit: () -> Unit) {
+        when (_ui.value.step) {
+            ConnectStep.EXTERNAL_SERVICES -> _ui.update { it.copy(step = ConnectStep.VEHICLE_SETUP, error = null) }
+            ConnectStep.CREDENTIALS -> _ui.update { it.copy(step = ConnectStep.EXTERNAL_SERVICES, error = null) }
+            ConnectStep.OTP -> _ui.update { it.copy(step = ConnectStep.CREDENTIALS, error = null) }
+            ConnectStep.VEHICLE_PICKER -> _ui.update { it.copy(step = ConnectStep.EXTERNAL_SERVICES, error = null) }
+            ConnectStep.VEHICLE_SETUP, ConnectStep.SUCCESS -> onExit()
+        }
+    }
 
     fun submitCredentials(email: String, password: String, refreshVehicleId: String?) {
         viewModelScope.launch {
@@ -225,6 +291,7 @@ fun ConnectWizardScreen(
     onBack: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsState()
+    val session by viewModel.sessionState.collectAsState()
     val tokens = OdometrixTheme.tokens
     val focusManager = LocalFocusManager.current
     var email by remember { mutableStateOf("") }
@@ -233,7 +300,7 @@ fun ConnectWizardScreen(
     var otp by remember { mutableStateOf("") }
 
     LaunchedEffect(refreshVehicleId) {
-        viewModel.reset()
+        viewModel.initMode(refreshVehicleId)
     }
 
     Scaffold(
@@ -241,9 +308,18 @@ fun ConnectWizardScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(if (refreshVehicleId != null) "Refresh Rivian Login" else "Connect Rivian") },
+                title = {
+                    Text(
+                        when {
+                            refreshVehicleId != null -> "Refresh Rivian Login"
+                            ui.step == ConnectStep.VEHICLE_SETUP -> "Select Your Vehicle"
+                            ui.step == ConnectStep.EXTERNAL_SERVICES -> "Connect Services"
+                            else -> "Link Rivian Account"
+                        },
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { viewModel.goBackStep(onBack) }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -259,11 +335,18 @@ fun ConnectWizardScreen(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Native stepper progress
+            // Native 3-step onboarding progress
+            val stepIndex = when (ui.step) {
+                ConnectStep.VEHICLE_SETUP -> 0
+                ConnectStep.EXTERNAL_SERVICES, ConnectStep.CREDENTIALS, ConnectStep.OTP, ConnectStep.VEHICLE_PICKER -> 1
+                ConnectStep.SUCCESS -> 2
+            }
             val stepProgress = when (ui.step) {
-                ConnectStep.CREDENTIALS -> 0.33f
-                ConnectStep.OTP -> 0.66f
-                ConnectStep.VEHICLE_PICKER -> 0.85f
+                ConnectStep.VEHICLE_SETUP -> 0.50f
+                ConnectStep.EXTERNAL_SERVICES -> 0.72f
+                ConnectStep.CREDENTIALS -> 0.80f
+                ConnectStep.OTP -> 0.90f
+                ConnectStep.VEHICLE_PICKER -> 0.95f
                 ConnectStep.SUCCESS -> 1f
             }
             LinearProgressIndicator(
@@ -271,8 +354,8 @@ fun ConnectWizardScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("1. Credentials", "2. Verify", "3. Connected").forEachIndexed { idx, label ->
-                    val active = ui.step.ordinal >= idx
+                listOf("1. Sign In", "2. Vehicle", "3. Connect").forEachIndexed { idx, label ->
+                    val active = (idx == 0) || (idx <= stepIndex + 1)
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
@@ -282,6 +365,128 @@ fun ConnectWizardScreen(
             }
 
             when (ui.step) {
+                ConnectStep.VEHICLE_SETUP -> {
+                    if (session.vehicles.isNotEmpty()) {
+                        Text(
+                            text = "Your Vehicles",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        session.vehicles.forEach { v ->
+                            ExpressiveCard(
+                                onClick = { viewModel.selectExistingVehicle(v.id, onDone) },
+                            ) {
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                    leadingContent = {
+                                        ExpressiveIconBadge(
+                                            icon = Icons.Rounded.DirectionsCar,
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    },
+                                    headlineContent = { Text(v.effectiveName) },
+                                    supportingContent = {
+                                        Text(listOfNotNull(v.model, v.year?.toString(), v.trim).joinToString(" · ").ifBlank { "Connected vehicle" })
+                                    },
+                                    trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+
+                    Text(
+                        text = if (session.vehicles.isEmpty()) "Add Your Vehicle" else "Or Add Another Vehicle",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = "Choose your Rivian model to configure telemetry, range estimation, and closure alerts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val models = listOf(
+                        Triple("R1S", "3-Row Adventure SUV", Icons.Rounded.DirectionsCar),
+                        Triple("R1T", "All-Electric Pickup", Icons.Rounded.LocalShipping),
+                        Triple("R2", "Midsize Electric SUV", Icons.Rounded.ElectricCar),
+                    )
+                    models.forEach { (model, desc, icon) ->
+                        val selected = ui.selectedModelHint == model
+                        ExpressiveCard(
+                            emphasized = selected,
+                            onClick = { viewModel.selectModelHint(model) },
+                        ) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(
+                                    containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
+                                leadingContent = {
+                                    ExpressiveIconBadge(
+                                        icon = icon,
+                                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                },
+                                headlineContent = { Text("Rivian $model") },
+                                supportingContent = { Text(desc) },
+                                trailingContent = {
+                                    if (selected) {
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { viewModel.proceedToExternalServices() },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                    ) {
+                        Text("Continue to External Services")
+                    }
+                }
+                ConnectStep.EXTERNAL_SERVICES -> {
+                    Text(
+                        text = "Connect External Services",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = "Link your vehicle account to stream live telemetry, trips, charging curves, and battery health.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ExternalVehicleProvider.entries.forEach { provider ->
+                        ExpressiveCard(
+                            emphasized = provider.isAvailable,
+                            onClick = if (provider.isAvailable) {
+                                { viewModel.startProviderAuth(provider) }
+                            } else null,
+                        ) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                leadingContent = {
+                                    ExpressiveIconBadge(
+                                        icon = if (provider.isAvailable) Icons.Rounded.ElectricCar else Icons.Rounded.Extension,
+                                        containerColor = if (provider.isAvailable) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = if (provider.isAvailable) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                headlineContent = { Text(provider.displayName) },
+                                supportingContent = { Text(provider.subtitle) },
+                                trailingContent = {
+                                    if (provider.isAvailable) {
+                                        FilledTonalButton(onClick = { viewModel.startProviderAuth(provider) }) {
+                                            Text("Connect")
+                                        }
+                                    } else {
+                                        SuggestionChip(onClick = {}, label = { Text("Soon") })
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
                 ConnectStep.CREDENTIALS -> {
                     val submitCreds = {
                         focusManager.clearFocus()

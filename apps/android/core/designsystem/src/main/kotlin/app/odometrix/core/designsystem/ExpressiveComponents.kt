@@ -772,34 +772,34 @@ fun BentoHeroCard(
                 }
 
                 if (secondaryStats.isNotEmpty()) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         secondaryStats.forEach { stat ->
                             val statUnavailable = isUnavailableMetricValue(stat.value)
                             Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
                                         text = stat.label,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
+                                        maxLines = 1,
                                     )
                                     Text(
                                         text = stat.value,
                                         style = if (statUnavailable) {
-                                            MaterialTheme.typography.labelMedium
+                                            MaterialTheme.typography.labelSmall
                                         } else {
-                                            MaterialTheme.typography.titleSmall.copy(
+                                            MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontFeatureSettings = "tnum",
                                             )

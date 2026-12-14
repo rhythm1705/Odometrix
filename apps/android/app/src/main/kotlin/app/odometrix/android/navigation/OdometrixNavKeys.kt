@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 sealed interface OdometrixKey : NavKey {
-    @Serializable data object ServerSetup : OdometrixKey
     @Serializable data object Login : OdometrixKey
     @Serializable data class Activate(val token: String? = null) : OdometrixKey
     @Serializable data class Connect(val refreshVehicleId: String? = null) : OdometrixKey
@@ -24,9 +23,7 @@ sealed interface OdometrixKey : NavKey {
     @Serializable data class CustomDashboard(val slug: String) : OdometrixKey
 
     @Serializable data class Settings(val sectionId: String? = null) : OdometrixKey
-    @Serializable data class ChartEditor(val chartId: String? = null) : OdometrixKey
     @Serializable data class ThemeStudio(val themeId: String) : OdometrixKey
-    @Serializable data object Users : OdometrixKey
 }
 
 /** Maps a top-level navigation hub key to its dashboard scroll-state slug. */

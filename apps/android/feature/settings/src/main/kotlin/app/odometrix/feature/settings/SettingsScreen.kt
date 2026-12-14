@@ -1,4 +1,4 @@
-package app.odometrix.feature.settings
+﻿package app.odometrix.feature.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -146,7 +146,7 @@ fun SettingsScreen(
     initialSectionId: String? = null,
     viewModel: SettingsViewModel,
     onOpenConnect: (refreshVehicleId: String?) -> Unit,
-    onOpenChartEditor: (chartId: String?) -> Unit,
+    onOpenChartEditor: (chartId: String?) -> Unit = {},
     onOpenThemeStudio: (themeId: String) -> Unit,
     onOpenUsers: () -> Unit = {},
     onBack: () -> Unit = {},
@@ -244,18 +244,9 @@ fun SettingsScreen(
                             )
                             if (currentSection == null || isDualPane) {
                                 Text(
-                                    text = buildString {
-                                        append("Server ${session.appVersion}")
-                                        if (session.latestReleaseVersion != null) {
-                                            append(" · Update ${session.latestReleaseVersion}")
-                                        }
-                                    },
+                                    text = session.me?.email ?: "Vehicle & account preferences",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (session.latestReleaseVersion != null) {
-                                        tokens.statusWarning
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -434,17 +425,10 @@ fun SettingsScreen(
                                         item(key = section.id, contentType = "settings-section") {
                                             when (section) {
                                                 SettingsSection.ACCOUNT -> AccountSectionContent(ui, session, viewModel)
-                                                SettingsSection.API -> ApiAccessSectionContent(ui, vehicle, viewModel)
                                                 SettingsSection.APPEARANCE -> AppearanceSectionContent(ui, session, localPrefs, viewModel, onOpenThemeStudio)
-                                                SettingsSection.AUTHENTICATION -> AuthenticationSectionContent(ui, viewModel)
-                                                SettingsSection.BACKUP -> BackupSectionContent(ui, viewModel)
                                                 SettingsSection.CHARGING -> ChargingPolicySectionContent(ui, vehicle, viewModel)
-                                                SettingsSection.CHARTS -> ChartsManagerSectionContent(ui, viewModel, onOpenChartEditor)
-                                                SettingsSection.EXTERNAL -> ExternalConnectionsSectionContent(ui, viewModel)
-                                                SettingsSection.JOBS -> JobsSectionContent(ui, vehicle, viewModel)
                                                 SettingsSection.OWNERSHIP -> OwnershipSettingsContent(ui, viewModel)
                                                 SettingsSection.PLACES -> PlacesSectionContent(ui, viewModel)
-                                                SettingsSection.RAW -> RawTelemetrySectionContent(ui, vehicle, viewModel)
                                                 SettingsSection.UNITS -> UnitsSectionContent(ui, session, viewModel)
                                                 SettingsSection.VEHICLES -> VehiclesSectionContent(session, viewModel, onOpenConnect)
                                             }
@@ -501,16 +485,13 @@ private fun SettingsHubList(
     modifier: Modifier = Modifier,
 ) {
     val tokens = OdometrixTheme.tokens
-    val isAdmin = session.me?.isAdmin == true
-    val isSuperUser = session.me?.isSuperUser == true
-
-    val groups = remember(isAdmin, isSuperUser, session.me?.email, session.vehicles.size, session.preferences.units.mode) {
+    val groups = remember(session.me?.email, session.vehicles.size, session.preferences.units.mode) {
         buildList {
             add(
                 "Personalization & Account" to listOf(
                     SettingsMenuEntry(
                         section = SettingsSection.ACCOUNT,
-                        title = "Account",
+                        title = "Account & Notifications",
                         subtitle = session.me?.email ?: "Identity, password & sign out",
                         icon = Icons.Rounded.Person,
                         accentSlot = "series-03",
@@ -518,14 +499,14 @@ private fun SettingsHubList(
                     SettingsMenuEntry(
                         section = SettingsSection.APPEARANCE,
                         title = "Appearance & Themes",
-                        subtitle = "${session.themePreferenceV2.mode.replaceFirstChar { it.uppercase() }} · ${session.themePreferenceV2.selection.id.uppercase()}",
+                        subtitle = "${session.themePreferenceV2.mode.replaceFirstChar { it.uppercase() }} Â· ${session.themePreferenceV2.selection.id.uppercase()}",
                         icon = Icons.Rounded.Palette,
                         accentSlot = "series-01",
                     ),
                     SettingsMenuEntry(
                         section = SettingsSection.UNITS,
                         title = "Units & Timezone",
-                        subtitle = "${session.preferences.units.mode.replaceFirstChar { it.uppercase() }} · ${session.timezone}",
+                        subtitle = "${session.preferences.units.mode.replaceFirstChar { it.uppercase() }} Â· ${session.timezone}",
                         icon = Icons.Rounded.Straighten,
                         accentSlot = "series-05",
                     ),
@@ -535,7 +516,7 @@ private fun SettingsHubList(
                 "Vehicle & Energy" to listOf(
                     SettingsMenuEntry(
                         section = SettingsSection.VEHICLES,
-                        title = "Vehicles",
+                        title = "Vehicles & Connections",
                         subtitle = "${session.vehicles.size} connected vehicle${if (session.vehicles.size == 1) "" else "s"}",
                         icon = Icons.Rounded.ElectricCar,
                         accentSlot = "series-02",
@@ -563,84 +544,6 @@ private fun SettingsHubList(
                     ),
                 ),
             )
-            add(
-                "Charts & Diagnostics" to listOf(
-                    SettingsMenuEntry(
-                        section = SettingsSection.CHARTS,
-                        title = "Charts",
-                        subtitle = "Manage & author custom telemetry charts",
-                        icon = Icons.Rounded.BarChart,
-                        accentSlot = "series-06",
-                    ),
-                    SettingsMenuEntry(
-                        section = SettingsSection.API,
-                        title = "API Access",
-                        subtitle = "Read-only keys for Home Assistant & scripts",
-                        icon = Icons.Rounded.Key,
-                        accentSlot = "series-10",
-                    ),
-                    SettingsMenuEntry(
-                        section = SettingsSection.RAW,
-                        title = "Raw Telemetry",
-                        subtitle = "Diagnostic ingestion capture & JSON viewer",
-                        icon = Icons.Rounded.Code,
-                        accentSlot = "series-11",
-                    ),
-                ),
-            )
-            if (isAdmin) {
-                val adminEntries = buildList {
-                    add(
-                        SettingsMenuEntry(
-                            section = null,
-                            title = "Users & Invitations",
-                            subtitle = "Manage server members and invite links",
-                            icon = Icons.Rounded.People,
-                            accentSlot = "series-03",
-                            isUsersRoute = true,
-                        ),
-                    )
-                    if (isSuperUser) {
-                        add(
-                            SettingsMenuEntry(
-                                section = SettingsSection.AUTHENTICATION,
-                                title = "Authentication & SSO",
-                                subtitle = "OIDC provider and password sign-in policy",
-                                icon = Icons.Rounded.AdminPanelSettings,
-                                accentSlot = "series-12",
-                            ),
-                        )
-                    }
-                    add(
-                        SettingsMenuEntry(
-                            section = SettingsSection.BACKUP,
-                            title = "Backups & Recovery",
-                            subtitle = "Snapshots, S3 sync & restore preflight",
-                            icon = Icons.Rounded.Backup,
-                            accentSlot = "series-05",
-                        ),
-                    )
-                    add(
-                        SettingsMenuEntry(
-                            section = SettingsSection.EXTERNAL,
-                            title = "External Connections",
-                            subtitle = "Egress mode & optional third-party services",
-                            icon = Icons.Rounded.CloudSync,
-                            accentSlot = "series-02",
-                        ),
-                    )
-                    add(
-                        SettingsMenuEntry(
-                            section = SettingsSection.JOBS,
-                            title = "Maintenance Jobs",
-                            subtitle = "Charging backfill & scheduled server jobs",
-                            icon = Icons.Rounded.Build,
-                            accentSlot = "series-01",
-                        ),
-                    )
-                }
-                add("Administration" to adminEntries)
-            }
         }
     }
 
@@ -826,91 +729,6 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.odometrix.co
 }
 
 @Composable
-private fun ApiAccessSectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm: SettingsViewModel) {
-    val focusManager = LocalFocusManager.current
-    var keyName by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard("Issue Read-Only API Key") {
-            OutlinedTextField(
-                value = keyName,
-                onValueChange = { keyName = it },
-                label = { Text("Key name (e.g. Home Assistant)") },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        if (vehicle != null && keyName.isNotBlank()) vm.createApiKey(keyName, vehicle.id)
-                    },
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = {
-                    focusManager.clearFocus()
-                    if (vehicle != null && keyName.isNotBlank()) vm.createApiKey(keyName, vehicle.id)
-                },
-                enabled = vehicle != null && keyName.isNotBlank(),
-                shape = RoundedCornerShape(999.dp),
-            ) {
-                Text("Create Key")
-            }
-            ui.newlyCreatedApiKeySecret?.let { secret ->
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
-                    Text(
-                        text = "One-time secret (copy now): $secret",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-        }
-        SectionCard("API Keys (${ui.apiKeys.size})") {
-            val tokens = OdometrixTheme.tokens
-            if (ui.apiKeys.isEmpty()) {
-                Text("No API keys created yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            ui.apiKeys.forEach { k ->
-                val stateColor = when {
-                    k.isRevoked -> tokens.statusDanger
-                    k.expiryState == "expiring_soon" -> tokens.statusWarning
-                    else -> tokens.statusPositive
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(k.name, style = MaterialTheme.typography.bodyMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = if (k.isRevoked) "Revoked" else k.expiryState.replace("_", " ").replaceFirstChar { it.uppercase() },
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = stateColor,
-                            )
-                            Text(
-                                text = "· ${k.accessLevel} · ${k.createdAt?.take(10) ?: k.id.take(8)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (!k.isRevoked) {
-                        IconButton(onClick = { vm.deleteApiKey(k.id) }) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = "Revoke",
-                                tint = tokens.statusDanger
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun AppearanceSectionContent(
     ui: SettingsUiState,
     session: app.odometrix.core.data.SessionUiState,
@@ -943,7 +761,7 @@ private fun AppearanceSectionContent(
                 Switch(checked = localPrefs.dynamicColorEnabled, onCheckedChange = vm::setDynamicColor)
             }
         }
-        SectionCard("Theme Gallery (Classic · RAD · Custom)") {
+        SectionCard("Theme Gallery (Classic Â· RAD Â· Custom)") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("classic" to "Classic", "rad" to "RAD").forEach { (id, name) ->
                     FilterChip(
@@ -1004,141 +822,6 @@ private fun AppearanceSectionContent(
 }
 
 @Composable
-private fun AuthenticationSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
-    val focusManager = LocalFocusManager.current
-    val cfg = ui.stagedAuthAdmin ?: ui.authAdmin
-    SectionCard("Sign-In & OIDC SSO (Super User)") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Enable OIDC SSO")
-            Switch(checked = cfg.oidcEnabled, onCheckedChange = { vm.stageAuthAdmin(cfg.copy(oidcEnabled = it)) })
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Allow Password Login")
-            Switch(checked = cfg.passwordLoginEnabled, onCheckedChange = { vm.stageAuthAdmin(cfg.copy(passwordLoginEnabled = it)) })
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Automatic SSO Login")
-            Switch(checked = cfg.oidcAutoLogin, onCheckedChange = { vm.stageAuthAdmin(cfg.copy(oidcAutoLogin = it)) })
-        }
-        OutlinedTextField(
-            value = cfg.issuerUrl,
-            onValueChange = { vm.stageAuthAdmin(cfg.copy(issuerUrl = it)) },
-            label = { Text("Issuer URL") },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = cfg.publicBaseUrl,
-            onValueChange = { vm.stageAuthAdmin(cfg.copy(publicBaseUrl = it)) },
-            label = { Text("Public Base URL") },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = cfg.clientId,
-            onValueChange = { vm.stageAuthAdmin(cfg.copy(clientId = it)) },
-            label = { Text("Client ID") },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = cfg.scopes,
-            onValueChange = { vm.stageAuthAdmin(cfg.copy(scopes = it)) },
-            label = { Text("Scopes") },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (cfg.callbackUrl.isNotBlank()) {
-            Text("Callback URL: ${cfg.callbackUrl}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun BackupSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
-    val tokens = OdometrixTheme.tokens
-    var restoreCandidateId by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard("Backup Actions") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = vm::runBackupNow, shape = RoundedCornerShape(999.dp)) { Text("Run Backup Now") }
-                OutlinedButton(onClick = vm::testS3, shape = RoundedCornerShape(999.dp)) { Text("Test S3") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (ui.backupStatus.scheduledEnabled) "Scheduled" else "Manual only",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (ui.backupStatus.scheduledEnabled) tokens.statusPositive else tokens.statusWarning,
-                )
-                Text(
-                    text = "· ${ui.backupStatus.schedule} at ${ui.backupStatus.runTime} · Retention ${ui.backupStatus.retentionCount}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            ui.backupStatus.s3CatalogError?.let { s3Err ->
-                Text("S3: $s3Err", style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger)
-            }
-            ui.backupStatus.activeJobStatus?.let { st ->
-                Text("Active backup job: $st", style = MaterialTheme.typography.labelLarge, color = tokens.statusInfo)
-            }
-        }
-        SectionCard("Recovery Packages (${ui.backupStatus.artifacts.size})") {
-            if (ui.backupStatus.artifacts.isEmpty()) {
-                Text("No recovery packages found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            ui.backupStatus.artifacts.forEach { art ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(art.resolvedFilename, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "${art.resolvedLocation.uppercase()} · ${(art.sizeBytes / 1024).coerceAtLeast(1)} KB${art.createdAt?.let { " · ${it.take(10)}" }.orEmpty()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedButton(onClick = {
-                        vm.preflightRestore(art.id)
-                        restoreCandidateId = art.id
-                    }) { Text("Restore") }
-                }
-            }
-        }
-    }
-    restoreCandidateId?.let { artId ->
-        val pf = ui.restorePreflight
-        val statusText = when {
-            pf == null -> "checking compatibility…"
-            pf.isCompatible -> "Compatible (plan ${pf.resolvedPlanId.take(8)})"
-            else -> "Blocked: ${pf.resolvedBlockers.joinToString("; ").ifBlank { "incompatible" }}"
-        }
-        DestructiveTypedConfirmDialog(
-            title = "Restore Backup Package",
-            impactSummary = "This replaces live database state with the selected package and restarts the Riviamigo API. Preflight: $statusText",
-            requiredPhrase = "RESTORE",
-            confirmLabel = "Restore Now",
-            onConfirm = {
-                vm.executeRestore(artId)
-                restoreCandidateId = null
-            },
-            onDismiss = { restoreCandidateId = null },
-        )
-    }
-}
-
-@Composable
 private fun ChargingPolicySectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm: SettingsViewModel) {
     SectionCard("Observed Charging Network Policies") {
         if (ui.chargingNetworks.isEmpty()) {
@@ -1157,157 +840,6 @@ private fun ChargingPolicySectionContent(ui: SettingsUiState, vehicle: VehicleSu
                     },
                     label = { Text(if (net.costMode == "free") "Free" else "Automatic") },
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChartsManagerSectionContent(ui: SettingsUiState, vm: SettingsViewModel, onOpenChartEditor: (String?) -> Unit) {
-    val tokens = OdometrixTheme.tokens
-    SectionCard("Charts (${ui.charts.size})") {
-        Button(onClick = { onOpenChartEditor(null) }, shape = RoundedCornerShape(999.dp)) { Text("Create Custom Chart") }
-        if (ui.charts.isEmpty()) {
-            Text("No charts found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        ui.charts.forEach { c ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(c.name, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = if (c.enabled) "Active" else "Hidden",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (c.enabled) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        "${c.slug.humanizeTelemetry()} · ${c.placements.joinToString(", ") { it.humanizeTelemetry() }.ifBlank { "Unassigned" }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!c.isBundled) {
-                        IconButton(onClick = { vm.deleteChart(c.id) }) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = "Delete chart",
-                                tint = tokens.statusDanger
-                            )
-                        }
-                    }
-                    TextButton(onClick = { onOpenChartEditor(c.id) }) { Text("Edit") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExternalConnectionsSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
-    val tokens = OdometrixTheme.tokens
-    SectionCard("External Connections (${ui.externalConnections.connections.size})") {
-        if (ui.externalConnections.canManage) {
-            OutlinedButton(onClick = vm::disableOptionalConnections, shape = RoundedCornerShape(999.dp)) { Text("Disable All Optional Services") }
-        }
-        ui.externalConnections.connections.forEach { conn ->
-            val healthColor = when {
-                !conn.enabled || conn.mode == "disabled" -> MaterialTheme.colorScheme.onSurfaceVariant
-                conn.lastError != null || conn.observedHealth == "error" -> tokens.statusDanger
-                conn.observedHealth == "degraded" -> tokens.statusWarning
-                else -> tokens.statusPositive
-            }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(conn.name, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = if (!conn.enabled) "Disabled" else conn.mode.humanizeTelemetry(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = healthColor,
-                    )
-                }
-                Text(
-                    text = "${conn.requestCount} requests today${conn.cache?.let { " · ${it.entries} cached" }.orEmpty()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                conn.lastError?.let { err ->
-                    Text(err, style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger, maxLines = 2)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun JobsSectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm: SettingsViewModel) {
-    val tokens = OdometrixTheme.tokens
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (vehicle != null) {
-            SectionCard("Vehicle Jobs (${vehicle.effectiveName})") {
-                Button(onClick = { vm.triggerBackfill(vehicle.id) }, shape = RoundedCornerShape(999.dp)) { Text("Run Charging History Backfill") }
-                ui.vehicleJobs.forEach { j ->
-                    val stColor = when (j.resolvedStatus) {
-                        "done" -> tokens.statusPositive
-                        "running" -> tokens.statusInfo
-                        "paused" -> tokens.statusWarning
-                        "error", "failed" -> tokens.statusDanger
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(j.title, style = MaterialTheme.typography.bodyMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(j.resolvedStatus.humanizeTelemetry(), style = MaterialTheme.typography.labelSmall, color = stColor)
-                                Text(
-                                    "· ${j.resolvedSummary ?: j.resolvedLastRunAt?.take(16)?.replace("T", " ") ?: "Not run yet"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            j.resolvedError?.let { err ->
-                                Text(err, style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger)
-                            }
-                        }
-                        if (j.canRun) {
-                            FilledTonalButton(onClick = { vm.runVehicleJob(vehicle.id, j.kind) }) { Text("Run") }
-                        }
-                    }
-                }
-            }
-        }
-        SectionCard("Site-Wide Maintenance Jobs") {
-            if (ui.jobs.isEmpty()) {
-                Text("No site-wide jobs available.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            ui.jobs.forEach { j ->
-                val stColor = when (j.resolvedStatus) {
-                    "done" -> tokens.statusPositive
-                    "running" -> tokens.statusInfo
-                    "paused" -> tokens.statusWarning
-                    "error", "failed" -> tokens.statusDanger
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(j.title, style = MaterialTheme.typography.bodyMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(j.resolvedStatus.humanizeTelemetry(), style = MaterialTheme.typography.labelSmall, color = stColor)
-                            Text(
-                                "· ${j.resolvedSummary ?: j.schedule ?: "Manual"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        j.resolvedError?.let { err ->
-                            Text(err, style = MaterialTheme.typography.labelSmall, color = tokens.statusDanger)
-                        }
-                    }
-                    if (j.canRun) {
-                        FilledTonalButton(onClick = { vm.runJob(j.kind) }) { Text("Run") }
-                    }
-                }
             }
         }
     }
@@ -1422,7 +954,7 @@ private fun PlacesSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                        Text("${p.effectivePlaceType} · ${p.radiusMeters.toInt()}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${p.effectivePlaceType} Â· ${p.radiusMeters.toInt()}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { vm.deletePlace(p.id) }) {
                         Icon(
@@ -1432,27 +964,6 @@ private fun PlacesSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun RawTelemetrySectionContent(ui: SettingsUiState, vehicle: VehicleSummary?, vm: SettingsViewModel) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionCard("Diagnostic Ingestion Capture") {
-            Text(if (ui.captureStatus.active) "Capture active (${ui.captureStatus.eventCount} events)" else "Not capturing")
-            if (vehicle != null && !vehicle.isDemo) {
-                Button(onClick = { vm.toggleIngestionCapture(vehicle.id, ui.captureStatus.active) }, shape = RoundedCornerShape(999.dp)) {
-                    Text(if (ui.captureStatus.active) "Stop Capture" else "Start 1-Hour Redacted Capture")
-                }
-            }
-        }
-        SectionCard("Raw Telemetry Explorer") {
-            Text(
-                text = ui.rawTelemetryJson.take(1200).ifBlank { "No raw telemetry loaded" },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -1541,7 +1052,7 @@ private fun VehiclesSectionContent(
                 )
                 Text(
                     text = listOfNotNull(v.model, v.trim, v.membershipRole.humanizeTelemetry(), if (v.isDemo) "Demo" else null, if (v.isDefault) "Default" else null)
-                        .joinToString(" · "),
+                        .joinToString(" Â· "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

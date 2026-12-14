@@ -5,6 +5,12 @@
     <string name="widget_vehicle_status_description">Live vehicle energy percentage, range, lock state, and charging status.</string>
     <string name="widget_battery_activity_label">Battery &amp; Activity (4×2)</string>
     <string name="widget_battery_activity_description">Battery charge bar, range, recent trip &amp; charge activity, and quick links.</string>
+    <string name="widget_live_location_label">Live Location (2×2)</string>
+    <string name="widget_live_location_description">Vehicle model, current location coordinates, driving/parked state, and quick map link.</string>
+    <string name="widget_tire_pressure_label">Tire Pressure (2×2)</string>
+    <string name="widget_tire_pressure_description">Four-wheel tire pressure readout with low/stale warning indicators.</string>
+    <string name="widget_closures_status_label">Closures &amp; Climate (2×2)</string>
+    <string name="widget_closures_status_description">Lock status, cabin temperature, climate state, and open door/window alerts.</string>
     <string name="qs_tile_label">Odometrix Status</string>
     <string name="shortcut_charging_short">Charging</string>
     <string name="shortcut_charging_long">Open Charging</string>
