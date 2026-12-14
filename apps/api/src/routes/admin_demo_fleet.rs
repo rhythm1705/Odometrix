@@ -105,7 +105,7 @@ async fn demo_fleet_status(
     };
 
     let demo_user_row: Option<(Uuid, String, i32, bool)> = sqlx::query_as(
-        "SELECT id, email, max_vehicles, disabled FROM odometrix.users WHERE lower(email) = lower($1)",
+        "SELECT id, email, max_vehicles, is_disabled FROM odometrix.users WHERE lower(email) = lower($1)",
     )
     .bind(DEFAULT_DEMO_CLIENT_EMAIL)
     .fetch_optional(&state.pool)
@@ -203,7 +203,7 @@ async fn provision_demo_fleet(
     let user_id = if let Some(uid) = existing_user {
         sqlx::query(
             "UPDATE odometrix.users
-             SET password_hash = $2, disabled = FALSE, email_verified_at = COALESCE(email_verified_at, now()),
+             SET password_hash = $2, is_disabled = FALSE, email_verified_at = COALESCE(email_verified_at, now()),
                  max_vehicles = GREATEST(max_vehicles, 20), updated_at = now()
              WHERE id = $1",
         )
