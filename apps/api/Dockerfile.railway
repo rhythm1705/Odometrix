@@ -36,19 +36,12 @@ COPY packages/types/package.json packages/types/
 COPY packages/ui/package.json packages/ui/
 RUN pnpm config set allowUnusedPatches true --location project \
     && pnpm install --frozen-lockfile
-COPY apps/web/ apps/web/
-COPY apps/docs/ apps/docs/
-COPY docs/ docs/
-COPY packages/config/ packages/config/
-COPY packages/dashboards/ packages/dashboards/
-COPY packages/hooks/ packages/hooks/
-COPY packages/themes/ packages/themes/
-COPY packages/types/ packages/types/
-COPY packages/ui/ packages/ui/
+COPY . .
 ARG VITE_PWA_DISABLED=false
 ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
 RUN pnpm --filter @odometrix/web build \
-    && pnpm --filter @odometrix/docs build
+    && pnpm --filter @odometrix/docs build \
+    && cp -n /build/apps/docs/build/search-index-*.json /build/apps/docs/build/*.svg /build/apps/docs/build/*.png /build/apps/docs/build/*.webp /build/apps/web/dist/ 2>/dev/null || true
 
 FROM debian:trixie-slim AS runtime
 RUN apt-get update \
