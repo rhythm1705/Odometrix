@@ -18,20 +18,20 @@ Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Rail
      - `Android PR Checks` (`.github/workflows/android-pr.yml`): path-filtered to `apps/android/**`, running `./gradlew testDebugUnitTest assembleDebug`.
 2. **Merge to `main` -> `staging` (Automatic)**
    - `.github/workflows/deploy-staging.yml` triggers on pushes to `main` touching `apps/api/**`, `apps/web/**`, `packages/**`, `railway.toml`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, or the workflow itself.
-   - It deploys the `Odometrix` service to the Railway `staging` environment using `RAILWAY_STAGING_TOKEN` and polls `STAGING_HEALTHCHECK_URL` until `GET /health` returns `200 OK`.
+   - It deploys the `Odometrix` service to the Railway `staging` environment using `RAILWAY_STAGING_TOKEN` and polls `STAGING_HEALTHCHECK_URL` (defaulting to `https://odometrix-staging.up.railway.app/health`) until `GET /health` returns `200 OK`.
 3. **Promote `staging` -> `production` (Manual Gate)**
    - `.github/workflows/promote-production.yml` triggers only via `workflow_dispatch` with a `git_ref` input (commit SHA, tag, or `main`).
-   - The job targets the GitHub `production` environment so required reviewers / deployment protection rules gate every production rollout.
+   - The job targets the GitHub `Odometrix / production` environment so required reviewers / deployment protection rules gate every production rollout.
    - It deploys the verified `git_ref` to Railway `production` using `RAILWAY_PRODUCTION_TOKEN` and polls `PRODUCTION_HEALTHCHECK_URL` (defaulting to `https://odometrix-production.up.railway.app/health`) until `200 OK`.
 
 ### Required GitHub Configuration
 
-- **GitHub Environments**: Create `staging` and `production` environments in **Settings -> Environments**. Add required reviewers to `production`.
+- **GitHub Environments**: Ensure `Odometrix / staging` and `Odometrix / production` environments exist in **Settings -> Environments**. Add required reviewers to `Odometrix / production`.
 - **GitHub Secrets** (environment-scoped):
-  - `RAILWAY_STAGING_TOKEN` (project token scoped to Railway `staging`)
-  - `RAILWAY_PRODUCTION_TOKEN` (project token scoped to Railway `production`)
+  - `RAILWAY_STAGING_TOKEN` in `Odometrix / staging` (project token scoped to Railway `staging`)
+  - `RAILWAY_PRODUCTION_TOKEN` in `Odometrix / production` (project token scoped to Railway `production`)
 - **GitHub Variables** (optional environment-scoped):
-  - `STAGING_HEALTHCHECK_URL` (e.g. `https://<staging-domain>.up.railway.app/health`)
+  - `STAGING_HEALTHCHECK_URL` (defaults to `https://odometrix-staging.up.railway.app/health`)
   - `PRODUCTION_HEALTHCHECK_URL` (defaults to `https://odometrix-production.up.railway.app/health`)
 - **Railway Auto-Deploy**: Once `RAILWAY_PRODUCTION_TOKEN` is configured in GitHub Actions, disconnect automatic branch deploys on the `production` `Odometrix` service in Railway so only `promote-production.yml` deploys to `production`.
 
