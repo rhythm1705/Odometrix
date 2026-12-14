@@ -9,7 +9,6 @@ enum AdminTab {
     Users,
     Auth,
     Import,
-    Docs,
 }
 
 fn is_admin_role(role: &str) -> bool {
@@ -35,6 +34,11 @@ fn App() -> impl IntoView {
             spawn_local(async move {
                 match api::fetch_me(&base, &tok).await {
                     Ok(user) if is_admin_role(&user.role) => {
+                        // Prime the admin docs cookie so the sidebar Docs link
+                        // opens straight into the docs in a new tab.
+                        if let Err(err) = api::init_docs_session(&base, &tok).await {
+                            leptos::logging::warn!("docs session init failed: {err}");
+                        }
                         set_me.set(Some(user));
                         set_auth_error.set(None);
                     }
@@ -78,6 +82,7 @@ fn App() -> impl IntoView {
             Some(user) => {
                 let tok = token.get().unwrap_or_default();
                 let base = api_base.get();
+                let docs_url = format!("{base}/docs/");
                 view! {
                     <div class="shell">
                         <aside class="sidebar">
@@ -98,10 +103,13 @@ fn App() -> impl IntoView {
                                 class=move || if tab.get() == AdminTab::Import { "nav-btn active" } else { "nav-btn" }
                                 on:click=move |_| set_tab.set(AdminTab::Import)
                             >"Riviamigo Import"</button>
-                            <button
-                                class=move || if tab.get() == AdminTab::Docs { "nav-btn active" } else { "nav-btn" }
-                                on:click=move |_| set_tab.set(AdminTab::Docs)
-                            >"Docs"</button>
+                            <a
+                                class="nav-btn"
+                                href=docs_url
+                                target="_blank"
+                                rel="noopener"
+                                style="display: block; text-decoration: none;"
+                            >"Docs ↗"</a>
                             <div class="logout-desktop" style="margin-top: auto;">
                                 <div class="stat-label">{user.email.clone()}</div>
                                 <button class="btn btn-secondary" style="width: 100%;" on:click=logout>"Sign out"</button>
@@ -113,7 +121,6 @@ fn App() -> impl IntoView {
                                 AdminTab::Users => view! { <UsersView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Auth => view! { <AuthSettingsView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Import => view! { <ImportView base=base.clone() token=tok.clone() /> }.into_any(),
-                                AdminTab::Docs => view! { <DocsView base=base.clone() token=tok.clone() /> }.into_any(),
                             }}
                         </main>
                     </div>
@@ -541,45 +548,6 @@ fn ImportView(base: String, token: String) -> impl IntoView {
                     </tbody>
                 </table>
             </div>
-        </div>
-    }
-}
-
-#[component]
-fn DocsView(base: String, token: String) -> impl IntoView {
-    let (ready, set_ready) = signal(false);
-    let (err, set_err) = signal::<Option<String>>(None);
-    let docs_url = format!("{base}/docs/");
-
-    {
-        let b = base.clone();
-        let t = token.clone();
-        spawn_local(async move {
-            match api::init_docs_session(&b, &t).await {
-                Ok(()) => set_ready.set(true),
-                Err(e) => set_err.set(Some(e)),
-            }
-        });
-    }
-
-    view! {
-        <div>
-            <div class="row-inline" style="justify-content: space-between; margin-bottom: 12px;">
-                <h2 style="margin: 0;">"Documentation (Admin-Only)"</h2>
-                <a class="btn" style="margin-top: 0; text-decoration: none;" href=docs_url.clone() target="_blank" rel="noopener">
-                    "Open Full Docs in New Tab"
-                </a>
-            </div>
-            {move || err.get().map(|e| view! { <div class="alert err">{e}</div> })}
-            {move || if ready.get() {
-                view! {
-                    <iframe class="docs-frame" src=docs_url.clone() title="Odometrix Documentation"></iframe>
-                }.into_any()
-            } else {
-                view! {
-                    <div class="card"><div class="stat-label">"Authenticating admin docs session..."</div></div>
-                }.into_any()
-            }}
         </div>
     }
 }

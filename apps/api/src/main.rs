@@ -200,9 +200,23 @@ async fn run() -> anyhow::Result<()> {
             if assets_dir.is_dir() {
                 let assets_service = tower_http::services::ServeDir::new(&assets_dir);
                 let assets_router = axum::Router::new().fallback_service(assets_service).layer(
-                    axum::middleware::from_fn_with_state(docs_state, require_admin_docs_auth),
+                    axum::middleware::from_fn_with_state(
+                        docs_state.clone(),
+                        require_admin_docs_auth,
+                    ),
                 );
                 app = app.nest("/assets", assets_router);
+            }
+
+            // Docusaurus references root-level static files (favicon, logos,
+            // search indexes). When no bundled web app owns the root, serve
+            // them from the docs build behind the same admin docs auth.
+            if std::env::var("ODOMETRIX_WEB_DIST_DIR").is_err() {
+                let root_service = tower_http::services::ServeDir::new(&docs_root);
+                app =
+                    app.fallback_service(axum::Router::new().fallback_service(root_service).layer(
+                        axum::middleware::from_fn_with_state(docs_state, require_admin_docs_auth),
+                    ));
             }
         } else {
             tracing::warn!(
@@ -306,6 +320,15 @@ async fn require_admin_docs_auth(
     response.headers_mut().insert(
         http::header::X_FRAME_OPTIONS,
         http::HeaderValue::from_static("SAMEORIGIN"),
+    );
+    // Docusaurus ships small inline bootstrap scripts (theme/color mode).
+    response.headers_mut().insert(
+        http::header::CONTENT_SECURITY_POLICY,
+        http::HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
+             script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; \
+             frame-ancestors 'self'",
+        ),
     );
     Ok(response)
 }

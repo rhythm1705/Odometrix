@@ -1075,7 +1075,7 @@ async fn create_admin_docs_session(
         "; Secure"
     };
     let cookie = format!(
-        "odometrix_docs_token={token}; HttpOnly{secure}; SameSite=Lax; Path=/docs; Max-Age=900"
+        "odometrix_docs_token={token}; HttpOnly{secure}; SameSite=Lax; Path=/; Max-Age=900"
     );
     Ok((
         [(SET_COOKIE, cookie)],
@@ -1096,7 +1096,7 @@ async fn clear_admin_docs_session(
         "; Secure"
     };
     let cookie =
-        format!("odometrix_docs_token=; HttpOnly{secure}; SameSite=Lax; Path=/docs; Max-Age=0");
+        format!("odometrix_docs_token=; HttpOnly{secure}; SameSite=Lax; Path=/; Max-Age=0");
     Ok((
         [(SET_COOKIE, cookie)],
         Json(serde_json::json!({ "ok": true })),
