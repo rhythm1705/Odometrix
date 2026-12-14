@@ -180,12 +180,21 @@ async fn run() -> anyhow::Result<()> {
         };
         if docs_html_dir.is_dir() {
             tracing::info!(dir = %docs_html_dir.display(), "serving admin-protected docs at /docs");
+            let docs_index = docs_html_dir.join("index.html");
             let docs_service = tower_http::services::ServeDir::new(&docs_html_dir)
                 .append_index_html_on_directories(true);
-            let docs_router = axum::Router::new().fallback_service(docs_service).layer(
-                axum::middleware::from_fn_with_state(docs_state.clone(), require_admin_docs_auth),
-            );
-            app = app.nest("/docs", docs_router);
+            let docs_auth_layer =
+                axum::middleware::from_fn_with_state(docs_state.clone(), require_admin_docs_auth);
+            let docs_router = axum::Router::new()
+                .fallback_service(docs_service)
+                .layer(docs_auth_layer.clone());
+            app = app
+                .route(
+                    "/docs/",
+                    axum::routing::get_service(tower_http::services::ServeFile::new(&docs_index))
+                        .layer(docs_auth_layer),
+                )
+                .nest("/docs", docs_router);
 
             let assets_dir = docs_root.join("assets");
             if assets_dir.is_dir() {
