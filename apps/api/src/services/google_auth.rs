@@ -399,6 +399,7 @@ pub fn verify_google_id_token_with_jwks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aws_lc_rs::encoding::{AsDer, Pkcs8V1Der};
     use aws_lc_rs::rsa::{KeyPair, KeySize};
     use aws_lc_rs::signature::KeyPair as _;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -406,11 +407,12 @@ mod tests {
 
     fn test_rsa_keypair() -> (String, String, EncodingKey) {
         let kp = KeyPair::generate(KeySize::Rsa2048).expect("rsa keygen");
-        let pkcs8 = kp.as_der().expect("pkcs8");
+        let pkcs8: Pkcs8V1Der<'_> = kp.as_der().expect("pkcs8");
+        let pem_str = pem::encode(&pem::Pem::new("PRIVATE KEY", pkcs8.as_ref()));
         let pub_key = kp.public_key();
         let n = URL_SAFE_NO_PAD.encode(pub_key.modulus().big_endian_without_leading_zero());
         let e = URL_SAFE_NO_PAD.encode(pub_key.exponent().big_endian_without_leading_zero());
-        let enc_key = EncodingKey::from_rsa_der(pkcs8.as_ref());
+        let enc_key = EncodingKey::from_rsa_pem(pem_str.as_bytes()).expect("rsa pem");
         (n, e, enc_key)
     }
 
