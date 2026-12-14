@@ -905,9 +905,6 @@ async fn admin_overview(
     .await?
     .unwrap_or(false);
 
-    let google =
-        crate::services::google_auth::load_google_settings(&state.pool, &state.age_key).await?;
-
     let audit_rows = sqlx::query(
         "SELECT event_type, user_id, detail, created_at
          FROM odometrix.security_events
@@ -936,7 +933,6 @@ async fn admin_overview(
         "total_vehicles": total_vehicles,
         "vehicles_by_provider": vehicles_by_provider,
         "saas_open_signup": saas_open_signup,
-        "google_enabled": google.enabled,
         "recent_audit_events": recent_audit_events,
     })))
 }
