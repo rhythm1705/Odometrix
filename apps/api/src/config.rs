@@ -83,7 +83,7 @@ impl Default for SecurityConfig {
         Self {
             ws_max_per_user: 8,
             ws_max_per_vehicle: 32,
-            ws_max_global: 128,
+            ws_max_global: 512,
             metrics_max_per_user: 4,
             metrics_max_global: 8,
             metrics_timeout_seconds: 600,
@@ -107,7 +107,7 @@ fn default_ws_max_per_vehicle() -> usize {
     32
 }
 fn default_ws_max_global() -> usize {
-    128
+    512
 }
 fn default_metrics_max_per_user() -> usize {
     4

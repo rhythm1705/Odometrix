@@ -172,18 +172,32 @@ async fn run() -> anyhow::Result<()> {
     let docs_state = state.clone();
     let mut app = routes::build_router(state);
     if let Ok(docs_dir) = std::env::var("ODOMETRIX_DOCS_DIST_DIR") {
-        let docs_path = std::path::PathBuf::from(&docs_dir);
-        if docs_path.is_dir() {
-            tracing::info!(dir = %docs_path.display(), "serving admin-protected docs at /docs");
-            let docs_service = tower_http::services::ServeDir::new(&docs_path)
+        let docs_root = std::path::PathBuf::from(&docs_dir);
+        let docs_html_dir = if docs_root.join("docs").is_dir() {
+            docs_root.join("docs")
+        } else {
+            docs_root.clone()
+        };
+        if docs_html_dir.is_dir() {
+            tracing::info!(dir = %docs_html_dir.display(), "serving admin-protected docs at /docs");
+            let docs_service = tower_http::services::ServeDir::new(&docs_html_dir)
                 .append_index_html_on_directories(true);
             let docs_router = axum::Router::new().fallback_service(docs_service).layer(
-                axum::middleware::from_fn_with_state(docs_state, require_admin_docs_auth),
+                axum::middleware::from_fn_with_state(docs_state.clone(), require_admin_docs_auth),
             );
             app = app.nest("/docs", docs_router);
+
+            let assets_dir = docs_root.join("assets");
+            if assets_dir.is_dir() {
+                let assets_service = tower_http::services::ServeDir::new(&assets_dir);
+                let assets_router = axum::Router::new().fallback_service(assets_service).layer(
+                    axum::middleware::from_fn_with_state(docs_state, require_admin_docs_auth),
+                );
+                app = app.nest("/assets", assets_router);
+            }
         } else {
             tracing::warn!(
-                dir = %docs_path.display(),
+                dir = %docs_html_dir.display(),
                 "ODOMETRIX_DOCS_DIST_DIR is set but directory was not found; skipping /docs"
             );
         }

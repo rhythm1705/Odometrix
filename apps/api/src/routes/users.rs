@@ -469,6 +469,9 @@ async fn update_user(
         crate::services::sessions::revoke_user_sessions(&mut tx, target_user_id).await?;
     }
     tx.commit().await?;
+    if body.is_disabled == Some(true) {
+        crate::services::sessions::invalidate_user_cache(target_user_id);
+    }
     tracing::info!(
         actor_user_id = %auth.user_id,
         user_id = %target_user_id,
@@ -548,6 +551,7 @@ async fn delete_user(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    crate::services::sessions::invalidate_user_cache(target_user_id);
     tracing::info!(
         actor_user_id = %auth.user_id,
         user_id = %target_user_id,

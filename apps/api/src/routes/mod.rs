@@ -305,6 +305,7 @@ pub fn build_router(state: AppState) -> Router {
         .layer(GovernorLayer::new(auth_read_identity_config.clone()))
         .layer(GovernorLayer::new(auth_write_identity_config.clone()));
 
+    let admin_boundary_state = state.clone();
     let protected = Router::new()
         .merge(protected_metadata)
         .merge(
@@ -315,6 +316,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .merge(protected_upload)
         .merge(protected_heavy.layer(GovernorLayer::new(heavy_read_identity_config)))
+        .layer(middleware::from_fn_with_state(
+            admin_boundary_state,
+            enforce_admin_prefix,
+        ))
         .layer(middleware::from_fn(
             move |mut req: axum::extract::Request, next: axum::middleware::Next| {
                 let key = decoding_key.clone();
@@ -450,6 +455,39 @@ pub fn build_router(state: AppState) -> Router {
             ),
         ))
         .with_state(state)
+}
+
+async fn enforce_admin_prefix(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, crate::errors::AppError> {
+    let path = req.uri().path();
+    let trimmed = path.strip_prefix("/v1").unwrap_or(path);
+    if trimmed == "/admin" || trimmed.starts_with("/admin/") {
+        let token = req
+            .headers()
+            .get(http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or(crate::errors::AppError::Unauthorized)?;
+        if token.starts_with("rmigo_") {
+            return Err(crate::errors::AppError::Forbidden);
+        }
+        let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+        validation.set_issuer(&["odometrix.app"]);
+        validation.leeway = 0;
+        let claims = jsonwebtoken::decode::<crate::middleware::auth::Claims>(
+            token,
+            &state.jwt_keys.decoding,
+            &validation,
+        )
+        .map_err(|_| crate::errors::AppError::Unauthorized)?
+        .claims;
+        crate::services::sessions::require_enabled_session(&state.pool, &claims).await?;
+        crate::db::users::require_admin_or_super_user(&state.pool, claims.sub).await?;
+    }
+    Ok(next.run(req).await)
 }
 
 async fn health(

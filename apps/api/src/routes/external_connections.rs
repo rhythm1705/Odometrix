@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{
-    db::users::{get_user_role, require_admin_or_super_user, UserRole},
+    db::users::require_admin_or_super_user,
     errors::AppError,
     ingestion::session_store::encrypt_json,
     middleware::auth::{AppState, AuthUser},
@@ -154,9 +154,8 @@ async fn list_connections(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ExternalConnectionsResponse>, AppError> {
-    let role = get_user_role(&state.pool, auth.user_id).await?;
-    let can_manage = matches!(role, UserRole::Admin | UserRole::SuperUser);
-    Ok(Json(build_response(&state, &auth, can_manage).await?))
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    Ok(Json(build_response(&state, &auth, true).await?))
 }
 
 async fn build_response(

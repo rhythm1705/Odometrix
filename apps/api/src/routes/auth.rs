@@ -922,7 +922,7 @@ async fn oidc_password_start(
         &state,
         "/settings?section=account".into(),
         Some(auth.user_id),
-        Some(hash_password(&body.new_password)?),
+        Some(hash_password_async(body.new_password.clone()).await?),
         None,
         native_opts,
     )
@@ -954,7 +954,8 @@ async fn oidc_unlink(
     let password = password.ok_or_else(|| {
         AppError::Conflict("set a password before unlinking your only OIDC sign-in".into())
     })?;
-    verify_password(&body.current_password, &password)
+    verify_password_async(body.current_password.clone(), password)
+        .await
         .map_err(|_| AppError::Validation("current password is incorrect".into()))?;
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM odometrix.user_oidc_identities WHERE user_id=$1")
@@ -1382,7 +1383,7 @@ async fn register(
         ));
     }
 
-    let hash = argon2_hash(&body.password)?;
+    let hash = argon2_hash_async(body.password.clone()).await?;
     let email = body.email.to_lowercase();
     let mut tx = state.pool.begin().await?;
     sqlx::query("LOCK TABLE odometrix.users IN SHARE ROW EXCLUSIVE MODE")
@@ -1532,7 +1533,7 @@ async fn accept_account_invitation(
         return Err(AppError::Validation("password min 12 chars".into()));
     }
     let token_hash = sha2_hash(body.token.trim());
-    let password_hash = hash_password(&body.password)?;
+    let password_hash = hash_password_async(body.password.clone()).await?;
     let mut tx = state.pool.begin().await?;
     let invitation = sqlx::query(
         "SELECT id, invitee_email, vehicle_id, auth_methods, expires_at, accepted_at, revoked_at
@@ -1684,8 +1685,8 @@ async fn login(
     let password_hash = row
         .as_ref()
         .and_then(|r| r.get::<Option<String>, _>("password_hash"));
-    let hash = password_hash.as_deref().unwrap_or(DUMMY_HASH);
-    if let Err(e) = verify_password(&body.password, hash) {
+    let hash = password_hash.as_deref().unwrap_or(DUMMY_HASH).to_owned();
+    if let Err(e) = verify_password_async(body.password.clone(), hash).await {
         tracing::debug!(
             reason = "invalid_credentials",
             known_account = row.is_some(),
@@ -1954,10 +1955,11 @@ async fn change_password(
 
     let current_password_hash = current_password_hash
         .ok_or_else(|| AppError::Validation("set a password before changing it".into()))?;
-    verify_password(&body.current_password, &current_password_hash)
+    verify_password_async(body.current_password.clone(), current_password_hash)
+        .await
         .map_err(|_| AppError::Validation("current password is incorrect".into()))?;
 
-    let new_password_hash = hash_password(&body.new_password)?;
+    let new_password_hash = hash_password_async(body.new_password.clone()).await?;
     sqlx::query("UPDATE odometrix.users SET password_hash = $1 WHERE id = $2")
         .bind(new_password_hash)
         .bind(auth.user_id)
@@ -2528,6 +2530,42 @@ fn is_valid_map_style(value: &str) -> bool {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
+static ARGON2_SEMAPHORE: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+
+fn argon2_semaphore() -> &'static tokio::sync::Semaphore {
+    ARGON2_SEMAPHORE.get_or_init(|| tokio::sync::Semaphore::new(4))
+}
+
+async fn argon2_hash_async(password: String) -> Result<String, AppError> {
+    let _permit = argon2_semaphore()
+        .acquire()
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 semaphore closed: {e}")))?;
+    tokio::task::spawn_blocking(move || argon2_hash(&password))
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 task failed: {e}")))?
+}
+
+async fn hash_password_async(password: String) -> Result<String, AppError> {
+    let _permit = argon2_semaphore()
+        .acquire()
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 semaphore closed: {e}")))?;
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 task failed: {e}")))?
+}
+
+async fn verify_password_async(password: String, hash: String) -> Result<(), AppError> {
+    let _permit = argon2_semaphore()
+        .acquire()
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 semaphore closed: {e}")))?;
+    tokio::task::spawn_blocking(move || verify_password(&password, &hash))
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 task failed: {e}")))?
+}
+
 fn argon2_hash(password: &str) -> Result<String, AppError> {
     use argon2::{
         password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
@@ -2775,7 +2813,7 @@ async fn confirm_password_reset(
     }
 
     let token_hash = sha2_hash(token);
-    let new_hash = argon2_hash(&body.new_password)?;
+    let new_hash = argon2_hash_async(body.new_password.clone()).await?;
     let mut tx = state.pool.begin().await?;
 
     let row = sqlx::query(

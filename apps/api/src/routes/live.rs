@@ -17,6 +17,14 @@ use chrono::{DateTime, Utc};
 use futures::{SinkExt, StreamExt};
 use jsonwebtoken::{decode, Algorithm, Validation};
 use serde::Deserialize;
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, OnceLock, RwLock,
+    },
+};
+use tokio::sync::broadcast;
 use tracing::{debug, error, trace, warn};
 use uuid::Uuid;
 
@@ -252,6 +260,101 @@ fn live_session_response(raw: Option<String>) -> axum::response::Response {
     }
 }
 
+static LIVE_HUB: OnceLock<Arc<LivePubSubHub>> = OnceLock::new();
+
+struct LivePubSubHub {
+    channels: RwLock<HashMap<Uuid, broadcast::Sender<String>>>,
+    started: AtomicBool,
+}
+
+impl LivePubSubHub {
+    fn global() -> &'static Arc<Self> {
+        LIVE_HUB.get_or_init(|| {
+            Arc::new(Self {
+                channels: RwLock::new(HashMap::new()),
+                started: AtomicBool::new(false),
+            })
+        })
+    }
+
+    fn subscribe(
+        self: &Arc<Self>,
+        redis: &redis::Client,
+        vehicle_id: Uuid,
+    ) -> broadcast::Receiver<String> {
+        if self
+            .started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            let hub = Arc::clone(self);
+            let redis_client = redis.clone();
+            tokio::spawn(async move {
+                hub.run_pubsub_loop(redis_client).await;
+            });
+        }
+
+        if let Ok(guard) = self.channels.read() {
+            if let Some(tx) = guard.get(&vehicle_id) {
+                return tx.subscribe();
+            }
+        }
+        let mut guard = self
+            .channels
+            .write()
+            .expect("live pubsub channels lock poisoned");
+        let tx = guard.entry(vehicle_id).or_insert_with(|| {
+            let (tx, _) = broadcast::channel(64);
+            tx
+        });
+        tx.subscribe()
+    }
+
+    async fn run_pubsub_loop(self: Arc<Self>, redis: redis::Client) {
+        loop {
+            let mut pubsub = match redis.get_async_pubsub().await {
+                Ok(c) => c,
+                Err(error) => {
+                    error!(error = %error, "shared live pubsub connect failed; retrying");
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    continue;
+                }
+            };
+            if let Err(error) = pubsub.psubscribe("vehicle:*:status").await {
+                error!(error = %error, "shared live psubscribe failed; retrying");
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                continue;
+            }
+            debug!("shared live pubsub hub subscribed to vehicle:*:status");
+            let mut msg_stream = pubsub.into_on_message();
+            while let Some(msg) = msg_stream.next().await {
+                let channel = msg.get_channel_name();
+                let Some(vid) = channel
+                    .strip_prefix("vehicle:")
+                    .and_then(|rest| rest.strip_suffix(":status"))
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                else {
+                    continue;
+                };
+                let payload: String = match msg.get_payload() {
+                    Ok(p) => p,
+                    Err(error) => {
+                        trace!(vehicle_id = %vid, error = %error, "live message payload unreadable");
+                        continue;
+                    }
+                };
+                if let Ok(guard) = self.channels.read() {
+                    if let Some(tx) = guard.get(&vid) {
+                        let _ = tx.send(payload);
+                    }
+                }
+            }
+            warn!("shared live pubsub stream ended; reconnecting");
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    }
+}
+
 async fn handle_socket(
     socket: WebSocket,
     vehicle_id: Uuid,
@@ -261,47 +364,13 @@ async fn handle_socket(
 ) {
     debug!(vehicle_id = %vehicle_id, "live socket opened");
     let (mut sink, mut stream) = socket.split();
-    let topic = format!("vehicle:{vehicle_id}:status");
     let remaining = chrono::DateTime::from_timestamp(claims.exp, 0)
         .map(|expires| (expires - Utc::now()).to_std().unwrap_or_default())
         .unwrap_or_default();
     let expiry = tokio::time::Instant::now() + remaining;
 
-    let mut pubsub = match tokio::time::timeout_at(
-        expiry.min(tokio::time::Instant::now() + std::time::Duration::from_secs(5)),
-        state.redis.get_async_pubsub(),
-    )
-    .await
-    {
-        Ok(Ok(c)) => c,
-        Ok(Err(error)) => {
-            error!(vehicle_id = %vehicle_id, error = %error, "live pubsub connect failed");
-            return;
-        }
-        Err(_) => {
-            error!(vehicle_id = %vehicle_id, "live pubsub connect timed out");
-            return;
-        }
-    };
-    match tokio::time::timeout_at(
-        expiry.min(tokio::time::Instant::now() + std::time::Duration::from_secs(5)),
-        pubsub.subscribe(&topic),
-    )
-    .await
-    {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
-            error!(vehicle_id = %vehicle_id, error = %error, "live pubsub subscribe failed");
-            return;
-        }
-        Err(_) => {
-            error!(vehicle_id = %vehicle_id, "live pubsub subscribe timed out");
-            return;
-        }
-    }
-
+    let mut msg_rx = LivePubSubHub::global().subscribe(&state.redis, vehicle_id);
     let mut keepalive_interval = tokio::time::interval(tokio::time::Duration::from_secs(30));
-    let mut msg_stream = pubsub.into_on_message();
 
     // Navigation is not part of the stored status, so a new socket is told
     // where it stands right away instead of waiting for the next change.
@@ -338,20 +407,16 @@ async fn handle_socket(
                     if !send_live(&mut sink, Message::Text(message.into()), expiry).await { break; }
                 }
             }
-            msg = msg_stream.next() => {
+            msg = msg_rx.recv() => {
                 match msg {
-                    Some(m) => {
-                        let payload: String = match m.get_payload() {
-                            Ok(p) => p,
-                            Err(error) => {
-                                trace!(vehicle_id = %vehicle_id, error = %error, "live message payload unreadable");
-                                continue;
-                            }
-                        };
+                    Ok(payload) => {
                         if !send_live(&mut sink, Message::Text(payload.into()), expiry).await { break; }
                     }
-                    None => {
-                        warn!(vehicle_id = %vehicle_id, reason = "pubsub_closed", "live pubsub stream ended");
+                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                        trace!(vehicle_id = %vehicle_id, skipped, "live socket lagged behind pubsub hub");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => {
+                        warn!(vehicle_id = %vehicle_id, reason = "pubsub_closed", "live pubsub hub channel closed");
                         break;
                     }
                 }
