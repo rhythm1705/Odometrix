@@ -13,6 +13,7 @@ RUN mkdir -p src/bin \
     && printf 'fn main() {}\n' > src/main.rs \
     && printf 'fn main() {}\n' > src/bin/riviamigo-restore-agent.rs \
     && printf 'fn main() {}\n' > src/bin/odometrix-restore-agent.rs \
+    && printf 'fn main() {}\n' > src/bin/odometrix-oem-dev-api.rs \
     && printf 'fn main() {}\n' > src/bin/rebaseline_db.rs \
     && printf 'pub fn __odometrix_dummy() {}\n' > src/lib.rs \
     && cargo build --profile container --bin odometrix-api \

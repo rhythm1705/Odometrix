@@ -180,6 +180,7 @@ treat key changes as a migration.
 | `RIVIAN_RAW_EVENT_RETENTION_DAYS` | `7` | Raw telemetry retention window in days. |
 | `RIVIAN_PERSIST_RAW_EVENTS` | `true` | Persists raw Rivian events for diagnostics and repair. |
 | `OEM_DEV_API_BASE_URL` | Unset | Non-production only: base URL of the local `odometrix-oem-dev-api` emulator (e.g., `http://127.0.0.1:3010`). Ignored when `ODOMETRIX_ENV=production`. |
+| `OEM_DEV_API_AUTOSTART` | `false` | Non-production only: when `true` and `OEM_DEV_API_BASE_URL` points to a loopback origin (e.g. `http://127.0.0.1:3010`), embeds and starts the OEM Dev API emulator inside `odometrix-api` (useful for staging). Ignored when `ODOMETRIX_ENV=production`. |
 | `DEV_OEM_API_PORT` | `3010` | Local development port for the `odometrix-oem-dev-api` emulator when started via `pnpm dev:oem-api` or `pnpm run dev:stack -- --with-oem-api`. |
 | `TESLA_OAUTH_CLIENT_ID` | Unset | Optional Tesla Fleet API OAuth2 client ID for `/v1/providers/tesla/oauth/start`. |
 | `TESLA_OAUTH_CLIENT_SECRET` | Unset | Optional Tesla Fleet API OAuth2 client secret. |

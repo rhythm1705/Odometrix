@@ -25,6 +25,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=odometrix-cargo-target-${TARGETARCH},target=/build/apps/api/target,sharing=locked \
     mkdir -p src/bin && printf 'fn main() {}\n' > src/main.rs \
     && printf 'fn main() {}\n' > src/bin/riviamigo-restore-agent.rs \
+    && printf 'fn main() {}\n' > src/bin/odometrix-oem-dev-api.rs \
     && printf 'fn main() {}\n' > src/bin/rebaseline_db.rs \
     && printf 'pub fn __riviamigo_dummy() {}\n' > src/lib.rs \
     && target_flag='' \

@@ -36,7 +36,7 @@ For offline end-to-end development and testing across **Web** and **Android**, O
 pnpm run dev:stack -- --with-oem-api
 ```
 
-This starts `odometrix-oem-dev-api` on `http://127.0.0.1:3010` and sets `OEM_DEV_API_BASE_URL` on the development API server. (Production servers always ignore `OEM_DEV_API_BASE_URL` and reject non-allowlisted HTTP/local endpoints.)
+This starts `odometrix-oem-dev-api` on `http://127.0.0.1:3010` and sets `OEM_DEV_API_BASE_URL` on the development API server. (Production servers always ignore `OEM_DEV_API_BASE_URL` and `OEM_DEV_API_AUTOSTART`, and reject non-allowlisted HTTP/local endpoints. In non-production `staging` environments, you can also set `OEM_DEV_API_AUTOSTART=true` with `OEM_DEV_API_BASE_URL=http://127.0.0.1:3010` to embed the emulator inside `odometrix-api`.)
 
 ### Provision the Android & Web Demo Client User
 

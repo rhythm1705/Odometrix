@@ -203,6 +203,8 @@ pub struct Config {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct OemProvidersConfig {
     pub oem_dev_api_base_url: Option<String>,
+    #[serde(default)]
+    pub oem_dev_api_autostart: bool,
     pub tesla_oauth_client_id: Option<String>,
     pub tesla_oauth_client_secret: Option<String>,
     pub tesla_oauth_redirect_uri: Option<String>,
