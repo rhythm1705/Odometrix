@@ -6,6 +6,8 @@ sidebar_label: Railway & Admin Console
 
 # Deploying Odometrix to Railway & Using the Admin Dashboard
 
+> For the `PR -> main -> staging -> production` GitHub Actions promotion workflow, migrations, and rollback procedures, see the [Railway Deployment Pipeline & Rollback Runbook](../deployment.md).
+
 Odometrix runs natively on **Railway** using plain **PostgreSQL 18** (no TimescaleDB extension required) and **Redis**, paired with:
 
 - **End-user mobile clients:** Native **Android** app (and upcoming **iOS** app) supporting Email + Password authentication.
