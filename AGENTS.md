@@ -53,6 +53,11 @@ Use these entrypoints in this order:
 
 ### Testing expectations
 
+- **Mandatory local compile & test before `git push`:** Never push code to a remote branch without first compiling and running tests locally for every modified subsystem:
+  - **Backend (`apps/api`):** Run `SQLX_OFFLINE=true cargo fmt --all --check`, `SQLX_OFFLINE=true cargo clippy --all-targets --all-features -- -D warnings`, and `SQLX_OFFLINE=true cargo test --lib`.
+  - **Android (`apps/android`):** Run `./gradlew testDebugUnitTest assembleDebug` locally.
+  - **Web / Packages (`apps/web`, `packages/*`):** Run `pnpm typecheck` and focused `vitest` tests locally.
+  - **Admin Web (`apps/admin-web`):** Run `cargo check --target wasm32-unknown-unknown` and `trunk build` locally.
 - Prefer targeted verification close to the changed seam.
 - Frontend: use `pnpm -C apps/web exec vitest run ...` for focused tests.
 - Backend: use focused `cargo test` when full workspace validation is noisy.
