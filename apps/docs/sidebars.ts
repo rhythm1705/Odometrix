@@ -77,7 +77,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Deployment and recovery',
       collapsed: false,
-      items: ['guides/deployment', 'guides/railway-deployment', 'guides/secure-deployment', 'guides/backup-and-restore'],
+      items: ['deployment', 'guides/deployment', 'guides/railway-deployment', 'guides/secure-deployment', 'guides/backup-and-restore'],
     },
     {
       type: 'category',

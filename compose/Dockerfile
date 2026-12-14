@@ -20,7 +20,10 @@ RUN set -eux; \
     fi; \
     rm -rf /var/lib/apt/lists/*
 COPY apps/api/Cargo.toml apps/api/Cargo.lock ./
-RUN mkdir -p src/bin && printf 'fn main() {}\n' > src/main.rs \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=odometrix-cargo-target-${TARGETARCH},target=/build/apps/api/target,sharing=locked \
+    mkdir -p src/bin && printf 'fn main() {}\n' > src/main.rs \
     && printf 'fn main() {}\n' > src/bin/riviamigo-restore-agent.rs \
     && printf 'fn main() {}\n' > src/bin/rebaseline_db.rs \
     && printf 'pub fn __riviamigo_dummy() {}\n' > src/lib.rs \
@@ -43,7 +46,10 @@ RUN mkdir -p src/bin && printf 'fn main() {}\n' > src/main.rs \
         --bin rebaseline_db \
     && rm -rf src
 COPY apps/api/ ./
-RUN touch src/lib.rs src/main.rs src/bin/riviamigo-restore-agent.rs src/bin/rebaseline_db.rs migrations/0001_initial_schema.sql \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=odometrix-cargo-target-${TARGETARCH},target=/build/apps/api/target,sharing=locked \
+    touch src/lib.rs src/main.rs src/bin/riviamigo-restore-agent.rs src/bin/rebaseline_db.rs migrations/0001_initial_schema.sql \
     && target_flag='' \
     && binary_path=target/container/odometrix-api \
     && if [ "$TARGETARCH" = "arm64" ] && [ "$BUILDARCH" != "arm64" ]; then \
@@ -83,7 +89,8 @@ COPY packages/hooks/package.json packages/hooks/
 COPY packages/themes/package.json packages/themes/
 COPY packages/types/package.json packages/types/
 COPY packages/ui/package.json packages/ui/
-RUN pnpm config set allowUnusedPatches true --location project \
+RUN --mount=type=cache,id=odometrix-pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm config set allowUnusedPatches true --location project \
     && pnpm install --frozen-lockfile
 COPY apps/web/ apps/web/
 COPY packages/config/ packages/config/

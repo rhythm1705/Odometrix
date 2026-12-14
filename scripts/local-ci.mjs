@@ -8,7 +8,7 @@ import { ghPrCreateArgs, selectHookGate, selectPushBase } from './local-ci-polic
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 process.env.CARGO_TARGET_DIR ??= join(root, 'apps/api/target-ci-local');
 const hookPath = join(root, '.githooks');
-const ciProject = 'riviamigo-ci-local';
+const ciProject = 'odometrix-ci-local';
 const ciCompose = ['-p', ciProject, '-f', 'compose/docker-compose.dev.yml'];
 const ciPostgresPort = process.env.CI_POSTGRES_PORT ?? '55432';
 const ciRedisPort = process.env.CI_REDIS_PORT ?? '56379';
@@ -183,7 +183,7 @@ function ensureSqlxCli() {
 }
 
 /**
- * Starts the isolated `riviamigo-ci-local` database and Redis (ports 55432 and
+ * Starts the isolated `odometrix-ci-local` database and Redis (ports 55432 and
  * 56379, never the development project), applies migrations, runs `body`, and
  * always removes the containers and volumes afterwards.
  */

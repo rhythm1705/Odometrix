@@ -104,7 +104,7 @@ default Git hooks intentionally run only the small sanity gate described above.
 `verify:ci` starts isolated digest-pinned TimescaleDB and Redis containers,
 then adds SQLx migration/metadata checks, Clippy, database-backed tests, the
 ignored migration-ledger repair test, and workspace/documentation builds. The
-containers use the `riviamigo-ci-local` Compose project and are removed when
+containers use the `odometrix-ci-local` Compose project and are removed when
 the command finishes.
 
 Set `SKIP_LOCAL_CI=1` only for an emergency bypass; the hook prints the

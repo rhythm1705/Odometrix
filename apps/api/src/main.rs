@@ -225,6 +225,54 @@ async fn run() -> anyhow::Result<()> {
             );
         }
     }
+    if let Ok(admin_dir) = std::env::var("ODOMETRIX_ADMIN_DIST_DIR") {
+        let admin_dir = std::path::PathBuf::from(admin_dir);
+        let admin_index = admin_dir.join("index.html");
+        if admin_index.is_file() {
+            tracing::info!(dir = %admin_dir.display(), "serving Leptos admin app at /admin/");
+            let admin_csp = axum::middleware::from_fn(
+                |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                    let mut response = next.run(req).await;
+                    response.headers_mut().insert(
+                        http::header::CONTENT_SECURITY_POLICY,
+                        http::HeaderValue::from_static(
+                            "default-src 'self'; img-src 'self' data: blob:; \
+                             style-src 'self' 'unsafe-inline'; \
+                             script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; \
+                             connect-src 'self' https: wss: ws:; font-src 'self' data:; \
+                             frame-ancestors 'none'",
+                        ),
+                    );
+                    response
+                },
+            );
+            let admin_service = tower_http::services::ServeDir::new(&admin_dir)
+                .not_found_service(tower_http::services::ServeFile::new(&admin_index));
+            let admin_router = axum::Router::new()
+                .fallback_service(admin_service)
+                .layer(admin_csp.clone());
+            app = app
+                .route(
+                    "/",
+                    axum::routing::get(|| async { axum::response::Redirect::temporary("/admin/") }),
+                )
+                .route(
+                    "/admin",
+                    axum::routing::get(|| async { axum::response::Redirect::temporary("/admin/") }),
+                )
+                .route(
+                    "/admin/",
+                    axum::routing::get_service(tower_http::services::ServeFile::new(&admin_index))
+                        .layer(admin_csp),
+                )
+                .nest("/admin", admin_router);
+        } else {
+            tracing::warn!(
+                dir = %admin_dir.display(),
+                "ODOMETRIX_ADMIN_DIST_DIR is set but index.html was not found; skipping /admin/"
+            );
+        }
+    }
     if let Ok(web_dir) = std::env::var("ODOMETRIX_WEB_DIST_DIR") {
         let web_dir = std::path::PathBuf::from(web_dir);
         let index_file = web_dir.join("index.html");

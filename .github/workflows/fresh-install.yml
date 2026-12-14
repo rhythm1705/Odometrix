@@ -23,6 +23,10 @@ on:
         type: choice
         options: [production, dev]
 
+concurrency:
+  group: fresh-install-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -46,6 +50,19 @@ jobs:
       - name: Verify migration integrity
         run: node tools/migration-integrity.mjs
       - run: pnpm install --frozen-lockfile
+      - name: Set up Docker Buildx
+        if: inputs.mode != 'dev'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build production image
+        if: inputs.mode != 'dev'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: compose/Dockerfile
+          load: true
+          tags: odometrix:local
+          cache-from: type=gha,scope=odometrix-image
+          cache-to: type=gha,mode=max,scope=odometrix-image
       - name: Run isolated acceptance
         run: |
           fresh_env="$RUNNER_TEMP/fresh-install.env"
@@ -55,4 +72,9 @@ jobs:
           sed -i 's|REDIS_PASSWORD=.*|REDIS_PASSWORD=fresh-install-redis-password|' "$fresh_env"
           sed -i 's|ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=https://fresh-install.example.test|' "$fresh_env"
           echo "ODOMETRIX_SETUP_TOKEN=$(openssl rand -hex 32)" >> "$fresh_env"
-          pnpm verify:fresh-install -- --mode "${{ inputs.mode || 'production' }}" --production-env "$fresh_env" --source-build
+          mode="${{ inputs.mode || 'production' }}"
+          if [[ "$mode" == "dev" ]]; then
+            pnpm verify:fresh-install -- --mode "$mode" --production-env "$fresh_env" --source-build
+          else
+            pnpm verify:fresh-install -- --mode "$mode" --production-env "$fresh_env" --image-ref odometrix:local
+          fi

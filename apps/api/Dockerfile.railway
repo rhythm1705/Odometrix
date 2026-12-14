@@ -22,6 +22,17 @@ COPY apps/api/ ./
 RUN touch src/lib.rs src/main.rs \
     && cargo build --profile container --bin odometrix-api
 
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS admin-web-builder
+WORKDIR /build/apps/admin-web
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates tar gzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown \
+    && curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz \
+       | tar -xz -C /usr/local/bin
+COPY apps/admin-web/ ./
+RUN trunk build --release --public-url /admin/
+
 FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-builder
 RUN npm install --global pnpm@12.26.0
 WORKDIR /build
@@ -37,11 +48,7 @@ COPY packages/ui/package.json packages/ui/
 RUN pnpm config set allowUnusedPatches true --location project \
     && pnpm install --frozen-lockfile
 COPY . .
-ARG VITE_PWA_DISABLED=false
-ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
-RUN pnpm --filter @odometrix/web build \
-    && pnpm --filter @odometrix/docs build \
-    && cp -n /build/apps/docs/build/search-index-*.json /build/apps/docs/build/*.svg /build/apps/docs/build/*.png /build/apps/docs/build/*.webp /build/apps/web/dist/ 2>/dev/null || true
+RUN pnpm --filter @odometrix/docs build
 
 FROM debian:trixie-slim AS runtime
 RUN apt-get update \
@@ -55,7 +62,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --chown=1001:1001 --from=builder /build/apps/api/target/container/odometrix-api /usr/local/bin/odometrix-api
 COPY --chown=1001:1001 --from=builder /build/apps/api/migrations ./migrations
-COPY --chown=1001:1001 --from=web-builder /build/apps/web/dist ./dist
+COPY --chown=1001:1001 --from=admin-web-builder /build/apps/admin-web/dist ./admin-dist
 COPY --chown=1001:1001 --from=web-builder /build/apps/docs/build ./docs-dist
 
 ENV TZ=UTC \
@@ -63,7 +70,7 @@ ENV TZ=UTC \
     RIVIAMIGO_BIND_ADDRESS=0.0.0.0 \
     ODOMETRIX_BIND_ADDRESS=0.0.0.0 \
     ALLOW_PUBLIC_ORIGIN_BIND=true \
-    ODOMETRIX_WEB_DIST_DIR=/app/dist \
+    ODOMETRIX_ADMIN_DIST_DIR=/app/admin-dist \
     ODOMETRIX_DOCS_DIST_DIR=/app/docs-dist \
     XDG_CACHE_HOME=/data/cache \
     RUST_LOG=odometrix_api=info,tower_http=info

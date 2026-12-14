@@ -1,0 +1,101 @@
+---
+title: Railway Deployment Pipeline & Rollback Runbook
+description: Manage the PR -> main -> staging -> production Railway deployment pipeline, database migrations, maintenance binaries, and rollbacks.
+sidebar_label: Railway Deployment Pipeline
+---
+
+# Railway Deployment Pipeline & Rollback Runbook
+
+Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Railway** through an isolated `PR -> main -> staging -> production` pipeline.
+
+## 1. Promotion Flow (`PR -> main -> staging -> production`)
+
+1. **Pull Request -> `main`**
+   - Every PR targeting `main` runs the repository CI checks:
+     - `PR Backend` (`.github/workflows/backend.yml`): migration integrity, whitespace, `cargo fmt --all --check`, `cargo sqlx migrate run`, `cargo sqlx prepare --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all --all-features`.
+     - `PR Frontend` (`.github/workflows/frontend.yml`): `pnpm turbo typecheck` and `pnpm test`.
+     - `PR Quality` (`.github/workflows/quality.yml`): hygiene, dependency policy, lint, color tokens, logging, docs contract (`pnpm docs:check`), and Compose checks.
+     - `Android PR Checks` (`.github/workflows/android-pr.yml`): path-filtered to `apps/android/**`, running `./gradlew testDebugUnitTest assembleDebug`.
+2. **Merge to `main` -> `staging` (Automatic)**
+   - `.github/workflows/deploy-staging.yml` triggers on pushes to `main` touching `apps/api/**`, `apps/web/**`, `packages/**`, `railway.toml`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, or the workflow itself.
+   - It deploys the `Odometrix` service to the Railway `staging` environment using `RAILWAY_STAGING_TOKEN` and polls `STAGING_HEALTHCHECK_URL` (defaulting to `https://odometrix-staging.up.railway.app/health`) until `GET /health` returns `200 OK`.
+3. **Promote `staging` -> `production` (Manual Gate)**
+   - `.github/workflows/promote-production.yml` triggers only via `workflow_dispatch` with a `git_ref` input (commit SHA, tag, or `main`).
+   - The job targets the GitHub `Odometrix / production` environment so required reviewers / deployment protection rules gate every production rollout.
+   - It deploys the verified `git_ref` to Railway `production` using `RAILWAY_PRODUCTION_TOKEN` and polls `PRODUCTION_HEALTHCHECK_URL` (defaulting to `https://odometrix-production.up.railway.app/health`) until `200 OK`.
+
+### Required GitHub Configuration
+
+- **GitHub Environments**: Ensure `Odometrix / staging` and `Odometrix / production` environments exist in **Settings -> Environments**. Add required reviewers to `Odometrix / production`.
+- **GitHub Secrets** (environment-scoped):
+  - `RAILWAY_STAGING_TOKEN` in `Odometrix / staging` (project token scoped to Railway `staging`)
+  - `RAILWAY_PRODUCTION_TOKEN` in `Odometrix / production` (project token scoped to Railway `production`)
+- **GitHub Variables** (optional environment-scoped):
+  - `STAGING_HEALTHCHECK_URL` (defaults to `https://odometrix-staging.up.railway.app/health`)
+  - `PRODUCTION_HEALTHCHECK_URL` (defaults to `https://odometrix-production.up.railway.app/health`)
+- **Railway Auto-Deploy**: Once `RAILWAY_PRODUCTION_TOKEN` is configured in GitHub Actions, disconnect automatic branch deploys on the `production` `Odometrix` service in Railway so only `promote-production.yml` deploys to `production`.
+
+## 2. Railway Environment Topology & Isolation
+
+Each Railway environment (`staging` and `production`) runs its own isolated stack:
+
+| Service | Role | Networking / Config |
+|---|---|---|
+| `Odometrix` | Rust + Axum API (`apps/api/Dockerfile.railway`) serving bundled web/docs | Root directory `/`, watch paths `apps/api/**`, `apps/web/**`, `packages/**`, `railway.toml`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`; healthcheck `/health` (120s timeout) |
+| `Postgres` | Isolated PostgreSQL 18 instance + dedicated volume | Private networking via `${{Postgres.DATABASE_URL}}` |
+| `Redis` | Isolated Redis 8.2 instance + dedicated volume (required on API startup) | Private networking via `${{Redis.REDIS_URL}}` |
+
+Environment variables on `Odometrix`:
+
+- `DATABASE_URL=${{Postgres.DATABASE_URL}}`
+- `REDIS_URL=${{Redis.REDIS_URL}}`
+- `ALLOWED_ORIGINS=https://${{RAILWAY_PUBLIC_DOMAIN}}`
+- `ODOMETRIX_ENV=staging` (for `staging`) or `production` (for `production`)
+- `TZ=America/Los_Angeles`
+
+## 3. Running Migrations & Maintenance Binaries Safely
+
+`apps/api` automatically applies pending SQL migrations from `apps/api/migrations/` on startup via `db::migrations::run_current_migrations`.
+
+When running manual migrations or one-off maintenance binaries (`rebaseline_db`, `odometrix-restore-agent`), **always** pass `--environment` explicitly and verify `railway status` before running:
+
+```bash
+# 1. Verify target environment context
+railway status
+
+# 2. Apply pending SQL migrations against staging
+railway run --environment staging -- cargo sqlx migrate run --source apps/api/migrations
+
+# 3. Inspect migration status against staging
+railway run --environment staging -- cargo sqlx migrate info --source apps/api/migrations
+
+# 4. Run a maintenance binary against staging first, then production
+railway run --environment staging -- cargo run --manifest-path apps/api/Cargo.toml --bin rebaseline_db
+railway run --environment production -- cargo run --manifest-path apps/api/Cargo.toml --bin rebaseline_db
+```
+
+> **Note:** Railway's private `*.railway.internal` hostnames are only resolvable inside Railway's network. When running `sqlx` or maintenance binaries locally via `railway run`, ensure you either run inside a Railway shell/SSH session (`railway ssh --environment <env>`) or target an explicit database URL if TCP proxy access is temporarily enabled.
+
+## 4. Rollback Steps in Railway
+
+If a `production` rollout degrades or fails health checks:
+
+1. **Application Rollback (Zero-rebuild)**:
+   - Open Railway **Odometrix -> `production` -> `Odometrix` -> Deployments**.
+   - Locate the previous `[SUCCESS]` deployment and click **Redeploy** (reuses the already-built container image without rebuilding).
+   - Or re-run `.github/workflows/promote-production.yml` via `workflow_dispatch` with the previous known-good commit SHA in `git_ref`.
+2. **Verify Recovery**:
+   - Confirm `GET https://odometrix-production.up.railway.app/health` returns `200 OK`.
+   - Inspect runtime logs in Railway for any startup or database errors.
+3. **Database Compatibility**:
+   - Keep SQL migrations in `apps/api/migrations/` backward-compatible (expand-and-contract) so an older API binary can still run cleanly if rolled back after a migration has been applied.
+
+## 5. Production Safeguards Audit
+
+Current state observed on `production` (`Postgres` `ce8af509-4e1f-497a-b1ff-cbf434e90a69`, `Redis` `e1e38405-330d-4927-8723-bdbc8333855f`):
+
+- **Point-in-Time Recovery (PITR)**: Not enabled on `Postgres`. Enable PITR in Railway for continuous WAL recovery before onboarding external users.
+- **Volume Backup Schedule**: No automated backup schedule configured on `postgres-volume` (500 MB, 22% used). Add a daily/weekly Railway volume backup schedule.
+- **High Availability & Pooling**: `Postgres` is a standalone single-replica instance without PgBouncer. Consider HA + PgBouncer if connection counts or uptime SLAs grow.
+- **Query Diagnostics**: `pg_stat_statements` is not installed on `Postgres`.
+- **Unattached Volume**: An unused 500 MB volume (`redis-volume-sFbF`) exists in `production` and can be reviewed/cleaned up once confirmed unneeded.

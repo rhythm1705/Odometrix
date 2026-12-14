@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Directions
@@ -60,6 +61,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -129,6 +132,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import javax.inject.Inject
 
 @Immutable
@@ -198,6 +202,59 @@ class ChargingViewModel @Inject constructor(
 
     fun updateSearch(q: String) {
         _listUi.update { it.copy(search = q) }
+    }
+
+    fun updateSessionCost(
+        vehicleId: String,
+        sessionId: String,
+        newCostUsd: Double,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit,
+    ) {
+        val previousSessions = _listUi.value.sessions
+        val isFree = newCostUsd <= 0.0
+        val mode = if (isFree) "free" else "manual"
+        _listUi.update { cur ->
+            cur.copy(
+                sessions = cur.sessions.map { item ->
+                    if (item.id == sessionId) {
+                        item.copy(
+                            costUsd = newCostUsd,
+                            costOverrideUsd = newCostUsd,
+                            costOverrideMode = mode,
+                            isFreeSession = isFree,
+                        )
+                    } else {
+                        item
+                    }
+                },
+            )
+        }
+        viewModelScope.launch {
+            runCatching {
+                telemetryRepo.api.patchChargeSession(
+                    sessionId = sessionId,
+                    vehicleId = vehicleId,
+                    request = ChargeSessionCorrectionRequest(
+                        costMode = mode,
+                        costUsd = if (isFree) null else newCostUsd,
+                    ),
+                )
+            }.fold(
+                onSuccess = { updated ->
+                    telemetryRepo.invalidate("charging_sessions:$vehicleId")
+                    telemetryRepo.invalidate("charging_summary:$vehicleId")
+                    _listUi.update { cur ->
+                        cur.copy(sessions = cur.sessions.map { if (it.id == sessionId) updated else it })
+                    }
+                    onSuccess()
+                },
+                onFailure = { e ->
+                    _listUi.update { it.copy(sessions = previousSessions) }
+                    onError(e.message ?: "Failed to update session cost")
+                },
+            )
+        }
     }
 }
 
@@ -375,6 +432,10 @@ fun ChargingDashboardScreen(
         }
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    Box(modifier = Modifier.fillMaxSize()) {
     DashboardPageShell(
         slug = "charging",
         title = "Charging",
@@ -385,16 +446,6 @@ fun ChargingDashboardScreen(
             vehicle?.id?.let { chargingViewModel.loadSessions(it, localPrefs.selectedTimeframePreset, forceRefresh = true) }
         },
         extraBottomItems = {
-            if (ownershipEnabled) {
-                item(key = "charging-ownership-summary", contentType = "charging-ownership") {
-                    ChargingOwnershipSummaryCard(
-                        summary = ownershipSummary,
-                        units = units,
-                        onOpenFull = onOpenOwnershipFull,
-                        onOpenSettings = onOpenOwnershipSettings,
-                    )
-                }
-            }
             item(key = "charging-sessions-header", contentType = "charging-header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveSectionHeader(
@@ -552,14 +603,31 @@ fun ChargingDashboardScreen(
                                         color = if (s.resolvedEnergyKwh != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
-                                    Text(
-                                        text = costText,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = FontWeight.Medium,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = if (s.isFree) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                    InlineEditableCostChip(
+                                        costText = costText,
+                                        initialCostUsd = s.resolvedCostUsd,
+                                        isFree = s.isFree,
+                                        canEdit = vehicle?.canManage == true,
+                                        onSave = { newCost ->
+                                            vehicle?.id?.let { vid ->
+                                                chargingViewModel.updateSessionCost(
+                                                    vehicleId = vid,
+                                                    sessionId = s.id,
+                                                    newCostUsd = newCost,
+                                                    onSuccess = {
+                                                        dashboardViewModel.loadDashboard(
+                                                            slug = "charging",
+                                                            vehicleId = vid,
+                                                            timeframe = TimeframeBounds.fromPreset(localPrefs.selectedTimeframePreset),
+                                                            isRefresh = true,
+                                                        )
+                                                    },
+                                                    onError = { msg ->
+                                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                    },
+                                                )
+                                            }
+                                        },
                                     )
                                 }
                                 Icon(
@@ -725,6 +793,142 @@ fun ChargingDashboardScreen(
             }
         },
     )
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(16.dp),
+    )
+    }
+}
+
+@Composable
+private fun InlineEditableCostChip(
+    costText: String,
+    initialCostUsd: Double?,
+    isFree: Boolean,
+    canEdit: Boolean,
+    onSave: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = OdometrixTheme.tokens
+    val haptics = rememberAppHaptics()
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember(initialCostUsd, isFree) {
+        mutableStateOf(
+            when {
+                isFree -> "0.00"
+                initialCostUsd != null -> "%.2f".format(initialCostUsd)
+                else -> ""
+            },
+        )
+    }
+
+    if (editing && canEdit) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { input ->
+                    val filtered = input.filter { it.isDigit() || it == '.' }
+                    if (filtered.count { it == '.' } <= 1) draft = filtered
+                },
+                prefix = { Text("$") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        val parsed = draft.toDoubleOrNull()
+                        if (parsed != null && parsed >= 0.0) {
+                            haptics.confirm()
+                            editing = false
+                            onSave(parsed)
+                        }
+                    },
+                ),
+                modifier = Modifier.width(104.dp),
+            )
+            IconButton(
+                onClick = {
+                    val parsed = draft.toDoubleOrNull()
+                    if (parsed != null && parsed >= 0.0) {
+                        haptics.confirm()
+                        editing = false
+                        onSave(parsed)
+                    }
+                },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Save cost",
+                    tint = tokens.statusPositive,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(
+                onClick = {
+                    haptics.click()
+                    editing = false
+                },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Cancel cost edit",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    } else {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = modifier
+                .clip(CircleShape)
+                .then(
+                    if (canEdit) {
+                        Modifier.clickable {
+                            haptics.click()
+                            editing = true
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = costText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (isFree) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                if (canEdit) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit cost",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

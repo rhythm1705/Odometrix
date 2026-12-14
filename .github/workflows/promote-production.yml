@@ -1,0 +1,63 @@
+name: Promote to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_ref:
+        description: 'Git ref (commit SHA, tag, or branch) verified in staging'
+        required: true
+        default: 'main'
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  promote-production:
+    name: Promote to Railway Production
+    runs-on: ubuntu-latest
+    environment: Odometrix / production
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ inputs.git_ref }}
+
+      - name: Verify Railway production token is configured
+        shell: bash
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_PRODUCTION_TOKEN }}
+        run: |
+          if [[ -z "$RAILWAY_TOKEN" ]]; then
+            echo "::error::RAILWAY_PRODUCTION_TOKEN secret is not set for the production environment."
+            exit 1
+          fi
+
+      - name: Install Railway CLI
+        run: npm install --global @railway/cli
+
+      - name: Deploy Odometrix API to Railway production
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_PRODUCTION_TOKEN }}
+        run: railway up --service Odometrix --environment production --ci
+
+      - name: Verify production health endpoint
+        shell: bash
+        env:
+          PRODUCTION_HEALTHCHECK_URL: ${{ vars.PRODUCTION_HEALTHCHECK_URL }}
+        run: |
+          url="${PRODUCTION_HEALTHCHECK_URL:-https://odometrix-production.up.railway.app/health}"
+          for i in $(seq 1 15); do
+            if curl -sf "$url"; then
+              echo ""
+              echo "Production health check passed."
+              exit 0
+            fi
+            echo "Waiting for production health check ($i/15)..."
+            sleep 10
+          done
+          echo "::error::Production health check failed after 15 attempts."
+          exit 1

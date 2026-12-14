@@ -16,30 +16,41 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -113,6 +124,16 @@ data class MapRouteOverlay(
     val strokeWidthDp: Float = 3.5f,
     val alpha: Float = 1f,
     val selected: Boolean = false,
+)
+
+@Immutable
+data class MapLocationPin(
+    val id: String,
+    val name: String,
+    val address: String? = null,
+    val badge: String? = null,
+    val detail: String? = null,
+    val point: GeoPoint,
 )
 
 private fun resolveOpenFreeMapStyleUrl(mapStyle: String, isDark: Boolean): String = when (mapStyle) {
@@ -192,6 +213,7 @@ private fun buildPointsGeoJson(points: List<GeoPoint>): String =
  * - Vehicle location marker, live navigation polylines & stop pins, and synchronized Trip Detail hover pin
  * - Compact attribution info button + `AssistantWave` loading overlay
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RiviamigoMapSurface(
     routes: List<MapRouteOverlay>,
@@ -201,6 +223,9 @@ fun RiviamigoMapSurface(
     vehicleFacingDeg: Float? = null,
     activeHoverPoint: GeoPoint? = null,
     navigation: LiveNavigationState? = null,
+    locations: List<MapLocationPin> = emptyList(),
+    selectedLocationId: String? = null,
+    onLocationSelected: ((MapLocationPin) -> Unit)? = null,
     mapStyle: String = "follow-theme",
     loading: Boolean = false,
     showExpandControl: Boolean = false,
@@ -227,10 +252,35 @@ fun RiviamigoMapSurface(
     var showAttribution by remember { mutableStateOf(false) }
     var mapReady by remember { mutableStateOf(false) }
     var showInteractivePopup by remember { mutableStateOf(false) }
+    var showLocationsSheet by remember { mutableStateOf(false) }
+    var internalSelectedId by remember(selectedLocationId) { mutableStateOf(selectedLocationId) }
 
-    val effectiveStaticTap: (() -> Unit)? = remember(interactive, onMapClick, enablePopupOnTap) {
+    val effectiveLocations = remember(locations, navigation) {
+        if (locations.isNotEmpty()) {
+            locations.filter { it.point.latitude != 0.0 || it.point.longitude != 0.0 }
+        } else {
+            navigation?.takeIf { it.active }?.route?.stops.orEmpty().mapIndexedNotNull { idx, stop ->
+                if (stop.latitude == 0.0 && stop.longitude == 0.0) null
+                else MapLocationPin(
+                    id = "nav-stop-$idx",
+                    name = stop.name?.takeIf { it.isNotBlank() } ?: "Stop ${idx + 1}",
+                    badge = if (idx == 0) "Next Stop" else "Stop ${idx + 1}",
+                    detail = null,
+                    point = GeoPoint(stop.latitude, stop.longitude),
+                )
+            }
+        }
+    }
+    val hasMultiLocations = effectiveLocations.size > 1
+
+    val effectiveStaticTap: (() -> Unit)? = remember(interactive, onMapClick, enablePopupOnTap, hasMultiLocations) {
         if (interactive) {
             null
+        } else if (hasMultiLocations) {
+            {
+                haptics.click()
+                showLocationsSheet = true
+            }
         } else if (onMapClick != null) {
             onMapClick
         } else if (enablePopupOnTap) {
@@ -259,7 +309,7 @@ fun RiviamigoMapSurface(
         }
     }
 
-    val allGeoPoints = remember(validRoutes, vehicleLocation, navPoints, navigation) {
+    val allGeoPoints = remember(validRoutes, vehicleLocation, navPoints, navigation, effectiveLocations) {
         buildList {
             validRoutes.forEach { route ->
                 route.points.filterTo(this) { it.latitude != 0.0 || it.longitude != 0.0 }
@@ -268,6 +318,7 @@ fun RiviamigoMapSurface(
             navigation?.route?.stops?.forEach {
                 if (it.latitude != 0.0 || it.longitude != 0.0) add(GeoPoint(it.latitude, it.longitude))
             }
+            effectiveLocations.forEach { add(it.point) }
             vehicleLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }?.let { add(it) }
         }
     }
@@ -532,6 +583,28 @@ fun RiviamigoMapSurface(
                                     color = driveWaveCrestColor,
                                     radius = stopRadius,
                                     center = stPos
+                                )
+                            }
+
+                            for (pin in effectiveLocations) {
+                                val pinPos = projectPoint(pin.point.latitude, pin.point.longitude)
+                                val isSelected = pin.id == internalSelectedId
+                                if (isSelected) {
+                                    drawCircle(
+                                        color = accentColor.copy(alpha = 0.28f),
+                                        radius = vehHaloRadius,
+                                        center = pinPos,
+                                    )
+                                }
+                                drawCircle(
+                                    color = bgSurfaceColor,
+                                    radius = (if (isSelected) stopRadius * 1.25f else stopRadius) + stopBorder,
+                                    center = pinPos,
+                                )
+                                drawCircle(
+                                    color = if (isSelected) accentColor else driveWaveCrestColor,
+                                    radius = if (isSelected) stopRadius * 1.25f else stopRadius,
+                                    center = pinPos,
                                 )
                             }
 
@@ -1088,6 +1161,137 @@ fun RiviamigoMapSurface(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text("Close")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLocationsSheet && effectiveLocations.isNotEmpty()) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        ModalBottomSheet(
+            onDismissRequest = { showLocationsSheet = false },
+            sheetState = sheetState,
+            dragHandle = { BottomSheetDefaults.DragHandle() },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = popupTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${effectiveLocations.size} locations on map",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.click()
+                            showLocationsSheet = false
+                            showInteractivePopup = true
+                        },
+                    ) {
+                        Text("Full Map")
+                    }
+                }
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(effectiveLocations, key = { it.id }) { pin ->
+                        val isSelected = pin.id == internalSelectedId
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.large)
+                                .clickable {
+                                    haptics.click()
+                                    internalSelectedId = pin.id
+                                    onLocationSelected?.invoke(pin)
+                                    showLocationsSheet = false
+                                },
+                        ) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                headlineContent = {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = pin.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        pin.badge?.takeIf { it.isNotBlank() }?.let { badge ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                            ) {
+                                                Text(
+                                                    text = badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                supportingContent = {
+                                    val sub = listOfNotNull(
+                                        pin.address?.takeIf { it.isNotBlank() },
+                                        pin.detail?.takeIf { it.isNotBlank() },
+                                    ).joinToString(" · ")
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                                trailingContent = {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                },
+                            )
                         }
                     }
                 }
