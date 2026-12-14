@@ -909,8 +909,8 @@ async fn admin_overview(
         crate::services::google_auth::load_google_settings(&state.pool, &state.age_key).await?;
 
     let audit_rows = sqlx::query(
-        "SELECT event, actor_user_id, target, outcome, created_at
-         FROM odometrix.security_audit_events
+        "SELECT event_type, user_id, detail, created_at
+         FROM odometrix.security_events
          ORDER BY created_at DESC
          LIMIT 20",
     )
@@ -920,10 +920,10 @@ async fn admin_overview(
         .into_iter()
         .map(|row| {
             serde_json::json!({
-                "event": row.get::<String, _>("event"),
-                "actor_user_id": row.get::<Option<Uuid>, _>("actor_user_id"),
-                "target": row.get::<Option<String>, _>("target"),
-                "outcome": row.get::<String, _>("outcome"),
+                "event": row.get::<String, _>("event_type"),
+                "actor_user_id": row.get::<Option<Uuid>, _>("user_id"),
+                "target": row.get::<Option<String>, _>("detail"),
+                "outcome": "recorded",
                 "created_at": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
             })
         })
