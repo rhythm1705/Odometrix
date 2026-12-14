@@ -75,9 +75,31 @@ class OdometrixSessionRepository(
     private val _state = MutableStateFlow(SessionUiState())
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
 
+    companion object {
+        const val DEFAULT_SERVER_ID = "odometrix-default"
+        const val DEFAULT_SERVER_URL = "https://odometrix-staging.up.railway.app"
+        const val DEFAULT_SERVER_LABEL = "Odometrix"
+    }
+
     suspend fun hydrateAndBootstrap() {
         sessionStore.hydrate()
-        val stored = sessionStore.state.value
+        var stored = sessionStore.state.value
+        if (stored.activeServer == null) {
+            val defaultProfile = ServerProfile(
+                id = DEFAULT_SERVER_ID,
+                label = DEFAULT_SERVER_LABEL,
+                baseUrl = DEFAULT_SERVER_URL,
+                lastUsedEpochMs = System.currentTimeMillis(),
+            )
+            sessionStore.update { cur ->
+                val others = cur.servers.filterNot { it.id == defaultProfile.id || it.baseUrl == defaultProfile.baseUrl }
+                cur.copy(
+                    activeServerId = defaultProfile.id,
+                    servers = listOf(defaultProfile) + others,
+                )
+            }
+            stored = sessionStore.state.value
+        }
         val hasToken = !stored.accessToken.isNullOrBlank() ||
             !stored.refreshToken.isNullOrBlank() ||
             !stored.cookieRefreshToken.isNullOrBlank()

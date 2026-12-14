@@ -173,6 +173,8 @@ struct TripRow {
     drive_mode: Option<String>,
     soc_start: Option<f64>,
     soc_end: Option<f64>,
+    energy_wh: Option<f64>,
+    battery_capacity_wh: Option<f64>,
     start_lat: Option<f64>,
     start_lng: Option<f64>,
     end_lat: Option<f64>,
@@ -643,7 +645,9 @@ async fn list_trips(
 
     let rows_sql = format!(
         "SELECT t.id, t.started_at, t.ended_at, t.duration_seconds, t.distance_miles, \
-                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, t.soc_end, \
+                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, \
+                COALESCE(NULLIF(t.soc_end, 0), (SELECT ts.battery_level FROM timeseries.telemetry ts WHERE ts.vehicle_id = t.vehicle_id AND ts.ts >= t.started_at AND ts.ts <= t.ended_at + INTERVAL '2 minutes' AND ts.battery_level IS NOT NULL AND ts.battery_level > 0 ORDER BY ts.ts DESC LIMIT 1)) AS soc_end, \
+                t.energy_wh, v.battery_capacity_wh, \
                 t.start_lat, t.start_lng, t.end_lat, t.end_lng, \
                 COALESCE(sg.name, NULLIF(CONCAT_WS(', ', sa.road, sa.city), '')) AS start_place, \
                 COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
@@ -651,6 +655,7 @@ async fn list_trips(
                 t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
                 COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
          FROM odometrix.trips t \
+         LEFT JOIN odometrix.vehicles v ON v.id = t.vehicle_id \
          LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $7 \
          LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
          LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
@@ -808,7 +813,9 @@ async fn get_trip(
 
     let row = sqlx::query_as::<_, TripRow>(
         "SELECT t.id, t.started_at, t.ended_at, t.duration_seconds, t.distance_miles, \
-                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, t.soc_end, \
+                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, \
+                COALESCE(NULLIF(t.soc_end, 0), (SELECT ts.battery_level FROM timeseries.telemetry ts WHERE ts.vehicle_id = t.vehicle_id AND ts.ts >= t.started_at AND ts.ts <= t.ended_at + INTERVAL '2 minutes' AND ts.battery_level IS NOT NULL AND ts.battery_level > 0 ORDER BY ts.ts DESC LIMIT 1)) AS soc_end, \
+                t.energy_wh, v.battery_capacity_wh, \
                 t.start_lat, t.start_lng, t.end_lat, t.end_lng, \
                 COALESCE(sg.name, NULLIF(CONCAT_WS(', ', sa.road, sa.city), '')) AS start_place, \
                 COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
@@ -816,6 +823,7 @@ async fn get_trip(
                 t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
                 COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
          FROM odometrix.trips t \
+         LEFT JOIN odometrix.vehicles v ON v.id = t.vehicle_id \
          LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
          LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
          LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
@@ -1001,7 +1009,9 @@ async fn get_trip_detail(
 
     let trip = sqlx::query_as::<_, TripRow>(
         "SELECT t.id, t.started_at, t.ended_at, t.duration_seconds, t.distance_miles, \
-                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, t.soc_end, \
+                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, \
+                COALESCE(NULLIF(t.soc_end, 0), (SELECT ts.battery_level FROM timeseries.telemetry ts WHERE ts.vehicle_id = t.vehicle_id AND ts.ts >= t.started_at AND ts.ts <= t.ended_at + INTERVAL '2 minutes' AND ts.battery_level IS NOT NULL AND ts.battery_level > 0 ORDER BY ts.ts DESC LIMIT 1)) AS soc_end, \
+                t.energy_wh, v.battery_capacity_wh, \
                 t.start_lat, t.start_lng, t.end_lat, t.end_lng, \
                 COALESCE(sg.name, NULLIF(CONCAT_WS(', ', sa.road, sa.city), '')) AS start_place, \
                 COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
@@ -1009,6 +1019,7 @@ async fn get_trip_detail(
                 t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
                 COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM odometrix.trip_tag_assignments tta JOIN odometrix.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
          FROM odometrix.trips t \
+         LEFT JOIN odometrix.vehicles v ON v.id = t.vehicle_id \
          LEFT JOIN odometrix.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
          LEFT JOIN odometrix.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
          LEFT JOIN odometrix.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \

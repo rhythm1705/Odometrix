@@ -214,18 +214,95 @@ class WidgetSyncWorker @AssistedInject constructor(
                 else -> null
             }
             val updatedAt = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+            val modelName = vehicle.model?.takeIf { it.isNotBlank() } ?: "Rivian"
+            val isOnline = status.isOnline == true || status.isCharging || status.isDriving
+            val connectionStatus = when {
+                isOnline -> "Online"
+                status.powerState?.equals("sleep", ignoreCase = true) == true ||
+                    status.powerState?.equals("standby", ignoreCase = true) == true -> "Asleep"
+                else -> "Offline"
+            }
+            val lastSeen = status.effectiveTimestamp
+                ?.let { UnitConverter.formatHumanTime(it) }
+                ?.takeIf { it.isNotBlank() && it != UnitConverter.NO_DATA }
+                ?: updatedAt
+
+            val loc = status.resolvedLocation
+            val locLabel = when {
+                loc?.resolvedLat != null && loc.resolvedLng != null ->
+                    "%.4f, %.4f".format(loc.resolvedLat, loc.resolvedLng)
+                else -> "Location unavailable"
+            }
+            val movementState = when {
+                status.isDriving -> "Driving"
+                status.isCharging -> "Charging"
+                else -> "Parked"
+            }
+
+            val targetPsi = vehicle.targetTirePressurePsi ?: 48.0
+            fun formatTire(psi: Double?): String =
+                if (psi != null && psi.isFinite() && psi > 0.0) {
+                    val v = if (units.pressureUnit == "kpa") psi * UnitConverter.PSI_TO_KPA else psi
+                    "%.0f".format(v)
+                } else {
+                    "—"
+                }
+            fun isTireWarn(psi: Double?, rawStatus: String?): Boolean {
+                val lowStatus = rawStatus?.lowercase()?.let { "low" in it || "warn" in it || "alert" in it } == true
+                val lowVal = psi != null && psi.isFinite() && psi > 0.0 && psi < (targetPsi - 5.0)
+                return lowStatus || lowVal
+            }
+
+            val openParts = buildList {
+                if (status.doorFrontLeftClosed == false) add("FL Door")
+                if (status.doorFrontRightClosed == false) add("FR Door")
+                if (status.doorRearLeftClosed == false) add("RL Door")
+                if (status.doorRearRightClosed == false) add("RR Door")
+                if (status.closureFrunkClosed == false) add("Frunk")
+                if (status.closureTailgateClosed == false) add("Tailgate")
+                if (status.closureLiftgateClosed == false) add("Liftgate")
+                if (status.windowFlClosed == false || status.windowFrClosed == false ||
+                    status.windowRlClosed == false || status.windowRrClosed == false
+                ) {
+                    add("Window")
+                }
+            }
+            val openClosuresText = if (openParts.isEmpty()) "All Closed" else "Open: ${openParts.joinToString(", ")}"
+            val cabinTempText = UnitConverter.formatTemperature(status.cabinTempC, units)
+            val climateText = status.resolvedPreconditioningLabel ?: "Climate off"
+
             return VehicleWidgetSnapshot(
                 vehicleName = vehicle.effectiveName,
+                vehicleModel = modelName,
                 socPct = soc,
                 chargeLimitPct = limit,
                 rangeLabel = range,
                 statusLabel = statusText,
+                connectionStatus = connectionStatus,
+                isOnline = isOnline,
+                lastSeenLabel = lastSeen,
                 isCharging = status.isCharging,
                 isLocked = isLocked,
                 powerLabel = powerText,
                 lastTripSummary = lastTripSummary ?: "No recent trips",
                 lastChargeSummary = lastChargeSummary ?: "No recent charges",
                 updatedAtLabel = updatedAt,
+                locationLabel = locLabel,
+                movementState = movementState,
+                latitude = loc?.resolvedLat?.toString().orEmpty(),
+                longitude = loc?.resolvedLng?.toString().orEmpty(),
+                tireFlLabel = formatTire(status.tireFlPsi),
+                tireFrLabel = formatTire(status.tireFrPsi),
+                tireRlLabel = formatTire(status.tireRlPsi),
+                tireRrLabel = formatTire(status.tireRrPsi),
+                tireFlWarning = isTireWarn(status.tireFlPsi, status.tireFlStatus),
+                tireFrWarning = isTireWarn(status.tireFrPsi, status.tireFrStatus),
+                tireRlWarning = isTireWarn(status.tireRlPsi, status.tireRlStatus),
+                tireRrWarning = isTireWarn(status.tireRrPsi, status.tireRrStatus),
+                tireUnitLabel = if (units.pressureUnit == "kpa") "kPa" else "PSI",
+                cabinTempLabel = cabinTempText,
+                climateLabel = climateText,
+                openClosuresAlert = openClosuresText,
             )
         }
 
@@ -243,35 +320,55 @@ class WidgetSyncWorker @AssistedInject constructor(
                     updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                         prefs.toMutablePreferences().apply {
                             this[WidgetPrefKeys.VEHICLE_NAME] = snapshot.vehicleName
+                            this[WidgetPrefKeys.VEHICLE_MODEL] = snapshot.vehicleModel
                             this[WidgetPrefKeys.SOC_PCT] = snapshot.socPct
                             this[WidgetPrefKeys.CHARGE_LIMIT_PCT] = snapshot.chargeLimitPct
                             this[WidgetPrefKeys.RANGE_LABEL] = snapshot.rangeLabel
                             this[WidgetPrefKeys.STATUS_LABEL] = snapshot.statusLabel
+                            this[WidgetPrefKeys.CONNECTION_STATUS] = snapshot.connectionStatus
+                            this[WidgetPrefKeys.IS_ONLINE] = snapshot.isOnline
+                            this[WidgetPrefKeys.LAST_SEEN_LABEL] = snapshot.lastSeenLabel
                             this[WidgetPrefKeys.IS_CHARGING] = snapshot.isCharging
                             this[WidgetPrefKeys.LOCK_STATE] = lockInt
                             this[WidgetPrefKeys.POWER_LABEL] = snapshot.powerLabel
                             this[WidgetPrefKeys.LAST_TRIP_SUMMARY] = snapshot.lastTripSummary
                             this[WidgetPrefKeys.LAST_CHARGE_SUMMARY] = snapshot.lastChargeSummary
                             this[WidgetPrefKeys.UPDATED_AT_LABEL] = snapshot.updatedAtLabel
+                            this[WidgetPrefKeys.LOCATION_LABEL] = snapshot.locationLabel
+                            this[WidgetPrefKeys.MOVEMENT_STATE] = snapshot.movementState
+                            this[WidgetPrefKeys.LATITUDE] = snapshot.latitude
+                            this[WidgetPrefKeys.LONGITUDE] = snapshot.longitude
+                            this[WidgetPrefKeys.TIRE_FL_LABEL] = snapshot.tireFlLabel
+                            this[WidgetPrefKeys.TIRE_FR_LABEL] = snapshot.tireFrLabel
+                            this[WidgetPrefKeys.TIRE_RL_LABEL] = snapshot.tireRlLabel
+                            this[WidgetPrefKeys.TIRE_RR_LABEL] = snapshot.tireRrLabel
+                            this[WidgetPrefKeys.TIRE_FL_WARN] = snapshot.tireFlWarning
+                            this[WidgetPrefKeys.TIRE_FR_WARN] = snapshot.tireFrWarning
+                            this[WidgetPrefKeys.TIRE_RL_WARN] = snapshot.tireRlWarning
+                            this[WidgetPrefKeys.TIRE_RR_WARN] = snapshot.tireRrWarning
+                            this[WidgetPrefKeys.TIRE_UNIT_LABEL] = snapshot.tireUnitLabel
+                            this[WidgetPrefKeys.CABIN_TEMP_LABEL] = snapshot.cabinTempLabel
+                            this[WidgetPrefKeys.CLIMATE_LABEL] = snapshot.climateLabel
+                            this[WidgetPrefKeys.OPEN_CLOSURES_ALERT] = snapshot.openClosuresAlert
                         }
                     }
                 }
             }
 
-            runCatching {
-                val compactIds = manager.getGlanceIds(OdometrixVehicleStatusWidget::class.java)
-                if (compactIds.isNotEmpty()) {
-                    writeStateToIds(compactIds)
-                    OdometrixVehicleStatusWidget().updateAll(context)
+            suspend fun syncWidget(widget: androidx.glance.appwidget.GlanceAppWidget) {
+                runCatching {
+                    val ids = manager.getGlanceIds(widget::class.java)
+                    if (ids.isNotEmpty()) {
+                        writeStateToIds(ids)
+                        widget.updateAll(context)
+                    }
                 }
             }
-            runCatching {
-                val wideIds = manager.getGlanceIds(OdometrixBatteryActivityWidget::class.java)
-                if (wideIds.isNotEmpty()) {
-                    writeStateToIds(wideIds)
-                    OdometrixBatteryActivityWidget().updateAll(context)
-                }
-            }
+            syncWidget(OdometrixVehicleStatusWidget())
+            syncWidget(OdometrixBatteryActivityWidget())
+            syncWidget(OdometrixLiveLocationWidget())
+            syncWidget(OdometrixTirePressureWidget())
+            syncWidget(OdometrixClosuresStatusWidget())
 
             runCatching {
                 TileService.requestListeningState(

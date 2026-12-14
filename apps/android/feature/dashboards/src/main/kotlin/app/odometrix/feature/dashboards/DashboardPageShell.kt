@@ -1003,7 +1003,13 @@ fun DashboardPageShell(
                 }
 
                 items(
-                    items = groupedRows,
+                    items = groupedRows.filter { row ->
+                        if (slug in setOf("battery", "charging", "trips")) {
+                            row is WidgetRowItem.Single && row.widget.componentType == "chart"
+                        } else {
+                            true
+                        }
+                    },
                     key = { it.key },
                     contentType = { row ->
                         when (row) {
@@ -1117,6 +1123,27 @@ fun DashboardPageShell(
                                     "chart" -> {
                                         val activeSlug = ui.selectedChartSlug
                                         val chartTitle = BundledCatalogs.bundledChartSlugs.firstOrNull { it.first == activeSlug }?.second ?: activeSlug
+                                        val curatedCharts = remember(slug) {
+                                            when (slug) {
+                                                "battery" -> listOf(
+                                                    "soc-history" to "SOC",
+                                                    "projected-range-mileage" to "Range",
+                                                    "battery-degradation" to "Health",
+                                                    "phantom-drain" to "Drain",
+                                                )
+                                                "charging" -> listOf(
+                                                    "charging-sessions-energy" to "Daily",
+                                                    "charging-weekly-energy" to "Weekly",
+                                                    "charging-curve-analysis" to "Curve",
+                                                )
+                                                "trips", "efficiency" -> listOf(
+                                                    "efficiency-trend" to "Trend",
+                                                    "efficiency-temperature" to "Temp",
+                                                    "efficiency-mode" to "Mode",
+                                                )
+                                                else -> BundledCatalogs.bundledChartSlugs
+                                            }
+                                        }
                                         ExpressiveCard {
                                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                                 Row(
@@ -1127,15 +1154,7 @@ fun DashboardPageShell(
                                                     Row(
                                                         modifier = Modifier
                                                             .weight(1f)
-                                                            .clip(RoundedCornerShape(10.dp))
-                                                            .clickable {
-                                                                haptics.click()
-                                                                showChartPicker = true
-                                                            }
-                                                            .padding(
-                                                                horizontal = 4.dp,
-                                                                vertical = 4.dp
-                                                            ),
+                                                            .padding(horizontal = 4.dp, vertical = 4.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     ) {
@@ -1153,12 +1172,6 @@ fun DashboardPageShell(
                                                             overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.weight(1f, fill = false),
                                                         )
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.ArrowDropDown,
-                                                            contentDescription = "Change chart",
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
                                                     }
                                                     IconButton(
                                                         onClick = {
@@ -1172,6 +1185,27 @@ fun DashboardPageShell(
                                                             contentDescription = "Fullscreen chart",
                                                             modifier = Modifier.size(20.dp),
                                                         )
+                                                    }
+                                                }
+                                                if (curatedCharts.size > 1) {
+                                                    androidx.compose.foundation.lazy.LazyRow(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        items(curatedCharts.size) { idx ->
+                                                            val (chartSlug, chipLabel) = curatedCharts[idx]
+                                                            val selected = activeSlug == chartSlug
+                                                            FilterChip(
+                                                                selected = selected,
+                                                                onClick = {
+                                                                    haptics.toggle(!selected)
+                                                                    vehicle?.id?.let { vid ->
+                                                                        viewModel.loadChartData(slug, chartSlug, vid, timeframe)
+                                                                    }
+                                                                },
+                                                                label = { Text(chipLabel, maxLines = 1) },
+                                                            )
+                                                        }
                                                     }
                                                 }
                                                 RichTimeSeriesChart(
@@ -1485,22 +1519,40 @@ private fun RenderBentoHeroForSlug(
             val avgWhMi = ui.metricValues["avg_efficiency"] ?: e?.avgEfficiencyWhMi
             val grossWhMi = ui.metricValues["avg_gross_efficiency"] ?: e?.resolvedP90WhMi
             val totalMi = ui.metricValues["total_miles"] ?: e?.totalMiles
+            val tripCount = ui.metricValues["total_trips"]?.toInt()
+            val bestP10 = e?.resolvedP10WhMi
             BentoHeroCard(
                 title = "Distance Driven",
                 subtitle = "Recorded driving · $timeframePreset",
                 value = UnitConverter.formatDistance(totalMi, units),
                 iconName = "route",
-                secondaryStats = listOf(
-                    BentoHeroStat(
-                        "Avg Efficiency",
-                        UnitConverter.formatEfficiencyFromWhPerMi(avgWhMi, units, effOverride),
-                        valueColor = efficiencyStatusColor(avgWhMi),
-                    ),
-                    BentoHeroStat(
-                        "Gross Efficiency",
-                        UnitConverter.formatEfficiencyFromWhPerMi(grossWhMi, units, effOverride),
-                    ),
-                ),
+                secondaryStats = buildList {
+                    add(
+                        BentoHeroStat(
+                            "Avg Efficiency",
+                            UnitConverter.formatEfficiencyFromWhPerMi(avgWhMi, units, effOverride),
+                            valueColor = efficiencyStatusColor(avgWhMi),
+                        ),
+                    )
+                    add(
+                        BentoHeroStat(
+                            "Gross",
+                            UnitConverter.formatEfficiencyFromWhPerMi(grossWhMi, units, effOverride),
+                        ),
+                    )
+                    bestP10?.let {
+                        add(
+                            BentoHeroStat(
+                                "Best",
+                                UnitConverter.formatEfficiencyFromWhPerMi(it, units, effOverride),
+                                valueColor = efficiencyStatusColor(it),
+                            ),
+                        )
+                    }
+                    tripCount?.let {
+                        add(BentoHeroStat("Drives", it.toString()))
+                    }
+                },
             )
         }
         "efficiency" -> {

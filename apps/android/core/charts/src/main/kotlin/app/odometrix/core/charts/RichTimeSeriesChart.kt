@@ -702,40 +702,81 @@ fun RichTimeSeriesChart(
             )
         }
 
-        // Compact axis bounds + legend footer
+        // Compact legend + explicit axis bounds with units
+        if (readoutSeries.size > 1) {
+            androidx.compose.foundation.layout.ExperimentalLayoutApi::class.let {
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    readoutSeries.forEach { s ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(Modifier.size(8.dp)) {
+                                Canvas(Modifier.fillMaxSize()) { drawCircle(s.color) }
+                            }
+                            Text(
+                                text = if (s.unit.isNotBlank()) "${s.label} (${s.unit})" else s.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val xRangeLabel = remember(primarySeriesSamples, xMin, xMax, xLabelFormatter) {
+            val firstLabel = xLabelFormatter?.invoke(xMin)
+                ?: formatSampleLabel(primarySeriesSamples.firstOrNull { !it.label.isNullOrBlank() }?.label)
+            val lastLabel = xLabelFormatter?.invoke(xMax)
+                ?: formatSampleLabel(primarySeriesSamples.lastOrNull { !it.label.isNullOrBlank() }?.label)
+            if (!firstLabel.isNullOrBlank() && !lastLabel.isNullOrBlank() && firstLabel != lastLabel) {
+                "$firstLabel – $lastLabel"
+            } else {
+                null
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val leftUnit = smoothedSeries.firstOrNull { !it.rightAxis }?.unit.orEmpty()
             Text(
-                text = "${"%.0f".format(leftMin)} – ${"%.0f".format(leftMax)} ${smoothedSeries.firstOrNull { !it.rightAxis }?.unit.orEmpty()}".trim(),
+                text = "${"%.0f".format(leftMin)} – ${"%.0f".format(leftMax)} $leftUnit".trim(),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = tokens.textTertiary,
             )
             if (hasRightAxis) {
+                val rightUnit = smoothedSeries.firstOrNull { it.rightAxis }?.unit.orEmpty()
                 Text(
-                    text = "${"%.0f".format(rightMin)} – ${"%.0f".format(rightMax)} ${smoothedSeries.firstOrNull { it.rightAxis }?.unit.orEmpty()}".trim(),
+                    text = "${"%.0f".format(rightMin)} – ${"%.0f".format(rightMax)} $rightUnit".trim(),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = tokens.statusInfo,
                 )
-            } else {
-                val firstLabel = remember(primarySeriesSamples) {
-                    formatSampleLabel(primarySeriesSamples.firstOrNull { !it.label.isNullOrBlank() }?.label)
-                }
-                val lastLabel = remember(primarySeriesSamples) {
-                    formatSampleLabel(primarySeriesSamples.lastOrNull { !it.label.isNullOrBlank() }?.label)
-                }
-                if (firstLabel != null && lastLabel != null && firstLabel != lastLabel) {
-                    Text(
-                        text = "$firstLabel – $lastLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            } else if (xRangeLabel != null) {
+                Text(
+                    text = xRangeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+        }
+        if (hasRightAxis && xRangeLabel != null) {
+            Text(
+                text = "Time: $xRangeLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -794,8 +835,13 @@ private fun ChartScrubReadoutPill(
                         overflow = TextOverflow.Ellipsis,
                     )
                     evaluatedEntries.forEach { (s, eval) ->
-                        val valText =
-                            "%.1f%s".format(eval.y, if (s.unit.isNotEmpty()) " ${s.unit}" else "")
+                        val valText = buildString {
+                            if (evaluatedEntries.size > 1) {
+                                append(s.label)
+                                append(": ")
+                            }
+                            append("%.1f%s".format(eval.y, if (s.unit.isNotEmpty()) " ${s.unit}" else ""))
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),

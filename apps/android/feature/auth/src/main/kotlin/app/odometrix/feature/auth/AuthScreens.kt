@@ -648,7 +648,7 @@ fun ServerSetupScreen(
 @Composable
 fun LoginScreen(
     viewModel: AuthViewModel,
-    onChangeServer: () -> Unit,
+    onChangeServer: (() -> Unit)? = null,
     onOpenActivate: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsState()
@@ -691,18 +691,6 @@ fun LoginScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                title = {},
-                actions = {
-                    TextButton(onClick = onChangeServer) {
-                        Icon(Icons.Rounded.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Change server")
-                    }
-                },
-            )
-        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -710,7 +698,7 @@ fun LoginScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
@@ -720,15 +708,26 @@ fun LoginScreen(
                 RiviamigoBrandMark(size = 52.dp)
                 OdometrixWordmark(height = 22.dp)
             }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Step 1 of 3 · Account Sign-In",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { 0.33f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (setupRequired) "Initial Owner Setup" else "Welcome back",
+                    text = if (setupRequired) "Create Your Account" else "Welcome to Odometrix",
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = serverUrl,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Sign in to manage your vehicles, telemetry, and connected services.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

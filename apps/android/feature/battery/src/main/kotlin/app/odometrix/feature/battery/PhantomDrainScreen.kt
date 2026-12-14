@@ -472,7 +472,7 @@ fun LazyListScope.phantomDrainSectionItems(
         }
     }
 
-    // 4 Estimate KPI chips with semantic colors
+    // Unified single Hero Card + compact summary chips
     item(key = "phantom-kpis", contentType = "phantom-kpis") {
         val tokens = OdometrixTheme.tokens
         val drainToneColor = when {
@@ -487,42 +487,28 @@ fun LazyListScope.phantomDrainSectionItems(
             avgSleepPct >= 50.0 -> tokens.statusWarning
             else -> tokens.statusDanger
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SensorChipCard(
-                    label = "Idle Periods",
-                    value = ui.periods.size.toString(),
-                    iconName = "clock",
-                    seriesSlot = "series-02",
-                    modifier = Modifier.weight(1f),
+        val activeParked = ui.parkedEnergy?.samples?.firstOrNull { it.window == ui.selectedParkedWindow }
+        app.odometrix.core.designsystem.BentoHeroCard(
+            title = "Phantom Drain",
+            subtitle = "Average idle drain · ${ui.periods.size} period${if (ui.periods.size == 1) "" else "s"}",
+            value = avgDrainPerHr?.let { "${"%.2f".format(it)}%/h" } ?: UnitConverter.NO_DATA,
+            iconName = "trending-down",
+            valueColorOverride = drainToneColor,
+            secondaryStats = buildList {
+                add(app.odometrix.core.designsystem.BentoHeroStat("Energy Lost", UnitConverter.formatEnergy(totalLostKwh)))
+                add(app.odometrix.core.designsystem.BentoHeroStat("Periods", ui.periods.size.toString()))
+                add(
+                    app.odometrix.core.designsystem.BentoHeroStat(
+                        "Avg Sleep",
+                        avgSleepPct?.let { "${"%.0f".format(it)}%" } ?: UnitConverter.NO_DATA,
+                        valueColor = sleepToneColor,
+                    ),
                 )
-                SensorChipCard(
-                    label = "Avg Drain/hr",
-                    value = avgDrainPerHr?.let { "${"%.2f".format(it)}%/h" } ?: UnitConverter.NO_DATA,
-                    iconName = "trending-down",
-                    seriesSlot = "series-06",
-                    valueColorOverride = drainToneColor,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SensorChipCard(
-                    label = "Energy Lost",
-                    value = UnitConverter.formatEnergy(totalLostKwh),
-                    iconName = "zap",
-                    seriesSlot = "series-01",
-                    modifier = Modifier.weight(1f),
-                )
-                SensorChipCard(
-                    label = "Avg Sleep %",
-                    value = avgSleepPct?.let { "${"%.0f".format(it)}%" } ?: UnitConverter.NO_DATA,
-                    iconName = "moon",
-                    seriesSlot = "series-03",
-                    valueColorOverride = sleepToneColor,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+                activeParked?.totalKwh?.let { kwh ->
+                    add(app.odometrix.core.designsystem.BentoHeroStat("Parked", UnitConverter.formatEnergy(kwh)))
+                }
+            },
+        )
     }
 
     // Phantom drain trend chart
@@ -551,7 +537,7 @@ fun LazyListScope.phantomDrainSectionItems(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ExpressiveSectionHeader(
                         title = "Idle Drain Rate Trend",
-                        subtitle = "Per parked period",
+                        subtitle = "%/h per parked period",
                         leading = {
                             ExpressiveIconBadge(
                                 icon = Icons.AutoMirrored.Rounded.TrendingDown,
