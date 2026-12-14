@@ -62,8 +62,9 @@ jobs:
           workspaces: apps/api
           shared-key: odometrix-api
       - name: Install sqlx-cli
-        working-directory: apps/api
-        run: cargo install sqlx-cli --no-default-features --features postgres --locked
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: sqlx-cli
       - name: Run migrations on fresh DB
         working-directory: apps/api
         run: cargo sqlx migrate run
