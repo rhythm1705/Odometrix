@@ -8,14 +8,14 @@ slug: /getting-started/prerequisites/
 
 Odometrix runs as a small Docker Compose stack. A home server, NAS that supports Docker Compose, or always-on Linux machine is a good fit.
 
-The release stack pins PostgreSQL 18.7 with TimescaleDB 2.32.2, Redis 8.12, and immutable multi-architecture image digests. Operators do not need to install Node.js, pnpm, or Rust when using the published images.
+The Compose stack pins PostgreSQL 18 with TimescaleDB 2.32.2 (`timescale/timescaledb:2.32.2-pg18`) and Redis 8.12 (`redis:8.12.1-alpine`), and defaults the app image to `ghcr.io/rhythm1705/odometrix:latest` (configurable via `ODOMETRIX_IMAGE` / `ODOMETRIX_IMAGE_REGISTRY`, or built locally from source via `compose/docker-compose.build.yml`). Operators do not need to install Node.js, pnpm, or Rust when using a prebuilt image.
 
 ## What you need
 
 - Git and Docker Engine with Docker Compose v2 (`docker compose`).
-- A 64-bit Intel or AMD (`linux/amd64`) or ARM (`linux/arm64`) host. Docker pulls the matching image automatically, so ARM machines such as an Apple silicon Mac running a Linux VM or a 64-bit Raspberry Pi do not need to build from source. ARM images are published from the first release after 2026.12.0; earlier releases are `linux/amd64` only.
+- A 64-bit Intel or AMD (`linux/amd64`) or ARM (`linux/arm64`) host. This repository does not run an automated Raspberry Pi or `linux/arm64` container image publishing workflow; self-hosters on `linux/amd64` or `linux/arm64` can build locally from source with `compose/docker-compose.build.yml` (`compose/Dockerfile`), or deploy to Railway via `railway.toml` and `apps/api/Dockerfile.railway` with managed PostgreSQL 18 and Redis.
 - Enough persistent storage for PostgreSQL/TimescaleDB and backups. Start with at least 20 GB and leave room for your history to grow.
-- A modern browser and a Rivian account with a vehicle attached.
+- A modern browser and a supported vehicle source (Rivian, Tesla, Volvo, or BLE OBD-II / e-bike telemetry).
 - Permission for Docker to create and manage the named volumes used by a new
   installation. Existing bind-mount installations must retain read/write access
   to their configured database, Redis, backup, and cache paths.

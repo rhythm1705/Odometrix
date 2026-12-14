@@ -207,10 +207,10 @@ removed automatically; only a durable restore handoff retains its package.
 
 ## Release Images
 
-- Standard Compose pulls one public unified image from GitHub Container Registry; source builds use the explicit build overlay only.
-- Stable images use immutable Calendar Version tags and provenance attestations; `latest` is a moving convenience tag, not a reproducible deployment identifier.
-- Versioned container images are published only by intentional release workflows from validated `main` tags or the current `dev` pre-release candidate. The manually dispatched candidate workflow may also move the mutable `:dev` alias after it verifies the exact current upstream `dev` SHA; this alias is for development and test environments, not production release identity. Manual Candidate image dispatches may publish unversioned, commit-addressed build candidates; these are cache/release inputs, not releases. Stable and pre-release image tags and digests must be treated as release artifacts.
-- See the [release images runbook](./runbooks/release-images.md) for package visibility, tag protection, and recovery requirements.
+- Standard Compose pulls one unified image (`ghcr.io/rhythm1705/odometrix` by default in `compose/docker-compose.yml`); local source builds use the explicit `compose/docker-compose.build.yml` overlay (`compose/Dockerfile`).
+- Railway deployments build `apps/api/Dockerfile.railway` via `railway.toml`.
+- `.github/workflows/` does not currently run automated release-promotion or Raspberry Pi `linux/arm64` image publishing workflows; production deployments should pin an explicit `IMAGE_TAG` or digest-qualified `ODOMETRIX_IMAGE` rather than relying on `:latest`.
+- See the [release images runbook](./runbooks/release-images.md) for image verification and upgrade acceptance details.
 
 ## Production Checklist
 

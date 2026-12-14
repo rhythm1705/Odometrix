@@ -107,8 +107,6 @@ if (!catalogsOnly) {
     ['compose/Dockerfile', `node:${baseline.node}-alpine`],
     ['compose/Dockerfile', `pnpm@${baseline.pnpm}`],
     ['compose/Dockerfile', `postgres:${baseline.postgres}-trixie`],
-    ['apps/api/Dockerfile', `rust:${baseline.rust}-slim-trixie`],
-    ['apps/api/Dockerfile', `postgres:${baseline.postgres}-trixie`],
     ['compose/docker-compose.yml', `timescale/timescaledb:${baseline.timescaledb}`],
     ['compose/docker-compose.yml', `redis:${baseline.redis}`],
     ['compose/docker-compose.dev.yml', `timescale/timescaledb:${baseline.timescaledb}`],

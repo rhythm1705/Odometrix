@@ -46,8 +46,8 @@ placeholders, not defaults.
 node scripts/dev-harness.mjs \
   --package <verified-package-path> \
   --sha256 <64-hex-package-sha256> \
-  --baseline-image ghcr.io/bballdavis/riviamigo:<baseline-tag>@sha256:<baseline-digest> \
-  --dev-image ghcr.io/bballdavis/riviamigo:<dev-tag>@sha256:<dev-digest> \
+  --baseline-image ghcr.io/rhythm1705/odometrix:<baseline-tag>@sha256:<baseline-digest> \
+  --dev-image ghcr.io/rhythm1705/odometrix:<dev-tag>@sha256:<dev-digest> \
   --production-root <absolute-production-root> \
   --production-port <production-port> \
   --test-root <absolute-test-root> \

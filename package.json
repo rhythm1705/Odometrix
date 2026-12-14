@@ -46,7 +46,6 @@
     "verify:image": "node ./scripts/verify-release-image.mjs --platforms linux/amd64",
     "verify:release-image": "node ./scripts/verify-release-image.mjs",
     "compose:check": "node ./scripts/check-compose-contracts.mjs",
-    "release-workflows:check": "node ./scripts/check-release-workflows.mjs",
     "compose:render-check": "node ./scripts/validate-compose.mjs",
     "dashboards:sync-defaults": "node ./scripts/sync-dashboard-defaults.mjs",
     "charts:sync-defaults": "node ./scripts/sync-chart-defaults.mjs",

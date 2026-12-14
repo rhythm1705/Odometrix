@@ -1,6 +1,0 @@
-# Adds only the release identity on top of an already-tested candidate image.
-ARG BASE_IMAGE
-FROM ${BASE_IMAGE}
-ARG ODOMETRIX_BUILD_VERSION
-ENV ODOMETRIX_BUILD_VERSION=${ODOMETRIX_BUILD_VERSION}
-LABEL org.opencontainers.image.version=${ODOMETRIX_BUILD_VERSION}

@@ -173,15 +173,12 @@ Standard limits and the explicit operator exceptions are documented in
 [deployment runbook](./runbooks/secure-deployment.md) describes the gateway.
 
 Verification is performed against disposable PostgreSQL/TimescaleDB and Redis
-fixtures. The authenticated live stack was inspected through native MCP; its
-Compose change is prepared in `compose/review/riviamigo-prod-security.patch`
-and must be approved/applied through the production GitOps workflow. It removes
-the origin host port while preserving Traefik routing, moves Redis to 8.8.5,
-and adds Redis maxmemory with noeviction. Do not deploy this configuration before the updated application
-image and basemap cache maintenance are ready.
+fixtures. An earlier live-stack review also prepared a GitOps Compose hardening
+example (removing the origin host port in favor of Traefik routing, moving Redis
+to 8.8.5+, and adding Redis `maxmemory` with `noeviction`, which is now part of
+`compose/docker-compose.yml`).
 
-Run `node scripts/check-session-lock-browser.cjs` for the real multi-tab Web
-Locks and IndexedDB renewal checks. API integration coverage exercises complete
+API integration coverage exercises complete
 25,005-point metric responses, cursor cancellation, refresh replay, fail-closed
 accounts, WebSocket quotas/expiry/membership removal, verified enrollment races,
 and bounded inert history import. The ignored restore-agent security test uses
