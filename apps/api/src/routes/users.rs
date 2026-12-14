@@ -21,6 +21,7 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/admin/overview", get(admin_overview))
         .route("/admin/users", get(list_users))
         .route("/admin/vehicles", get(list_admin_vehicle_options))
         .route(
@@ -71,6 +72,32 @@ struct UpdateUserBody {
     email: Option<String>,
     role: Option<String>,
     is_disabled: Option<bool>,
+    plan_tier: Option<String>,
+    max_vehicles: Option<i32>,
+}
+
+fn validate_max_vehicles(value: i32) -> Result<i32, AppError> {
+    if (1..=1000).contains(&value) {
+        Ok(value)
+    } else {
+        Err(AppError::Validation(
+            "max_vehicles must be between 1 and 1000".into(),
+        ))
+    }
+}
+
+fn validate_plan_tier(value: &str) -> Result<String, AppError> {
+    let normalized = value.trim().to_ascii_lowercase();
+    if matches!(
+        normalized.as_str(),
+        "free" | "pro" | "fleet" | "self_hosted"
+    ) {
+        Ok(normalized)
+    } else {
+        Err(AppError::Validation(
+            "plan_tier must be one of: free, pro, fleet, self_hosted".into(),
+        ))
+    }
 }
 
 #[derive(Deserialize)]
@@ -93,7 +120,8 @@ async fn list_users(
     };
 
     let rows = sqlx::query(
-        "SELECT u.id, u.email, u.role, u.is_disabled, u.created_at, u.updated_at,
+        "SELECT u.id, u.email, u.role, u.is_disabled, u.plan_tier, u.max_vehicles,
+                u.signup_source, u.email_verified_at, u.created_at, u.updated_at,
                 COUNT(vm.vehicle_id)::INT AS vehicle_count
          FROM odometrix.users u
          LEFT JOIN odometrix.vehicle_memberships vm ON vm.user_id = u.id
@@ -113,6 +141,10 @@ async fn list_users(
                 "email": row.get::<String, _>("email"),
                 "role": row.get::<String, _>("role"),
                 "is_disabled": row.get::<bool, _>("is_disabled"),
+                "plan_tier": row.get::<String, _>("plan_tier"),
+                "max_vehicles": row.get::<i32, _>("max_vehicles"),
+                "signup_source": row.get::<String, _>("signup_source"),
+                "email_verified_at": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("email_verified_at"),
                 "vehicle_count": row.get::<i32, _>("vehicle_count"),
                 "created_at": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
                 "updated_at": row.get::<chrono::DateTime<chrono::Utc>, _>("updated_at"),
@@ -398,6 +430,12 @@ async fn update_user(
         .map(parse_role)
         .transpose()?
         .map(|role| role.as_str().to_string());
+    let plan_tier = body
+        .plan_tier
+        .as_deref()
+        .map(validate_plan_tier)
+        .transpose()?;
+    let max_vehicles = body.max_vehicles.map(validate_max_vehicles).transpose()?;
 
     let mut tx = state.pool.begin().await?;
     sqlx::query(
@@ -405,6 +443,8 @@ async fn update_user(
          SET email = COALESCE($2, email),
              role = COALESCE($3, role),
              is_disabled = COALESCE($4, is_disabled),
+             plan_tier = COALESCE($5, plan_tier),
+             max_vehicles = COALESCE($6, max_vehicles),
              updated_at = now()
          WHERE id = $1",
     )
@@ -412,6 +452,8 @@ async fn update_user(
     .bind(email)
     .bind(role_str)
     .bind(body.is_disabled)
+    .bind(plan_tier)
+    .bind(max_vehicles)
     .execute(&mut *tx)
     .await?;
     if body.is_disabled == Some(true) {
@@ -817,4 +859,102 @@ fn support_audit(pool: sqlx::PgPool, event: &'static str, user_id: Option<Uuid>,
             tracing::error!(error = %error, event, "admin audit record failed");
         }
     });
+}
+
+async fn admin_overview(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+
+    let (total_users, active_users, disabled_users): (i64, i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*),
+                COUNT(*) FILTER (WHERE NOT is_disabled),
+                COUNT(*) FILTER (WHERE is_disabled)
+         FROM odometrix.users",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let total_vehicles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM odometrix.vehicles")
+        .fetch_one(&state.pool)
+        .await?;
+
+    let provider_rows = sqlx::query(
+        "SELECT provider, COUNT(*)::BIGINT AS count
+         FROM odometrix.vehicles
+         GROUP BY provider
+         ORDER BY count DESC, provider ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let vehicles_by_provider: Vec<serde_json::Value> = provider_rows
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "provider": row.get::<String, _>("provider"),
+                "count": row.get::<i64, _>("count"),
+            })
+        })
+        .collect();
+
+    let saas_open_signup: bool = sqlx::query_scalar(
+        "SELECT saas_open_signup FROM odometrix.authentication_settings WHERE id = TRUE",
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .unwrap_or(false);
+
+    let audit_rows = sqlx::query(
+        "SELECT event_type, user_id, detail, created_at
+         FROM odometrix.security_events
+         ORDER BY created_at DESC
+         LIMIT 20",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let recent_audit_events: Vec<serde_json::Value> = audit_rows
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "event": row.get::<String, _>("event_type"),
+                "actor_user_id": row.get::<Option<Uuid>, _>("user_id"),
+                "target": row.get::<Option<String>, _>("detail"),
+                "outcome": "recorded",
+                "created_at": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
+            })
+        })
+        .collect();
+
+    Ok(Json(serde_json::json!({
+        "total_users": total_users,
+        "active_users": active_users,
+        "disabled_users": disabled_users,
+        "total_vehicles": total_vehicles,
+        "vehicles_by_provider": vehicles_by_provider,
+        "saas_open_signup": saas_open_signup,
+        "recent_audit_events": recent_audit_events,
+    })))
+}
+
+#[cfg(test)]
+mod quota_tests {
+    use super::{validate_max_vehicles, validate_plan_tier};
+
+    #[test]
+    fn validates_max_vehicles_bounds() {
+        assert_eq!(validate_max_vehicles(1).unwrap(), 1);
+        assert_eq!(validate_max_vehicles(1000).unwrap(), 1000);
+        assert!(validate_max_vehicles(0).is_err());
+        assert!(validate_max_vehicles(1001).is_err());
+    }
+
+    #[test]
+    fn validates_plan_tiers() {
+        assert_eq!(validate_plan_tier("Free").unwrap(), "free");
+        assert_eq!(validate_plan_tier("PRO").unwrap(), "pro");
+        assert_eq!(validate_plan_tier("fleet").unwrap(), "fleet");
+        assert_eq!(validate_plan_tier("self_hosted").unwrap(), "self_hosted");
+        assert!(validate_plan_tier("enterprise_invalid").is_err());
+    }
 }
