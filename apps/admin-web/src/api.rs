@@ -320,3 +320,17 @@ pub async fn fetch_import_jobs(base: &str, token: &str) -> Result<Vec<ImportJobI
     let data: ImportJobsResponse = resp.json().await.map_err(|e| e.to_string())?;
     Ok(data.jobs)
 }
+
+pub async fn init_docs_session(base: &str, token: &str) -> Result<(), String> {
+    let url = format!("{base}/v1/admin/docs-session");
+    let resp = Request::post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .credentials(web_sys::RequestCredentials::Include)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Docs auth failed (HTTP {})", resp.status()));
+    }
+    Ok(())
+}

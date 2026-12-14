@@ -167,6 +167,15 @@ textarea {
   margin-top: 12px;
 }
 
+.docs-frame {
+  width: 100%;
+  height: calc(100vh - 140px);
+  min-height: 520px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #ffffff;
+}
+
 .btn {
   background: var(--accent);
   color: #111827;

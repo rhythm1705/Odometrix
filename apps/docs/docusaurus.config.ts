@@ -8,7 +8,7 @@ const config: Config = {
   tagline: 'Multi-vehicle, self-hosted telemetry for EV, ICE, hybrid, and PHEV.',
   favicon: 'favicon.svg',
   url: 'https://odometrix.app',
-  baseUrl: '/',
+  baseUrl: process.env.ODOMETRIX_DOCS_BASE_URL ?? '/',
   organizationName: 'rhythm1705',
   projectName: 'Odometrix',
   trailingSlash: true,
@@ -33,7 +33,7 @@ const config: Config = {
       {
         docs: {
           path: '../../docs',
-          routeBasePath: 'docs',
+          routeBasePath: process.env.ODOMETRIX_DOCS_ROUTE_BASE_PATH ?? 'docs',
           sidebarPath: './sidebars.ts',
           sidebarCollapsible: true,
           sidebarCollapsed: false,

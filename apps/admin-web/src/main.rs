@@ -113,7 +113,7 @@ fn App() -> impl IntoView {
                                 AdminTab::Users => view! { <UsersView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Auth => view! { <AuthSettingsView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Import => view! { <ImportView base=base.clone() token=tok.clone() /> }.into_any(),
-                                AdminTab::Docs => view! { <DocsView /> }.into_any(),
+                                AdminTab::Docs => view! { <DocsView base=base.clone() token=tok.clone() /> }.into_any(),
                             }}
                         </main>
                     </div>
@@ -584,15 +584,40 @@ fn ImportView(base: String, token: String) -> impl IntoView {
 }
 
 #[component]
-fn DocsView() -> impl IntoView {
-    let railway_doc = include_str!("../../../docs/guides/railway-deployment.md");
+fn DocsView(base: String, token: String) -> impl IntoView {
+    let (ready, set_ready) = signal(false);
+    let (err, set_err) = signal::<Option<String>>(None);
+    let docs_url = format!("{base}/docs/");
+
+    {
+        let b = base.clone();
+        let t = token.clone();
+        spawn_local(async move {
+            match api::init_docs_session(&b, &t).await {
+                Ok(()) => set_ready.set(true),
+                Err(e) => set_err.set(Some(e)),
+            }
+        });
+    }
+
     view! {
         <div>
-            <h2>"Documentation"</h2>
-            <div class="card">
-                <div class="stat-label">"Railway Deployment, Admin Console & Riviamigo Import"</div>
-                <pre class="doc-pre">{railway_doc}</pre>
+            <div class="row-inline" style="justify-content: space-between; margin-bottom: 12px;">
+                <h2 style="margin: 0;">"Documentation (Admin-Only)"</h2>
+                <a class="btn" style="margin-top: 0; text-decoration: none;" href=docs_url.clone() target="_blank" rel="noopener">
+                    "Open Full Docs in New Tab"
+                </a>
             </div>
+            {move || err.get().map(|e| view! { <div class="alert err">{e}</div> })}
+            {move || if ready.get() {
+                view! {
+                    <iframe class="docs-frame" src=docs_url.clone() title="Odometrix Documentation"></iframe>
+                }.into_any()
+            } else {
+                view! {
+                    <div class="card"><div class="stat-label">"Authenticating admin docs session..."</div></div>
+                }.into_any()
+            }}
         </div>
     }
 }

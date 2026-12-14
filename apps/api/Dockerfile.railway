@@ -27,6 +27,7 @@ RUN npm install --global pnpm@12.26.0
 WORKDIR /build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
+COPY apps/docs/package.json apps/docs/
 COPY packages/config/package.json packages/config/
 COPY packages/dashboards/package.json packages/dashboards/
 COPY packages/hooks/package.json packages/hooks/
@@ -36,6 +37,8 @@ COPY packages/ui/package.json packages/ui/
 RUN pnpm config set allowUnusedPatches true --location project \
     && pnpm install --frozen-lockfile
 COPY apps/web/ apps/web/
+COPY apps/docs/ apps/docs/
+COPY docs/ docs/
 COPY packages/config/ packages/config/
 COPY packages/dashboards/ packages/dashboards/
 COPY packages/hooks/ packages/hooks/
@@ -44,7 +47,8 @@ COPY packages/types/ packages/types/
 COPY packages/ui/ packages/ui/
 ARG VITE_PWA_DISABLED=false
 ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
-RUN pnpm --filter @odometrix/web build
+RUN pnpm --filter @odometrix/web build \
+    && ODOMETRIX_DOCS_BASE_URL=/docs/ ODOMETRIX_DOCS_ROUTE_BASE_PATH=/ pnpm --filter @odometrix/docs build
 
 FROM debian:trixie-slim AS runtime
 RUN apt-get update \
@@ -59,6 +63,7 @@ WORKDIR /app
 COPY --chown=1001:1001 --from=builder /build/apps/api/target/container/odometrix-api /usr/local/bin/odometrix-api
 COPY --chown=1001:1001 --from=builder /build/apps/api/migrations ./migrations
 COPY --chown=1001:1001 --from=web-builder /build/apps/web/dist ./dist
+COPY --chown=1001:1001 --from=web-builder /build/apps/docs/build ./docs-dist
 
 ENV TZ=UTC \
     PORT=3001 \
@@ -66,6 +71,7 @@ ENV TZ=UTC \
     ODOMETRIX_BIND_ADDRESS=0.0.0.0 \
     ALLOW_PUBLIC_ORIGIN_BIND=true \
     ODOMETRIX_WEB_DIST_DIR=/app/dist \
+    ODOMETRIX_DOCS_DIST_DIR=/app/docs-dist \
     XDG_CACHE_HOME=/data/cache \
     RUST_LOG=odometrix_api=info,tower_http=info
 
