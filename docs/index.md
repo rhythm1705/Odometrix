@@ -26,6 +26,7 @@ Odometrix's repository documentation is the source of truth for the application,
 
 | Need | Start here |
 |---|---|
+| Deploy Odometrix to Railway & use the Admin Dashboard | [Railway & Admin Console](./guides/railway-deployment.md) |
 | See what Odometrix currently supports | [Features](./guides/features.md) |
 | Understand privacy and external requests | [Privacy](./privacy.md) |
 | Review deployment security | [Security](./security.md) |

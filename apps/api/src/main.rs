@@ -169,7 +169,25 @@ async fn run() -> anyhow::Result<()> {
     );
     tracing::info!("background tasks started");
 
+    let docs_state = state.clone();
     let mut app = routes::build_router(state);
+    if let Ok(docs_dir) = std::env::var("ODOMETRIX_DOCS_DIST_DIR") {
+        let docs_path = std::path::PathBuf::from(&docs_dir);
+        if docs_path.is_dir() {
+            tracing::info!(dir = %docs_path.display(), "serving admin-protected docs at /docs");
+            let docs_service = tower_http::services::ServeDir::new(&docs_path)
+                .append_index_html_on_directories(true);
+            let docs_router = axum::Router::new().fallback_service(docs_service).layer(
+                axum::middleware::from_fn_with_state(docs_state, require_admin_docs_auth),
+            );
+            app = app.nest("/docs", docs_router);
+        } else {
+            tracing::warn!(
+                dir = %docs_path.display(),
+                "ODOMETRIX_DOCS_DIST_DIR is set but directory was not found; skipping /docs"
+            );
+        }
+    }
     if let Ok(web_dir) = std::env::var("ODOMETRIX_WEB_DIST_DIR") {
         let web_dir = std::path::PathBuf::from(web_dir);
         let index_file = web_dir.join("index.html");
@@ -207,6 +225,66 @@ async fn run() -> anyhow::Result<()> {
         signal = logging::shutdown_signal() => tracing::info!(signal, "shutdown signal received; stopping"),
     }
     Ok(())
+}
+
+fn extract_docs_token(headers: &axum::http::HeaderMap) -> Option<String> {
+    if let Some(auth) = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(bearer) = auth.strip_prefix("Bearer ").map(str::trim) {
+            if !bearer.is_empty() {
+                return Some(bearer.to_owned());
+            }
+        }
+    }
+    headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|cookies| {
+            cookies
+                .split(';')
+                .find_map(|part| part.trim().strip_prefix("odometrix_docs_token="))
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        })
+}
+
+async fn require_admin_docs_auth(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, http::StatusCode> {
+    let token = extract_docs_token(req.headers()).ok_or(http::StatusCode::UNAUTHORIZED)?;
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+    validation.set_issuer(&["odometrix.app"]);
+    let claims = jsonwebtoken::decode::<odometrix_api::middleware::auth::Claims>(
+        &token,
+        &state.jwt_keys.decoding,
+        &validation,
+    )
+    .map_err(|_| http::StatusCode::UNAUTHORIZED)?
+    .claims;
+
+    let row: Option<(String, bool)> =
+        sqlx::query_as("SELECT role, is_disabled FROM odometrix.users WHERE id = $1")
+            .bind(claims.sub)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(|_| http::StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    match row {
+        Some((role, false)) if matches!(role.as_str(), "admin" | "super_user") => {}
+        _ => return Err(http::StatusCode::FORBIDDEN),
+    }
+
+    let mut response = next.run(req).await;
+    response.headers_mut().insert(
+        http::header::X_FRAME_OPTIONS,
+        http::HeaderValue::from_static("SAMEORIGIN"),
+    );
+    Ok(response)
 }
 
 /// Brings the TimescaleDB extension up to the server's version before any

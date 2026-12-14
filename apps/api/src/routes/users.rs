@@ -22,6 +22,10 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/overview", get(admin_overview))
+        .route(
+            "/admin/docs-session",
+            post(create_admin_docs_session).delete(clear_admin_docs_session),
+        )
         .route("/admin/users", get(list_users))
         .route("/admin/vehicles", get(list_admin_vehicle_options))
         .route(
@@ -1045,6 +1049,55 @@ async fn list_user_imports(
         .collect();
 
     Ok(Json(serde_json::json!({ "jobs": jobs })))
+}
+
+async fn create_admin_docs_session(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<axum::response::Response, AppError> {
+    use axum::http::header::SET_COOKIE;
+    use axum::response::IntoResponse;
+
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    let token = crate::middleware::auth::issue_session_access_token(
+        auth.user_id,
+        None,
+        None,
+        &state.jwt_keys,
+    )?;
+    let secure = if state.config.allows_insecure_refresh_cookies() {
+        ""
+    } else {
+        "; Secure"
+    };
+    let cookie = format!(
+        "odometrix_docs_token={token}; HttpOnly{secure}; SameSite=Lax; Path=/docs; Max-Age=900"
+    );
+    Ok((
+        [(SET_COOKIE, cookie)],
+        Json(serde_json::json!({ "ok": true, "docs_url": "/docs/" })),
+    )
+        .into_response())
+}
+
+async fn clear_admin_docs_session(
+    State(state): State<AppState>,
+) -> Result<axum::response::Response, AppError> {
+    use axum::http::header::SET_COOKIE;
+    use axum::response::IntoResponse;
+
+    let secure = if state.config.allows_insecure_refresh_cookies() {
+        ""
+    } else {
+        "; Secure"
+    };
+    let cookie =
+        format!("odometrix_docs_token=; HttpOnly{secure}; SameSite=Lax; Path=/docs; Max-Age=0");
+    Ok((
+        [(SET_COOKIE, cookie)],
+        Json(serde_json::json!({ "ok": true })),
+    )
+        .into_response())
 }
 
 #[cfg(test)]
