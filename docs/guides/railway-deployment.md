@@ -8,7 +8,7 @@ sidebar_label: Railway & Admin Console
 
 Odometrix runs natively on **Railway** using plain **PostgreSQL 18** (no TimescaleDB extension required) and **Redis**, paired with:
 
-- **End-user mobile clients:** Native **Android** app (and upcoming **iOS** app) supporting Email + Google Sign-In.
+- **End-user mobile clients:** Native **Android** app (and upcoming **iOS** app) supporting Email + Password authentication.
 - **Admin-only web console (`apps/admin-web`):** A responsive Rust + Leptos WebAssembly dashboard designed for both desktop and phone browsers.
 
 ## 1. Railway Services & Environment Variables
@@ -48,7 +48,7 @@ When deploying to a fresh PostgreSQL database:
 
 - **Overview:** Total/active users, vehicles by provider (`rivian`, `tesla`, `volvo`, `ble_obd2`, `ble_ebike`), signup status, and recent security events.
 - **Users & Quotas:** Search accounts, inspect vehicle usage vs. `max_vehicles` quota, and enable/disable users.
-- **Auth & Google:** Toggle open mobile email sign-up (`saas_open_signup`), email verification requirement, and Google OAuth web + native mobile client IDs.
+- **Auth & Signup:** Toggle open mobile email sign-up (`saas_open_signup`), email verification requirement, and check SMTP status.
 - **Riviamigo Import:** Import a self-hosted Raspberry Pi Riviamigo export into a single SaaS user account without affecting other tenants.
 
 ## 4. Importing Self-Hosted Riviamigo Data

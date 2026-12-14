@@ -97,7 +97,6 @@ pub struct AdminOverviewResponse {
     pub total_vehicles: i64,
     pub vehicles_by_provider: Vec<ProviderCount>,
     pub saas_open_signup: bool,
-    pub google_enabled: bool,
     pub recent_audit_events: Vec<AuditEventItem>,
 }
 
@@ -133,12 +132,6 @@ pub struct UpdateUserRequest {
 pub struct SaasAuthSettings {
     pub saas_open_signup: bool,
     pub email_verification_required: bool,
-    pub google_enabled: bool,
-    pub google_client_id: Option<String>,
-    pub google_native_client_ids: Vec<String>,
-    pub google_client_secret_configured: bool,
-    pub google_auto_signup: bool,
-    pub google_auto_link_verified_email: bool,
     pub smtp_configured: bool,
 }
 
@@ -146,11 +139,6 @@ pub struct SaasAuthSettings {
 pub struct UpdateSaasAuthRequest {
     pub saas_open_signup: bool,
     pub email_verification_required: bool,
-    pub google_enabled: bool,
-    pub google_client_id: Option<String>,
-    pub google_native_client_ids: Vec<String>,
-    pub google_auto_signup: bool,
-    pub google_auto_link_verified_email: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

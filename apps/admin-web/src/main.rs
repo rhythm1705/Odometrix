@@ -93,7 +93,7 @@ fn App() -> impl IntoView {
                             <button
                                 class=move || if tab.get() == AdminTab::Auth { "nav-btn active" } else { "nav-btn" }
                                 on:click=move |_| set_tab.set(AdminTab::Auth)
-                            >"Auth & Google"</button>
+                            >"Auth & Signup"</button>
                             <button
                                 class=move || if tab.get() == AdminTab::Import { "nav-btn active" } else { "nav-btn" }
                                 on:click=move |_| set_tab.set(AdminTab::Import)
@@ -234,9 +234,9 @@ fn OverviewView(base: String, token: String) -> impl IntoView {
                             <div class="stat-value">{ov.total_vehicles}</div>
                         </div>
                         <div class="card">
-                            <div class="stat-label">"Open Signup / Google"</div>
+                            <div class="stat-label">"Mobile Email Sign-Up"</div>
                             <div class="stat-value" style="font-size: 1.1rem; margin-top: 10px;">
-                                {format!("{} / {}", if ov.saas_open_signup { "Open" } else { "Invite" }, if ov.google_enabled { "Google On" } else { "Google Off" })}
+                                {if ov.saas_open_signup { "Open" } else { "Invite Only" }}
                             </div>
                         </div>
                     </div>
@@ -403,11 +403,6 @@ fn UsersView(base: String, token: String) -> impl IntoView {
 fn AuthSettingsView(base: String, token: String) -> impl IntoView {
     let (open_signup, set_open_signup) = signal(false);
     let (verify_required, set_verify_required) = signal(false);
-    let (google_enabled, set_google_enabled) = signal(false);
-    let (google_client_id, set_google_client_id) = signal(String::new());
-    let (google_native_ids, set_google_native_ids) = signal(String::new());
-    let (google_auto_signup, set_google_auto_signup) = signal(true);
-    let (google_auto_link, set_google_auto_link) = signal(true);
     let (smtp_ok, set_smtp_ok) = signal(false);
     let (status, set_status) = signal::<Option<String>>(None);
 
@@ -419,11 +414,6 @@ fn AuthSettingsView(base: String, token: String) -> impl IntoView {
                 Ok(s) => {
                     set_open_signup.set(s.saas_open_signup);
                     set_verify_required.set(s.email_verification_required);
-                    set_google_enabled.set(s.google_enabled);
-                    set_google_client_id.set(s.google_client_id.unwrap_or_default());
-                    set_google_native_ids.set(s.google_native_client_ids.join(", "));
-                    set_google_auto_signup.set(s.google_auto_signup);
-                    set_google_auto_link.set(s.google_auto_link_verified_email);
                     set_smtp_ok.set(s.smtp_configured);
                 }
                 Err(e) => set_status.set(Some(e)),
@@ -435,21 +425,9 @@ fn AuthSettingsView(base: String, token: String) -> impl IntoView {
         ev.prevent_default();
         let b = base.clone();
         let t = token.clone();
-        let cid = google_client_id.get_untracked().trim().to_owned();
-        let native_ids: Vec<String> = google_native_ids
-            .get_untracked()
-            .split(',')
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .collect();
         let req = api::UpdateSaasAuthRequest {
             saas_open_signup: open_signup.get_untracked(),
             email_verification_required: verify_required.get_untracked(),
-            google_enabled: google_enabled.get_untracked(),
-            google_client_id: (!cid.is_empty()).then_some(cid),
-            google_native_client_ids: native_ids,
-            google_auto_signup: google_auto_signup.get_untracked(),
-            google_auto_link_verified_email: google_auto_link.get_untracked(),
         };
         spawn_local(async move {
             match api::save_saas_auth(&b, &t, &req).await {
@@ -461,7 +439,7 @@ fn AuthSettingsView(base: String, token: String) -> impl IntoView {
 
     view! {
         <form class="card" on:submit=on_save>
-            <h2 style="margin-top: 0;">"SaaS Auth & Google OAuth"</h2>
+            <h2 style="margin-top: 0;">"SaaS Auth & Email Signup"</h2>
             {move || status.get().map(|m| view! { <div class="alert ok">{m}</div> })}
             <div style="margin-bottom: 12px;">
                 <span class="badge">
@@ -475,22 +453,6 @@ fn AuthSettingsView(base: String, token: String) -> impl IntoView {
             <div class="checkbox-row">
                 <input type="checkbox" prop:checked=move || verify_required.get() on:change=move |ev| set_verify_required.set(event_target_checked(&ev)) />
                 <span>"Require email verification"</span>
-            </div>
-            <div class="checkbox-row">
-                <input type="checkbox" prop:checked=move || google_enabled.get() on:change=move |ev| set_google_enabled.set(event_target_checked(&ev)) />
-                <span>"Enable Google Sign-In"</span>
-            </div>
-            <label>"Google Web / Server Client ID"</label>
-            <input type="text" prop:value=move || google_client_id.get() on:input=move |ev| set_google_client_id.set(event_target_value(&ev)) />
-            <label>"Google Native Mobile Client IDs (comma-separated)"</label>
-            <input type="text" prop:value=move || google_native_ids.get() on:input=move |ev| set_google_native_ids.set(event_target_value(&ev)) />
-            <div class="checkbox-row">
-                <input type="checkbox" prop:checked=move || google_auto_signup.get() on:change=move |ev| set_google_auto_signup.set(event_target_checked(&ev)) />
-                <span>"Auto-provision new users on Google Sign-In"</span>
-            </div>
-            <div class="checkbox-row">
-                <input type="checkbox" prop:checked=move || google_auto_link.get() on:change=move |ev| set_google_auto_link.set(event_target_checked(&ev)) />
-                <span>"Auto-link verified email to existing account"</span>
             </div>
             <button class="btn" type="submit">"Save Settings"</button>
         </form>
