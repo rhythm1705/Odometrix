@@ -1737,38 +1737,9 @@ mod tests {
         let config = crate::config::Config {
             database_url: database_url.clone(),
             redis_url: "redis://127.0.0.1/".into(),
-            jwt_secret: None,
-            jwt_public_key: None,
-            age_encryption_key: None,
-            port: 3001,
             allowed_origins: vec!["http://localhost:3000".into()],
-            s3_endpoint: None,
-            s3_access_key: None,
-            s3_secret_key: None,
-            backup_artifact_dir: std::env::temp_dir()
-                .join("riviamigo-route-test-backups")
-                .to_string_lossy()
-                .into_owned(),
-            vehicle_image_cache_dir: std::env::temp_dir()
-                .join("riviamigo-route-test-vehicle-images")
-                .to_string_lossy()
-                .into_owned(),
-            backup_driver: "pg_dump".into(),
-            backup_poll_interval_seconds: 60,
-            restore_agent_url: "http://127.0.0.1:3002".into(),
-            restore_agent_key_file: "/backups/.restore-agent-key".into(),
-            recovery: crate::config::RecoveryConfig::default(),
-            origin_bind: crate::config::OriginBindConfig::default(),
-            security: Default::default(),
-            rivian_ws_reconnect_initial_seconds: 10,
-            rivian_ws_reconnect_max_seconds: 900,
-            rivian_raw_event_retention_days: 7,
-            rivian_persist_raw_events: true,
-            rivian_suppress_duplicate_telemetry: true,
             odometrix_env: None,
-            cookie_insecure: None,
-            allow_insecure_lan_http_auth: false,
-            rate_limit: crate::config::RateLimitConfig::default(),
+            ..crate::config::Config::test_default()
         };
 
         let state = AppState {

@@ -24,4 +24,5 @@ export {
   vehicleClient,
 } from './api/clients';
 export { transport as api } from './api/transport';
+export { providerClient } from './api/providerClient';
 export { themeClient } from './api/themeClient';

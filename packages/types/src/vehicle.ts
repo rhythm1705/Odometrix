@@ -36,7 +36,14 @@ export interface LatLng {
 export interface Vehicle {
   id: string;
   user_id: string;
-  rivian_vehicle_id: string;
+  rivian_vehicle_id: string | null;
+  provider?: import('./providers').VehicleProvider;
+  provider_vehicle_id?: string | null;
+  vehicle_type?: import('./providers').VehicleType;
+  powertrain?: import('./providers').VehiclePowertrain;
+  connection_mode?: import('./providers').VehicleConnectionMode;
+  capabilities?: import('./providers').VehicleCapabilityMatrix;
+  connection_status?: string | null;
   is_demo: boolean;
   vin: string | null;
   model: string;

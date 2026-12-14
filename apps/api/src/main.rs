@@ -126,6 +126,8 @@ async fn run() -> anyhow::Result<()> {
         .await
         .context("initialising ingestion capture")?;
 
+    maybe_start_embedded_oem_dev_api(&config).await;
+
     let supervisor =
         ingestion::start_workers(pool.clone(), redis.clone(), age_key.clone(), config.clone())
             .await
@@ -407,4 +409,62 @@ async fn update_timescale_extension(database_url: &str) {
             "timescaledb extension update failed; continuing on the installed version"
         ),
     }
+}
+
+/// Starts the in-process OEM Dev API emulator on loopback when explicitly
+/// enabled via `OEM_DEV_API_AUTOSTART=true` in a non-production environment.
+async fn maybe_start_embedded_oem_dev_api(config: &Config) {
+    if !config.oem_providers.oem_dev_api_autostart {
+        return;
+    }
+    let Some(base_url) = config.effective_oem_dev_api_base_url() else {
+        tracing::warn!(
+            "OEM_DEV_API_AUTOSTART is ignored because OEM_DEV_API_BASE_URL is unset or ODOMETRIX_ENV=production"
+        );
+        return;
+    };
+    let Ok(parsed) = url::Url::parse(base_url) else {
+        tracing::warn!(
+            base_url,
+            "invalid OEM_DEV_API_BASE_URL for embedded autostart"
+        );
+        return;
+    };
+    let port = parsed.port_or_known_default().unwrap_or(3010);
+    let ip: std::net::IpAddr = match parsed.host_str() {
+        Some("127.0.0.1") | Some("localhost") => std::net::Ipv4Addr::LOCALHOST.into(),
+        Some("::1") | Some("[::1]") => std::net::Ipv6Addr::LOCALHOST.into(),
+        other => {
+            tracing::warn!(
+                host = ?other,
+                "OEM_DEV_API_AUTOSTART only binds loopback hosts (127.0.0.1, localhost, ::1)"
+            );
+            return;
+        }
+    };
+    let addr = SocketAddr::new(ip, port);
+    let listener = match TcpListener::bind(addr).await {
+        Ok(l) => l,
+        Err(error) => {
+            tracing::warn!(%addr, error = %error, "embedded OEM dev API bind failed; continuing");
+            return;
+        }
+    };
+    let state = odometrix_api::oem_dev_api::OemDevState::new();
+    let tick_state = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+        loop {
+            interval.tick().await;
+            let _ = tick_state.step_seconds(2.0).await;
+        }
+    });
+    tokio::spawn(async move {
+        if let Err(error) =
+            axum::serve(listener, odometrix_api::oem_dev_api::build_router(state)).await
+        {
+            tracing::error!(error = %error, "embedded OEM dev API server exited");
+        }
+    });
+    tracing::info!(%addr, "embedded OEM dev API emulator listening");
 }

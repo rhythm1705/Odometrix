@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, notifyVehicleCredentialsRefreshed, queryKeys, useAuth, useVehicles } from '@odometrix/hooks';
-import type { ConnectedRivianVehicle, ConnectResult } from '@odometrix/types';
+import { api, notifyVehicleCredentialsRefreshed, providerClient, queryKeys, useAuth, useVehicles } from '@odometrix/hooks';
+import type { ConnectedRivianVehicle, ConnectResult, ProviderCapabilitiesResponse } from '@odometrix/types';
 import { PageLayout, Button, Input, Card } from '@odometrix/ui/primitives';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { ConnectedVehicleSuccess } from '../../components/connect/ConnectedVehicleSuccess';
 import { connectErrorMessage } from '../../components/connect/connectError';
 import { emitAuthError } from '../../components/feedback/toast';
 import { Car, Check, KeyRound, ShieldCheck, Zap } from 'lucide-react';
+import { ConnectTeslaForm } from './ConnectTeslaForm';
+import { ConnectVolvoForm } from './ConnectVolvoForm';
+
+type ConnectProvider = 'rivian' | 'tesla' | 'volvo';
 
 export function ConnectContent() {
   const navigate = useNavigate();
@@ -18,6 +22,12 @@ export function ConnectContent() {
   const { data: connectedVehicles } = useVehicles();
   const refreshVehicleId = search.mode === 'refresh' ? search.vehicle_id : undefined;
   const refreshVehicle = connectedVehicles?.find((vehicle) => vehicle.id === refreshVehicleId);
+  const initialProvider: ConnectProvider =
+    (refreshVehicle?.provider === 'tesla' || refreshVehicle?.provider === 'volvo')
+      ? refreshVehicle.provider
+      : search.provider ?? 'rivian';
+  const [selectedProvider, setSelectedProvider] = useState<ConnectProvider>(initialProvider);
+  const [capabilities, setCapabilities] = useState<ProviderCapabilitiesResponse | undefined>(undefined);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -27,10 +37,40 @@ export function ConnectContent() {
   const [successVehicleId, setSuccessVehicleId] = useState('');
   const [successWaitingMessage, setSuccessWaitingMessage] = useState<string | null>(null);
   const currentStep = successVehicleName ? 2 : loading ? 1 : 0;
+
+  useEffect(() => {
+    if (typeof providerClient?.getCapabilities !== 'function') return;
+    providerClient.getCapabilities().then(setCapabilities).catch(() => {});
+  }, []);
+
   const reportError = (message: string) => {
     setError(message);
-    emitAuthError('Rivian connection failed', message);
+    const title =
+      selectedProvider === 'tesla'
+        ? 'Tesla connection failed'
+        : selectedProvider === 'volvo'
+          ? 'Volvo connection failed'
+          : 'Rivian connection failed';
+    emitAuthError(title, message);
   };
+
+  async function handleCloudProviderSuccess(
+    vehicleId: string,
+    displayName: string,
+    waitingMessage: string | null,
+  ) {
+    setDefaultVehicleId(vehicleId);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.status(vehicleId) }),
+    ]);
+    if (refreshVehicleId) {
+      notifyVehicleCredentialsRefreshed(vehicleId);
+    }
+    setSuccessVehicleId(vehicleId);
+    setSuccessVehicleName(displayName);
+    setSuccessWaitingMessage(waitingMessage);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,14 +104,15 @@ export function ConnectContent() {
         reportError('Choose an existing vehicle before refreshing Rivian credentials.');
         return;
       }
-      const matchingVehicle = result.vehicles.find(
-        (vehicle) => vehicle.id === refreshVehicle.rivian_vehicle_id
-      );
-      if (!matchingVehicle) {
+      const rivianVehicleId = refreshVehicle.rivian_vehicle_id;
+      const matchingVehicle = rivianVehicleId
+        ? result.vehicles.find((vehicle) => vehicle.id === rivianVehicleId)
+        : undefined;
+      if (!rivianVehicleId || !matchingVehicle) {
         reportError('That Rivian account does not include this vehicle.');
         return;
       }
-      const refreshed = await api.refreshVehicleCredentials(refreshVehicleId, refreshVehicle.rivian_vehicle_id);
+      const refreshed = await api.refreshVehicleCredentials(refreshVehicleId, rivianVehicleId);
       setDefaultVehicleId(refreshVehicleId);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all }),
@@ -144,12 +185,64 @@ export function ConnectContent() {
           <Card padding="lg" className="shadow-lg">
             <ConnectProgress currentStep={currentStep} />
 
+            {!successVehicleName && !vehicles.length && (
+              <div
+                role="tablist"
+                aria-label="Vehicle manufacturer"
+                className="mt-6 grid grid-cols-3 gap-2 rounded-lg border border-border bg-bg-elevated/50 p-1"
+              >
+                {(['rivian', 'tesla', 'volvo'] as const).map((provider) => {
+                  const active = selectedProvider === provider;
+                  const disabled = Boolean(refreshVehicleId && initialProvider !== provider);
+                  const label = provider === 'rivian' ? 'Rivian' : provider === 'tesla' ? 'Tesla' : 'Volvo';
+                  return (
+                    <button
+                      key={provider}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      disabled={disabled}
+                      onClick={() => {
+                        setSelectedProvider(provider);
+                        setError('');
+                      }}
+                      className={`rounded-md px-3 py-2 text-xs font-medium transition sm:text-sm ${
+                        active
+                          ? 'bg-accent text-fg-on-accent shadow-sm'
+                          : 'text-fg-secondary hover:text-fg'
+                      } disabled:cursor-not-allowed disabled:opacity-40`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {successVehicleName ? (
               <ConnectedVehicleSuccess
                 vehicleId={successVehicleId}
                 vehicleName={successVehicleName}
                 initialWaitingMessage={successWaitingMessage}
                 onOpenDashboard={() => navigate({ to: refreshVehicle ? '/settings' : '/' })}
+              />
+            ) : selectedProvider === 'tesla' ? (
+              <ConnectTeslaForm
+                capabilities={capabilities}
+                initialSessionId={search.connect_session_id}
+                refreshVehicleId={refreshVehicleId}
+                refreshProviderVehicleId={refreshVehicle?.provider_vehicle_id}
+                onSuccess={handleCloudProviderSuccess}
+                onError={reportError}
+              />
+            ) : selectedProvider === 'volvo' ? (
+              <ConnectVolvoForm
+                capabilities={capabilities}
+                initialSessionId={search.connect_session_id}
+                refreshVehicleId={refreshVehicleId}
+                refreshProviderVehicleId={refreshVehicle?.provider_vehicle_id}
+                onSuccess={handleCloudProviderSuccess}
+                onError={reportError}
               />
             ) : vehicles.length > 1 ? (
               <VehiclePicker

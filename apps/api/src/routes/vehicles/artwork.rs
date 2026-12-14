@@ -219,6 +219,11 @@ pub(super) async fn admin_remirror_vehicle_images(
         Err(ArtworkRepairBlocked::Demo | ArtworkRepairBlocked::Missing) => {
             return Err(AppError::NotFound)
         }
+        Err(ArtworkRepairBlocked::UnsupportedProvider) => {
+            return Err(AppError::Validation(
+                "artwork repair is only supported for Rivian vehicles".into(),
+            ))
+        }
     }
     Ok(Json(
         serde_json::json!({ "ok": true, "queued": true, "vehicle_id": vehicle_id }),

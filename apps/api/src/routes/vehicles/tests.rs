@@ -86,6 +86,7 @@ fn make_helper_state(redis_url: String) -> crate::middleware::auth::AppState {
         cookie_insecure: None,
         allow_insecure_lan_http_auth: false,
         rate_limit: crate::config::RateLimitConfig::default(),
+        oem_providers: Default::default(),
     };
 
     AppState {
@@ -154,6 +155,7 @@ async fn make_app() -> axum::Router {
         cookie_insecure: None,
         allow_insecure_lan_http_auth: false,
         rate_limit: crate::config::RateLimitConfig::default(),
+        oem_providers: Default::default(),
     };
 
     let state = AppState {

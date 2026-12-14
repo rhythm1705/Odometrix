@@ -8,6 +8,7 @@ pub mod keys;
 pub mod logging;
 pub mod middleware;
 pub mod models;
+pub mod oem_dev_api;
 pub mod parallax;
 pub mod routes;
 pub mod services;

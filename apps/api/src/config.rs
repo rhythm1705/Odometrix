@@ -196,6 +196,22 @@ pub struct Config {
     pub allow_insecure_lan_http_auth: bool,
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
+    #[serde(flatten, default)]
+    pub oem_providers: OemProvidersConfig,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct OemProvidersConfig {
+    pub oem_dev_api_base_url: Option<String>,
+    #[serde(default)]
+    pub oem_dev_api_autostart: bool,
+    pub tesla_oauth_client_id: Option<String>,
+    pub tesla_oauth_client_secret: Option<String>,
+    pub tesla_oauth_redirect_uri: Option<String>,
+    pub volvo_oauth_client_id: Option<String>,
+    pub volvo_oauth_client_secret: Option<String>,
+    pub volvo_vcc_api_key: Option<String>,
+    pub volvo_oauth_redirect_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -704,6 +720,20 @@ impl Config {
             .is_some_and(|environment| environment.eq_ignore_ascii_case("development"))
     }
 
+    /// Returns the local OEM Dev API emulator base URL only in non-production
+    /// environments so production servers can never route OEM traffic locally.
+    pub fn effective_oem_dev_api_base_url(&self) -> Option<&str> {
+        if self.is_production() {
+            return None;
+        }
+        self.oem_providers
+            .oem_dev_api_base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.trim_end_matches('/'))
+    }
+
     /// Determines whether refresh cookies may omit the Secure attribute.
     /// Production reaches this state only through `validate`'s narrowly scoped
     /// LAN opt-in. The legacy development switch remains development-only.
@@ -1045,11 +1075,18 @@ impl RateLimitConfig {
 }
 
 #[cfg(test)]
+impl Config {
+    pub fn test_default() -> Self {
+        tests::production_config()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use redis::IntoConnectionInfo;
 
-    fn production_config() -> Config {
+    pub(super) fn production_config() -> Config {
         Config {
             database_url: "postgresql://riviamigo:strong-password@timescaledb:5432/riviamigo"
                 .into(),
@@ -1080,6 +1117,7 @@ mod tests {
             cookie_insecure: None,
             allow_insecure_lan_http_auth: false,
             rate_limit: RateLimitConfig::default(),
+            oem_providers: OemProvidersConfig::default(),
         }
     }
 

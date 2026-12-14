@@ -10,6 +10,8 @@ export const connectRoute = createRoute({
   validateSearch: z.object({
     mode: z.enum(['add', 'refresh']).optional(),
     vehicle_id: z.string().optional(),
+    provider: z.enum(['rivian', 'tesla', 'volvo']).optional(),
+    connect_session_id: z.string().optional(),
   }),
   component: ConnectPage,
 });

@@ -55,14 +55,14 @@ async fn reject_demo_schedule_mutation(
     pool: &sqlx::PgPool,
     vehicle_id: Uuid,
 ) -> Result<(), AppError> {
-    let key = sqlx::query_scalar::<_, String>(
+    let key = sqlx::query_scalar::<_, Option<String>>(
         "SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id=$1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
     .await?
     .ok_or(AppError::NotFound)?;
-    if key.starts_with("demo-") {
+    if key.as_deref().is_some_and(|k| k.starts_with("demo-")) {
         return Err(AppError::Validation(
             "demo vehicles are historical examples and cannot change Rivian schedules".into(),
         ));

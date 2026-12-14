@@ -193,7 +193,7 @@ Catch CI failures before they reach GitHub:
   gitleaks secret scan over the branch's commits (install with
   `brew install gitleaks`), dependency policy, lint, typecheck, docs, workspace tests, the build, Rust format, SQLx
   metadata, Clippy, and the database-backed API tests. It starts a separate
-  `riviamigo-ci-local` Compose project on ports 55432 (TimescaleDB) and 56379
+  `odometrix-ci-local` Compose project on ports 55432 (TimescaleDB) and 56379
   (Redis), never your development database, and removes it, volumes included,
   when it finishes. Rust builds go to `apps/api/target-ci-local`. The backup
   integration tests need PostgreSQL 18 client tools (`pg_dump`,

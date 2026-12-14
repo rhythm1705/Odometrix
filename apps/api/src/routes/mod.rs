@@ -25,6 +25,7 @@ use crate::middleware::{
     rate_limit::{self, RateLimitClass},
 };
 
+pub mod admin_demo_fleet;
 pub mod api_keys;
 pub mod app_info;
 pub mod auth;
@@ -51,6 +52,7 @@ pub mod overview;
 pub mod ownership;
 pub mod parked_energy;
 pub mod places;
+pub mod provider_connections;
 pub mod range_normalization;
 pub mod rivian_stewardship;
 pub mod schedules;
@@ -277,6 +279,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(dashboards::router())
         .merge(cost_profiles::router())
         .merge(places::router())
+        .merge(provider_connections::router())
+        .merge(admin_demo_fleet::router())
         .merge(rivian_stewardship::router())
         .merge(schedules::router())
         .merge(overview::router())

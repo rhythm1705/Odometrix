@@ -5,11 +5,14 @@ use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
-use crate::models::canonical::{ProviderKind, TelemetryFrame};
+use crate::models::canonical::{
+    ConnectionMode, Powertrain, ProviderKind, TelemetryFrame, VehicleCapabilities, VehicleType,
+};
 
 use super::{
     decrypt_provider_credentials, encrypt_provider_credentials, CloudProvider,
-    DecryptedCredentials, ProviderError, ProviderVehicleContext, RefreshedCredentials,
+    DecryptedCredentials, DiscoveredProviderVehicle, ProviderError, ProviderVehicleContext,
+    RefreshedCredentials,
 };
 
 const DEFAULT_VOLVO_API_BASE: &str = "https://api.volvocars.com/connected-vehicle/v2";
@@ -31,11 +34,14 @@ impl Default for VolvoProvider {
 impl VolvoProvider {
     pub fn new() -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new()),
         }
     }
 
-    /// Parses Volvo Connected Vehicle v2 JSON endpoints (`/odometer`, `/fuel`, `/battery-charge-level`, `/statistics`)
+    /// Parses Volvo Connected Vehicle v2 JSON endpoints (`/odometer`, `/fuel`, `/battery-charge-level`, `/location`, `/recharge-status`)
     /// into a canonical SI-metric `TelemetryFrame`.
     pub fn parse_v2_responses(
         vehicle_id: Uuid,
@@ -43,6 +49,24 @@ impl VolvoProvider {
         fuel_json: Option<&Value>,
         battery_json: Option<&Value>,
         location_json: Option<&Value>,
+    ) -> TelemetryFrame {
+        Self::parse_v2_responses_with_recharge(
+            vehicle_id,
+            odometer_json,
+            fuel_json,
+            battery_json,
+            location_json,
+            None,
+        )
+    }
+
+    pub fn parse_v2_responses_with_recharge(
+        vehicle_id: Uuid,
+        odometer_json: Option<&Value>,
+        fuel_json: Option<&Value>,
+        battery_json: Option<&Value>,
+        location_json: Option<&Value>,
+        recharge_json: Option<&Value>,
     ) -> TelemetryFrame {
         let mut frame = TelemetryFrame::empty(vehicle_id, Utc::now(), ProviderKind::Volvo);
 
@@ -84,6 +108,40 @@ impl VolvoProvider {
                 .and_then(Value::as_f64);
         }
 
+        if let Some(recharge) = recharge_json {
+            let sys_status = recharge
+                .pointer("/data/chargingSystemStatus/value")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let conn_status = recharge
+                .pointer("/data/chargingConnectionStatus/value")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let kw = recharge
+                .pointer("/data/chargingPower/value")
+                .and_then(Value::as_f64);
+            if let Some(p) = kw {
+                frame.energy_rate_kw = Some(p);
+            }
+            let charger_state = if sys_status.eq_ignore_ascii_case("CHARGING_SYSTEM_CHARGING") {
+                "charging"
+            } else if sys_status.eq_ignore_ascii_case("CHARGING_SYSTEM_DONE") {
+                "done"
+            } else if conn_status.contains("CONNECTED") {
+                "connected"
+            } else {
+                "disconnected"
+            };
+            frame.status_flags.charger_state = Some(charger_state.to_owned());
+            frame.status_flags.power_state = Some(if charger_state == "charging" {
+                "charging".to_owned()
+            } else {
+                "ready".to_owned()
+            });
+        } else {
+            frame.status_flags.power_state = Some("ready".to_owned());
+        }
+
         frame.status_flags.is_online = Some(true);
         frame
     }
@@ -106,6 +164,11 @@ impl VolvoProvider {
             .await
             .map_err(|e| ProviderError::Transport(e.to_string()))?;
 
+        if res.status().as_u16() == 401 {
+            return Err(ProviderError::AuthFailed(format!(
+                "Volvo v2 {suffix} returned 401 Unauthorized"
+            )));
+        }
         if res.status().as_u16() == 429 {
             let retry_after = res
                 .headers()
@@ -118,7 +181,7 @@ impl VolvoProvider {
                 message: format!("Volvo Connected Vehicle v2 rate limited on {suffix}"),
             });
         }
-        if res.status().as_u16() == 404 {
+        if matches!(res.status().as_u16(), 403 | 404) {
             return Ok(None);
         }
         if !res.status().is_success() {
@@ -150,6 +213,125 @@ impl CloudProvider for VolvoProvider {
         ProviderKind::Volvo
     }
 
+    async fn discover_vehicles(
+        &self,
+        credentials: &DecryptedCredentials,
+    ) -> Result<Vec<DiscoveredProviderVehicle>, ProviderError> {
+        let DecryptedCredentials::Volvo(creds) = credentials else {
+            return Err(ProviderError::CredentialsInvalid(
+                "expected Volvo credentials".to_owned(),
+            ));
+        };
+        let base = format!(
+            "{}/vehicles",
+            creds
+                .api_base_url
+                .as_deref()
+                .unwrap_or(DEFAULT_VOLVO_API_BASE)
+                .trim_end_matches('/')
+        );
+        let res = self
+            .client
+            .get(&base)
+            .bearer_auth(&creds.access_token)
+            .header("vcc-api-key", &creds.vcc_api_key)
+            .send()
+            .await
+            .map_err(|e| ProviderError::Transport(e.to_string()))?;
+
+        if res.status().as_u16() == 401 {
+            return Err(ProviderError::AuthFailed(
+                "Volvo Connected Vehicle API rejected credentials".to_owned(),
+            ));
+        }
+        if !res.status().is_success() {
+            return Err(ProviderError::Transport(format!(
+                "Volvo v2 vehicles returned {}",
+                res.status()
+            )));
+        }
+
+        let body: Value = res
+            .json()
+            .await
+            .map_err(|e| ProviderError::Payload(e.to_string()))?;
+        let items = body.get("data").and_then(Value::as_array).ok_or_else(|| {
+            ProviderError::Payload("Volvo vehicles response missing data".to_owned())
+        })?;
+
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            let Some(vin) = item.get("vin").and_then(Value::as_str).map(str::to_owned) else {
+                continue;
+            };
+            let detail_url = format!("{base}/{vin}");
+            let detail: Option<Value> = match self
+                .client
+                .get(&detail_url)
+                .bearer_auth(&creds.access_token)
+                .header("vcc-api-key", &creds.vcc_api_key)
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => r.json::<Value>().await.ok(),
+                _ => None,
+            };
+            let data = detail.as_ref().and_then(|d| d.get("data"));
+            let model = data
+                .and_then(|d| d.pointer("/descriptions/model"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| "Volvo".to_owned());
+            let fuel_type = data
+                .and_then(|d| d.get("fuelType"))
+                .and_then(Value::as_str)
+                .unwrap_or("ELECTRIC");
+            let powertrain = match fuel_type.to_ascii_uppercase().as_str() {
+                "ELECTRIC" => Powertrain::Ev,
+                s if s.contains("ELECTRIC") => Powertrain::Phev,
+                "HYBRID" => Powertrain::Hybrid,
+                _ => Powertrain::Ice,
+            };
+            let year = data
+                .and_then(|d| d.get("modelYear"))
+                .and_then(Value::as_i64)
+                .map(|y| y as i32)
+                .or_else(|| crate::models::vehicle::model_year_from_vin(&vin));
+            let color = data
+                .and_then(|d| d.get("externalColour"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let battery_capacity_kwh = data
+                .and_then(|d| d.get("batteryCapacityKWH"))
+                .and_then(Value::as_f64);
+            let display_name = if let Some(y) = year {
+                format!("{y} Volvo {model}")
+            } else {
+                format!("Volvo {model}")
+            };
+
+            out.push(DiscoveredProviderVehicle {
+                provider_vehicle_id: vin.clone(),
+                vin: Some(vin),
+                display_name,
+                model,
+                trim: None,
+                color,
+                year,
+                vehicle_type: VehicleType::Car,
+                powertrain,
+                battery_capacity_kwh,
+                capabilities: VehicleCapabilities::default_for(
+                    VehicleType::Car,
+                    powertrain,
+                    ConnectionMode::Cloud,
+                ),
+                state: Some("online".to_owned()),
+            });
+        }
+        Ok(out)
+    }
+
     async fn refresh_credentials(
         &self,
         _vehicle_id: Uuid,
@@ -174,12 +356,22 @@ impl CloudProvider for VolvoProvider {
             });
         }
 
+        let token_url = creds
+            .token_url
+            .as_deref()
+            .unwrap_or(DEFAULT_VOLVO_TOKEN_URL);
         let refresh_token = creds.refresh_token.as_deref().ok_or_else(|| {
             ProviderError::CredentialsInvalid("Volvo refresh_token missing".to_owned())
         })?;
-        let client_id = creds.client_id.as_deref().ok_or_else(|| {
-            ProviderError::CredentialsInvalid("Volvo client_id missing".to_owned())
-        })?;
+        let client_id = match creds.client_id.as_deref() {
+            Some(id) => id,
+            None if creds.token_url.is_some() => "odometrix-dev-client",
+            None => {
+                return Err(ProviderError::CredentialsInvalid(
+                    "Volvo client_id missing".to_owned(),
+                ))
+            }
+        };
         let mut form = vec![
             ("grant_type", "refresh_token"),
             ("client_id", client_id),
@@ -194,7 +386,7 @@ impl CloudProvider for VolvoProvider {
             .finish();
         let res = self
             .client
-            .post(DEFAULT_VOLVO_TOKEN_URL)
+            .post(token_url)
             .header(
                 reqwest::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
@@ -284,12 +476,35 @@ impl CloudProvider for VolvoProvider {
             None
         };
 
-        Ok(Some(Self::parse_v2_responses(
+        let location = self
+            .get_v2_json(
+                &base,
+                vin,
+                "location",
+                &creds.access_token,
+                &creds.vcc_api_key,
+            )
+            .await?;
+        let recharge = if vehicle.capabilities.has_hv_battery {
+            self.get_v2_json(
+                &base,
+                vin,
+                "recharge-status",
+                &creds.access_token,
+                &creds.vcc_api_key,
+            )
+            .await?
+        } else {
+            None
+        };
+
+        Ok(Some(Self::parse_v2_responses_with_recharge(
             vehicle.vehicle_id,
             odometer.as_ref(),
             fuel.as_ref(),
             battery.as_ref(),
-            None,
+            location.as_ref(),
+            recharge.as_ref(),
         )))
     }
 
@@ -300,8 +515,11 @@ impl CloudProvider for VolvoProvider {
         tx: mpsc::Sender<TelemetryFrame>,
         mut shutdown: broadcast::Receiver<()>,
     ) -> Result<(), ProviderError> {
-        // Rate-limit-aware polling loop (5-minute cadence by default, honoring Retry-After).
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+        let poll_secs = match credentials {
+            DecryptedCredentials::Volvo(c) => c.poll_interval_secs.unwrap_or(300).max(2),
+            _ => 300,
+        };
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(poll_secs));
         loop {
             tokio::select! {
                 _ = shutdown.recv() => break,

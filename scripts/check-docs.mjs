@@ -341,7 +341,7 @@ function checkEnvironmentReferenceCoverage() {
   );
   const runtimeFields = [...configBlock.matchAll(/pub ([a-z][a-z0-9_]+):/g)]
     .map((match) => match[1].toUpperCase())
-    .filter((name) => !["RATE_LIMIT", "RECOVERY", "ORIGIN_BIND", "SECURITY"].includes(name));
+    .filter((name) => !["RATE_LIMIT", "RECOVERY", "ORIGIN_BIND", "SECURITY", "OEM_PROVIDERS"].includes(name));
   const securityBlock = configContent.slice(
     configContent.indexOf("pub struct SecurityConfig"),
     configContent.indexOf("impl Default for SecurityConfig"),
@@ -366,6 +366,11 @@ function checkEnvironmentReferenceCoverage() {
   );
   const originFields = [...originBlock.matchAll(/pub ([a-z][a-z0-9_]+):/g)]
     .map((match) => match[1].toUpperCase());
+  const oemStart = configContent.indexOf("pub struct OemProvidersConfig");
+  const oemEnd = configContent.indexOf("pub struct RateLimitConfig");
+  const oemBlock = oemStart >= 0 && oemEnd > oemStart ? configContent.slice(oemStart, oemEnd) : "";
+  const oemProviderFields = [...oemBlock.matchAll(/pub ([a-z][a-z0-9_]+):/g)]
+    .map((match) => match[1].toUpperCase());
   const directRuntimeVars = ["RIVIAN_GRAPHQL_GATEWAY_URL", "RUST_LOG"];
   for (const name of [
     ...runtimeFields,
@@ -373,6 +378,7 @@ function checkEnvironmentReferenceCoverage() {
     ...rateFields,
     ...recoveryFields,
     ...originFields,
+    ...oemProviderFields,
     ...directRuntimeVars,
   ]) {
     if (!supported.has(name)) {

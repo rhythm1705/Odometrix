@@ -92,6 +92,8 @@ pub(in crate::routes::vehicles) enum ArtworkRepairBlocked {
     Missing,
     /// Demo vehicles have no Rivian connection.
     Demo,
+    /// Non-Rivian vehicles do not use Rivian artwork manifests.
+    UnsupportedProvider,
     /// A manager paused data collection for this vehicle.
     Paused,
     /// `ODOMETRIX_RIVIAN_WORKERS_ENABLED` turned the Rivian connection off for
@@ -122,13 +124,13 @@ async fn vehicle_artwork_repair_blocked(
     pool: &sqlx::PgPool,
     vehicle_id: Uuid,
 ) -> Option<ArtworkRepairBlocked> {
-    let row = sqlx::query_as::<_, (String, bool)>(
-        "SELECT rivian_vehicle_id, collection_paused FROM odometrix.vehicles WHERE id = $1",
+    let row = sqlx::query_as::<_, (String, Option<String>, bool)>(
+        "SELECT provider, rivian_vehicle_id, collection_paused FROM odometrix.vehicles WHERE id = $1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
     .await;
-    let (rivian_vehicle_id, collection_paused) = match row {
+    let (provider, rivian_vehicle_id, collection_paused) = match row {
         Ok(Some(row)) => row,
         Ok(None) => return Some(ArtworkRepairBlocked::Missing),
         Err(error) => {
@@ -136,6 +138,9 @@ async fn vehicle_artwork_repair_blocked(
             return Some(ArtworkRepairBlocked::Missing);
         }
     };
+    if provider != "rivian" {
+        return Some(ArtworkRepairBlocked::UnsupportedProvider);
+    }
     // An unreadable switch fails closed; startup already rejects it.
     let workers_enabled = crate::ingestion::rivian_workers_enabled()
         .inspect_err(|error| {
@@ -143,7 +148,9 @@ async fn vehicle_artwork_repair_blocked(
         })
         .unwrap_or(false);
     artwork_repair_blocked(
-        is_demo_vehicle_key(&rivian_vehicle_id),
+        rivian_vehicle_id
+            .as_deref()
+            .is_some_and(is_demo_vehicle_key),
         collection_paused,
         workers_enabled,
     )
@@ -234,7 +241,8 @@ pub fn start_vehicle_artwork_repair_worker(
         let vehicle_ids = sqlx::query_scalar::<_, Uuid>(
             "SELECT v.id FROM odometrix.vehicles v
              JOIN odometrix.vehicle_credentials c ON c.vehicle_id = v.id
-             WHERE v.rivian_vehicle_id NOT LIKE 'demo-%'
+             WHERE v.provider = 'rivian'
+               AND COALESCE(v.rivian_vehicle_id, '') NOT LIKE 'demo-%'
                AND NOT v.collection_paused",
         )
         .fetch_all(&pool)

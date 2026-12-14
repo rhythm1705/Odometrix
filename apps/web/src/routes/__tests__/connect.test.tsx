@@ -28,6 +28,9 @@ const apiMocks = vi.hoisted(() => ({
   refreshVehicleCredentials: vi.fn(),
   notifyVehicleCredentialsRefreshed: vi.fn(),
   setDefaultVehicleId: vi.fn(),
+  getCapabilities: vi.fn(),
+  discoverProvider: vi.fn(),
+  connectProvider: vi.fn(),
 }));
 
 function apiError(code: string) {
@@ -49,6 +52,11 @@ vi.mock('@odometrix/hooks', () => ({
     connectRivianOtp: apiMocks.connectRivianOtp,
     addVehicle: apiMocks.addVehicle,
     refreshVehicleCredentials: apiMocks.refreshVehicleCredentials,
+  },
+  providerClient: {
+    getCapabilities: apiMocks.getCapabilities,
+    discover: apiMocks.discoverProvider,
+    connect: apiMocks.connectProvider,
   },
   notifyVehicleCredentialsRefreshed: apiMocks.notifyVehicleCredentialsRefreshed,
   queryKeys: {
@@ -90,6 +98,17 @@ beforeEach(() => {
   apiMocks.refreshVehicleCredentials.mockReset();
   apiMocks.notifyVehicleCredentialsRefreshed.mockReset();
   apiMocks.setDefaultVehicleId.mockClear();
+  apiMocks.getCapabilities.mockReset();
+  apiMocks.getCapabilities.mockResolvedValue({
+    providers: ['rivian', 'tesla', 'volvo'],
+    oem_dev_api_enabled: false,
+    oem_dev_api_base_url: null,
+    tesla_oauth_enabled: false,
+    volvo_oauth_enabled: false,
+    dev_presets: null,
+  });
+  apiMocks.discoverProvider.mockReset();
+  apiMocks.connectProvider.mockReset();
   routerMocks.search = { challenge_id: 'challenge-123', email: 'driver@example.com' };
 });
 
@@ -373,6 +392,118 @@ describe('ConnectContent', () => {
   });
 });
 
+describe('ConnectContent multi-provider tabs', () => {
+  it('hides the Local Dev Emulator preset when disabled and shows it when enabled', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<ConnectContent />);
+
+    await user.click(screen.getByRole('tab', { name: 'Tesla' }));
+    expect(screen.getByText('Tesla Fleet API')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /use local dev emulator/i })).not.toBeInTheDocument();
+
+    apiMocks.getCapabilities.mockResolvedValueOnce({
+      providers: ['rivian', 'tesla', 'volvo'],
+      oem_dev_api_enabled: true,
+      oem_dev_api_base_url: 'http://127.0.0.1:3010',
+      tesla_oauth_enabled: true,
+      volvo_oauth_enabled: true,
+      dev_presets: {
+        tesla: {
+          access_token: 'dev-tesla-access-token',
+          refresh_token: 'dev-tesla-refresh-token',
+          region_base_url: 'http://127.0.0.1:3010/tesla',
+          token_url: 'http://127.0.0.1:3010/tesla/oauth2/v3/token',
+          fleet_telemetry_ws_base: 'ws://127.0.0.1:3010/tesla/ws/fleet-telemetry',
+          poll_interval_secs: 5,
+        },
+        volvo: {
+          access_token: 'dev-volvo-access-token',
+          refresh_token: 'dev-volvo-refresh-token',
+          vcc_api_key: 'dev-volvo-vcc-key',
+          api_base_url: 'http://127.0.0.1:3010/volvo/connected-vehicle/v2',
+          token_url: 'http://127.0.0.1:3010/volvo/as/token.oauth2',
+          poll_interval_secs: 5,
+        },
+      },
+    });
+
+    renderWithQueryClient(<ConnectContent />);
+    const teslaTabs = screen.getAllByRole('tab', { name: 'Tesla' });
+    expect(teslaTabs[1]).toBeDefined();
+    await user.click(teslaTabs[1]!);
+    expect(await screen.findByRole('button', { name: /use local dev emulator/i })).toBeInTheDocument();
+  });
+
+  it('supports Volvo Developer Portal Demo Car discovery and connection', async () => {
+    apiMocks.discoverProvider.mockResolvedValueOnce({
+      connect_session_id: 'sess-volvo-1',
+      provider: 'volvo',
+      vehicles: [
+        {
+          provider_vehicle_id: 'YV4ED3GM7S2000001',
+          vin: 'YV4ED3GM7S2000001',
+          display_name: '2025 Volvo EX40',
+          model: 'EX40',
+          trim: null,
+          color: 'Cloud Blue',
+          year: 2025,
+          vehicle_type: 'car',
+          powertrain: 'ev',
+          battery_capacity_kwh: 82,
+          capabilities: {
+            has_hv_battery: true,
+            has_fuel_tank: false,
+            has_charging: true,
+            has_phantom_drain: true,
+            has_tpms: true,
+            has_closures: true,
+            supports_live_stream: true,
+          },
+          state: 'online',
+        },
+      ],
+    });
+    apiMocks.connectProvider.mockResolvedValueOnce({
+      vehicle_id: 'veh-volvo-1',
+      provider: 'volvo',
+      display_name: '2025 Volvo EX40',
+      telemetry_status: 'connected',
+    });
+
+    const user = userEvent.setup();
+    renderWithQueryClient(<ConnectContent />);
+
+    await user.click(screen.getByRole('tab', { name: 'Volvo' }));
+    await user.click(screen.getByRole('switch', { name: 'Volvo Developer Portal Demo Car' }));
+    await user.type(screen.getByPlaceholderText('Your Volvo Developer Portal application key'), 'vcc-key-123');
+    await user.type(screen.getByPlaceholderText('Test token or OAuth access token'), 'demo-token-123');
+    await user.click(screen.getByRole('button', { name: /find volvo vehicles/i }));
+
+    await waitFor(() => {
+      expect(apiMocks.discoverProvider).toHaveBeenCalledWith(
+        'volvo',
+        expect.objectContaining({
+          provider: 'volvo',
+          vcc_api_key: 'vcc-key-123',
+          access_token: 'demo-token-123',
+          sandbox_demo: true,
+        }),
+      );
+    });
+
+    await user.click(await screen.findByRole('button', { name: /2025 Volvo EX40/i }));
+    await waitFor(() => {
+      expect(apiMocks.connectProvider).toHaveBeenCalledWith(
+        'volvo',
+        expect.objectContaining({
+          connect_session_id: 'sess-volvo-1',
+          provider_vehicle_id: 'YV4ED3GM7S2000001',
+        }),
+      );
+    });
+  });
+});
+
 describe('ConnectOtpContent', () => {
   it('submits the OTP challenge, persists the vehicle, and shows success', async () => {
     apiMocks.connectRivianOtp.mockResolvedValue({
@@ -489,6 +620,118 @@ describe('ConnectOtpContent', () => {
       expect(screen.getByText('Choose a vehicle')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /launch green/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /forest r1s/i })).toBeInTheDocument();
+    });
+  });
+});
+
+describe('ConnectContent multi-provider tabs', () => {
+  it('hides the Local Dev Emulator preset when disabled and shows it when enabled', async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<ConnectContent />);
+
+    await user.click(screen.getByRole('tab', { name: 'Tesla' }));
+    expect(screen.getByText('Tesla Fleet API')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /use local dev emulator/i })).not.toBeInTheDocument();
+
+    apiMocks.getCapabilities.mockResolvedValueOnce({
+      providers: ['rivian', 'tesla', 'volvo'],
+      oem_dev_api_enabled: true,
+      oem_dev_api_base_url: 'http://127.0.0.1:3010',
+      tesla_oauth_enabled: true,
+      volvo_oauth_enabled: true,
+      dev_presets: {
+        tesla: {
+          access_token: 'dev-tesla-access-token',
+          refresh_token: 'dev-tesla-refresh-token',
+          region_base_url: 'http://127.0.0.1:3010/tesla',
+          token_url: 'http://127.0.0.1:3010/tesla/oauth2/v3/token',
+          fleet_telemetry_ws_base: 'ws://127.0.0.1:3010/tesla/ws/fleet-telemetry',
+          poll_interval_secs: 5,
+        },
+        volvo: {
+          access_token: 'dev-volvo-access-token',
+          refresh_token: 'dev-volvo-refresh-token',
+          vcc_api_key: 'dev-volvo-vcc-key',
+          api_base_url: 'http://127.0.0.1:3010/volvo/connected-vehicle/v2',
+          token_url: 'http://127.0.0.1:3010/volvo/as/token.oauth2',
+          poll_interval_secs: 5,
+        },
+      },
+    });
+
+    renderWithQueryClient(<ConnectContent />);
+    const teslaTabs = screen.getAllByRole('tab', { name: 'Tesla' });
+    expect(teslaTabs[1]).toBeDefined();
+    await user.click(teslaTabs[1]!);
+    expect(await screen.findByRole('button', { name: /use local dev emulator/i })).toBeInTheDocument();
+  });
+
+  it('supports Volvo Developer Portal Demo Car discovery and connection', async () => {
+    apiMocks.discoverProvider.mockResolvedValueOnce({
+      connect_session_id: 'sess-volvo-1',
+      provider: 'volvo',
+      vehicles: [
+        {
+          provider_vehicle_id: 'YV4ED3GM7S2000001',
+          vin: 'YV4ED3GM7S2000001',
+          display_name: '2025 Volvo EX40',
+          model: 'EX40',
+          trim: null,
+          color: 'Cloud Blue',
+          year: 2025,
+          vehicle_type: 'car',
+          powertrain: 'ev',
+          battery_capacity_kwh: 82,
+          capabilities: {
+            has_hv_battery: true,
+            has_fuel_tank: false,
+            has_charging: true,
+            has_phantom_drain: true,
+            has_tpms: true,
+            has_closures: true,
+            supports_live_stream: true,
+          },
+          state: 'online',
+        },
+      ],
+    });
+    apiMocks.connectProvider.mockResolvedValueOnce({
+      vehicle_id: 'veh-volvo-1',
+      provider: 'volvo',
+      display_name: '2025 Volvo EX40',
+      telemetry_status: 'connected',
+    });
+
+    const user = userEvent.setup();
+    renderWithQueryClient(<ConnectContent />);
+
+    await user.click(screen.getByRole('tab', { name: 'Volvo' }));
+    await user.click(screen.getByRole('switch', { name: 'Volvo Developer Portal Demo Car' }));
+    await user.type(screen.getByPlaceholderText('Your Volvo Developer Portal application key'), 'vcc-key-123');
+    await user.type(screen.getByPlaceholderText('Test token or OAuth access token'), 'demo-token-123');
+    await user.click(screen.getByRole('button', { name: /find volvo vehicles/i }));
+
+    await waitFor(() => {
+      expect(apiMocks.discoverProvider).toHaveBeenCalledWith(
+        'volvo',
+        expect.objectContaining({
+          provider: 'volvo',
+          vcc_api_key: 'vcc-key-123',
+          access_token: 'demo-token-123',
+          sandbox_demo: true,
+        }),
+      );
+    });
+
+    await user.click(await screen.findByRole('button', { name: /2025 Volvo EX40/i }));
+    await waitFor(() => {
+      expect(apiMocks.connectProvider).toHaveBeenCalledWith(
+        'volvo',
+        expect.objectContaining({
+          connect_session_id: 'sess-volvo-1',
+          provider_vehicle_id: 'YV4ED3GM7S2000001',
+        }),
+      );
     });
   });
 });

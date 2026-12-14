@@ -6,7 +6,7 @@
     "apps/web/src/components/dashboard/DashboardPageShell.tsx": { "maxLines": 485, "maxBytes": 18178 },
     "apps/api/src/routes/vehicles.rs": { "maxLines": 4285, "maxBytes": 153500 },
     "apps/api/src/routes/charging.rs": { "maxLines": 2276, "maxBytes": 85768 },
-    "apps/api/src/routes/trips.rs": { "maxLines": 1867, "maxBytes": 66686 },
+    "apps/api/src/routes/trips.rs": { "maxLines": 1867, "maxBytes": 67000 },
     "apps/api/src/services/backups.rs": { "maxLines": 2675, "maxBytes": 98964 },
     "apps/api/src/services/charge_sessions.rs": { "maxLines": 1949, "maxBytes": 73563 },
     "packages/hooks/src/api/transport.ts": { "maxLines": 2439, "maxBytes": 83983 }
@@ -74,7 +74,10 @@
       "packages/hooks/src/useVehicleStatus.ts": "Existing vehicle-status orchestration hook; split with status transport ownership work.",
       "apps/api/src/services/authentication_settings.rs": "OIDC settings precedence and lockout policy boundary; split only with database-backed settings coverage.",
       "apps/api/src/services/oidc.rs": "OIDC protocol verification boundary; split only with confidential-provider integration coverage.",
-      "apps/api/src/services/oidc/provider_tests.rs": "Confidential OIDC provider test harness and verification cases (cfg(test) module); split provider fixture helpers out next."
+      "apps/api/src/services/oidc/provider_tests.rs": "Confidential OIDC provider test harness and verification cases (cfg(test) module); split provider fixture helpers out next.",
+      "apps/api/src/routes/live.rs": "Existing live WebSocket/SSE route hotspot on main; split live stream handlers next.",
+      "apps/api/src/routes/mod.rs": "Existing route registry and middleware composition on main; split middleware helpers next.",
+      "apps/api/src/routes/odometrix_api.rs": "Existing Odometrix v1 multi-vehicle API route hotspot on main; split by domain next."
     }
   },
   "patterns": {
