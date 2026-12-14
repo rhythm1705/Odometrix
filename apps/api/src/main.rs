@@ -169,7 +169,22 @@ async fn run() -> anyhow::Result<()> {
     );
     tracing::info!("background tasks started");
 
-    let app = routes::build_router(state);
+    let mut app = routes::build_router(state);
+    if let Ok(web_dir) = std::env::var("ODOMETRIX_WEB_DIST_DIR") {
+        let web_dir = std::path::PathBuf::from(web_dir);
+        let index_file = web_dir.join("index.html");
+        if index_file.is_file() {
+            tracing::info!(dir = %web_dir.display(), "serving bundled web app");
+            let static_service = tower_http::services::ServeDir::new(&web_dir)
+                .not_found_service(tower_http::services::ServeFile::new(&index_file));
+            app = app.fallback_service(static_service);
+        } else {
+            tracing::warn!(
+                dir = %web_dir.display(),
+                "ODOMETRIX_WEB_DIST_DIR is set but index.html was not found; skipping web app serving"
+            );
+        }
+    }
 
     let addr: SocketAddr = format!(
         "{}:{}",
