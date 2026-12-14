@@ -279,6 +279,24 @@ async fn create_vehicle(
 
     let mut tx = state.pool.begin().await?;
 
+    let (user_role, max_vehicles): (String, i32) =
+        sqlx::query_as("SELECT role, max_vehicles FROM odometrix.users WHERE id = $1")
+            .bind(auth.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+    if !matches!(user_role.as_str(), "admin" | "super_user") {
+        let owned_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM odometrix.vehicle_memberships WHERE user_id = $1 AND role = 'owner'",
+        )
+        .bind(auth.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if owned_count >= i64::from(max_vehicles) {
+            return Err(AppError::ResourceLimited("vehicle quota reached"));
+        }
+    }
+
     let vehicle_id: Uuid = sqlx::query_scalar(
         "INSERT INTO odometrix.vehicles
             (user_id, model, vin, name, provider, provider_vehicle_id, vehicle_type, powertrain, connection_mode, display_name, capabilities)
