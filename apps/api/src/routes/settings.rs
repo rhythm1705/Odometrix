@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    db::users::require_super_user,
+    db::users::{require_admin_or_super_user, require_super_user},
     errors::AppError,
     middleware::auth::{AppState, AuthUser},
     services::authentication_settings::{
         self, AuthenticationSettingsResponse, AuthenticationSettingsUpdate,
     },
-    services::{app_settings, security_audit::SecurityAuditEvent},
+    services::{app_settings, email, google_auth, security_audit::SecurityAuditEvent},
 };
 
 pub fn router() -> Router<AppState> {
@@ -27,6 +27,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/settings/authentication/test",
             axum::routing::post(test_authentication),
+        )
+        .route(
+            "/admin/auth/saas",
+            get(get_saas_auth_settings).put(update_saas_auth_settings),
         )
         .route("/admin/security/status", get(get_security_status))
 }
@@ -256,6 +260,130 @@ async fn require_admin(state: &AppState, user_id: Uuid) -> Result<(), AppError> 
 
 fn role_can_manage_installation(role: Option<&str>) -> bool {
     matches!(role, Some("admin" | "super_user"))
+}
+
+#[derive(Debug, Serialize)]
+struct SaasAuthSettingsResponse {
+    saas_open_signup: bool,
+    email_verification_required: bool,
+    google_enabled: bool,
+    google_client_id: Option<String>,
+    google_native_client_ids: Vec<String>,
+    google_client_secret_configured: bool,
+    google_auto_signup: bool,
+    google_auto_link_verified_email: bool,
+    smtp_configured: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateSaasAuthSettingsBody {
+    saas_open_signup: Option<bool>,
+    email_verification_required: Option<bool>,
+    google_enabled: Option<bool>,
+    google_client_id: Option<Option<String>>,
+    google_native_client_ids: Option<Vec<String>>,
+    google_client_secret: Option<Option<String>>,
+    google_auto_signup: Option<bool>,
+    google_auto_link_verified_email: Option<bool>,
+}
+
+async fn load_saas_auth_settings_response(
+    state: &AppState,
+) -> Result<SaasAuthSettingsResponse, AppError> {
+    let (saas_open_signup, email_verification_required): (bool, bool) = sqlx::query_as(
+        "SELECT saas_open_signup, email_verification_required
+         FROM odometrix.authentication_settings
+         WHERE id = TRUE",
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .unwrap_or((false, false));
+
+    let google = google_auth::load_google_settings(&state.pool, &state.age_key).await?;
+    Ok(SaasAuthSettingsResponse {
+        saas_open_signup,
+        email_verification_required,
+        google_enabled: google.enabled,
+        google_client_id: google.client_id,
+        google_native_client_ids: google.native_client_ids,
+        google_client_secret_configured: google.client_secret_configured,
+        google_auto_signup: google.auto_signup,
+        google_auto_link_verified_email: google.auto_link_verified_email,
+        smtp_configured: email::smtp_configured(),
+    })
+}
+
+async fn get_saas_auth_settings(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<SaasAuthSettingsResponse>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    Ok(Json(load_saas_auth_settings_response(&state).await?))
+}
+
+async fn update_saas_auth_settings(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    headers: HeaderMap,
+    Json(body): Json<UpdateSaasAuthSettingsBody>,
+) -> Result<Json<SaasAuthSettingsResponse>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+
+    if body.saas_open_signup.is_some() || body.email_verification_required.is_some() {
+        let (cur_open, cur_verify): (bool, bool) = sqlx::query_as(
+            "SELECT saas_open_signup, email_verification_required
+             FROM odometrix.authentication_settings
+             WHERE id = TRUE",
+        )
+        .fetch_optional(&state.pool)
+        .await?
+        .unwrap_or((false, false));
+
+        sqlx::query(
+            "UPDATE odometrix.authentication_settings
+             SET saas_open_signup = $1,
+                 email_verification_required = $2,
+                 updated_by = $3,
+                 updated_at = now()
+             WHERE id = TRUE",
+        )
+        .bind(body.saas_open_signup.unwrap_or(cur_open))
+        .bind(body.email_verification_required.unwrap_or(cur_verify))
+        .bind(auth.user_id)
+        .execute(&state.pool)
+        .await?;
+    }
+
+    if body.google_enabled.is_some()
+        || body.google_client_id.is_some()
+        || body.google_native_client_ids.is_some()
+        || body.google_client_secret.is_some()
+        || body.google_auto_signup.is_some()
+        || body.google_auto_link_verified_email.is_some()
+    {
+        google_auth::save_google_settings(
+            &state.pool,
+            &state.age_key,
+            auth.user_id,
+            google_auth::GoogleProviderUpdate {
+                enabled: body.google_enabled,
+                client_id: body.google_client_id,
+                native_client_ids: body.google_native_client_ids,
+                client_secret: body.google_client_secret,
+                auto_signup: body.google_auto_signup,
+                auto_link_verified_email: body.google_auto_link_verified_email,
+            },
+        )
+        .await?;
+    }
+
+    SecurityAuditEvent::success("saas_auth_settings_updated", Some(auth.user_id))
+        .target("settings:saas_auth")
+        .request_id_from_headers(&headers)
+        .record(&state.pool)
+        .await?;
+
+    Ok(Json(load_saas_auth_settings_response(&state).await?))
 }
 
 #[cfg(test)]

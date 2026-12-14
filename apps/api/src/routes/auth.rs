@@ -16,7 +16,7 @@ use crate::{
     middleware::auth::{issue_session_access_token, AppState, AuthUser},
     routes::users_support::hash_password,
     services::security_audit::SecurityAuditEvent,
-    services::{authentication_settings, oidc},
+    services::{authentication_settings, email, google_auth, oidc},
 };
 
 const MIN_PASSWORD_LEN: usize = 12;
@@ -83,6 +83,10 @@ pub fn router() -> Router<AppState> {
         .route("/auth/oidc/start", post(oidc_start))
         .route("/auth/oidc/callback", get(oidc_callback))
         .route("/auth/oidc/exchange", post(oidc_exchange))
+        .route("/auth/verify-email", post(verify_email))
+        .route("/auth/password-reset/request", post(request_password_reset))
+        .route("/auth/password-reset/confirm", post(confirm_password_reset))
+        .route("/auth/oauth/google/native", post(google_native_auth))
 }
 
 pub fn metadata_router() -> Router<AppState> {
@@ -251,9 +255,19 @@ fn parse_native_oidc_options(
 async fn auth_config(State(state): State<AppState>) -> Result<Json<serde_json::Value>, AppError> {
     let s = authentication_settings::load_effective(&state.pool, &state.age_key).await?;
     let oidc_ready = s.oidc_enabled && oidc::provider_configuration_ready(&s);
-    Ok(Json(
-        serde_json::json!({"oidc_enabled":oidc_ready,"password_login_enabled":s.password_login_enabled,"oidc_ready":oidc_ready,"oidc_auto_login":s.oidc_auto_login,"button_label":s.button_label}),
-    ))
+    let open_signup = is_saas_open_signup_enabled(&state.pool).await?;
+    let google = google_auth::load_google_settings(&state.pool, &state.age_key).await?;
+    let google_enabled = google.enabled && !google.all_audiences().is_empty();
+    Ok(Json(serde_json::json!({
+        "oidc_enabled": oidc_ready,
+        "password_login_enabled": s.password_login_enabled,
+        "oidc_ready": oidc_ready,
+        "oidc_auto_login": s.oidc_auto_login,
+        "button_label": s.button_label,
+        "open_signup": open_signup,
+        "google_enabled": google_enabled,
+        "google_client_id": google_enabled.then_some(google.client_id).flatten(),
+    })))
 }
 async fn oidc_start(
     State(state): State<AppState>,
@@ -1384,10 +1398,11 @@ async fn register(
         .fetch_one(&mut *tx)
         .await?
         .unwrap_or(0);
-    if user_count != 0 {
+    let is_first_owner = user_count == 0;
+    if !is_first_owner && !is_saas_open_signup_enabled(&state.pool).await? {
         return Err(AppError::Forbidden);
     }
-    if state.config.is_production() {
+    if is_first_owner && state.config.is_production() {
         let setup_token = body
             .setup_token
             .as_deref()
@@ -1396,14 +1411,18 @@ async fn register(
             return Err(AppError::SetupProofInvalid);
         }
     }
-    let role = "super_user";
+    let role = if is_first_owner { "super_user" } else { "user" };
+    let signup_source = if is_first_owner { "setup" } else { "email" };
 
-    let user_id: Uuid = sqlx::query_scalar!(
-        "INSERT INTO odometrix.users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id",
-        email.trim(),
-        hash,
-        role,
+    let user_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO odometrix.users (email, password_hash, role, signup_source)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id",
     )
+    .bind(email.trim())
+    .bind(&hash)
+    .bind(role)
+    .bind(signup_source)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| match e {
@@ -1424,15 +1443,42 @@ async fn register(
         tracing::error!(error = %error, user_id = %user_id, "user preferences insert failed");
     }
 
-    SecurityAuditEvent::success("setup_claimed", Some(user_id))
+    let verification_token = if !is_first_owner {
+        let token = generate_random_token_hex();
+        let token_hash = sha2_hash(&token);
+        sqlx::query(
+            "INSERT INTO odometrix.email_verification_tokens (user_id, token_hash, expires_at)
+             VALUES ($1, $2, now() + INTERVAL '24 hours')",
+        )
+        .bind(user_id)
+        .bind(token_hash)
+        .execute(&mut *tx)
+        .await?;
+        Some(token)
+    } else {
+        None
+    };
+
+    let audit_event = if is_first_owner {
+        "setup_claimed"
+    } else {
+        "user_registered"
+    };
+    SecurityAuditEvent::success(audit_event, Some(user_id))
         .target(format!("user:{user_id}"))
-        .metadata(serde_json::json!({ "role": role }))
+        .metadata(serde_json::json!({ "role": role, "signup_source": signup_source }))
         .request_id_from_headers(&headers)
         .record_tx(&mut tx)
         .await?;
 
     tx.commit().await?;
-    tracing::info!(user_id = %user_id, role, "user created");
+    tracing::info!(user_id = %user_id, role, signup_source, "user created");
+
+    if let Some(token) = verification_token {
+        if let Err(error) = email::send_verification_email(email.trim(), &token).await {
+            tracing::warn!(error = %error, user_id = %user_id, "failed to send verification email");
+        }
+    }
 
     // auto-login: issue tokens so the client is immediately authenticated
     let (refresh, sid) = issue_new_session(&state.pool, user_id).await?;
@@ -2571,6 +2617,353 @@ where
         return Err(AppError::Unauthorized);
     }
     Ok((raw, sid))
+}
+
+#[derive(Deserialize)]
+struct VerifyEmailBody {
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct PasswordResetRequestBody {
+    email: String,
+}
+
+#[derive(Deserialize)]
+struct PasswordResetConfirmBody {
+    token: String,
+    new_password: String,
+}
+
+#[derive(Deserialize)]
+struct GoogleNativeAuthBody {
+    id_token: String,
+}
+
+fn generate_random_token_hex() -> String {
+    let mut bytes = [0u8; 32];
+    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
+    hex::encode(bytes)
+}
+
+async fn is_saas_open_signup_enabled(pool: &sqlx::PgPool) -> Result<bool, AppError> {
+    if let Ok(val) = std::env::var("ODOMETRIX_SAAS_OPEN_SIGNUP") {
+        let trimmed = val.trim().to_ascii_lowercase();
+        if matches!(trimmed.as_str(), "true" | "1" | "yes") {
+            return Ok(true);
+        }
+        if matches!(trimmed.as_str(), "false" | "0" | "no") {
+            return Ok(false);
+        }
+    }
+    let enabled: Option<bool> = sqlx::query_scalar(
+        "SELECT saas_open_signup FROM odometrix.authentication_settings WHERE id = TRUE",
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(enabled.unwrap_or(false))
+}
+
+async fn verify_email(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<VerifyEmailBody>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let token = body.token.trim();
+    if token.is_empty() {
+        return Err(AppError::Validation("verification token required".into()));
+    }
+    let token_hash = sha2_hash(token);
+    let mut tx = state.pool.begin().await?;
+
+    let row = sqlx::query(
+        "SELECT id, user_id
+         FROM odometrix.email_verification_tokens
+         WHERE token_hash = $1
+           AND consumed_at IS NULL
+           AND expires_at > now()
+         FOR UPDATE",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::Unauthorized)?;
+
+    let token_id: Uuid = row.try_get("id")?;
+    let user_id: Uuid = row.try_get("user_id")?;
+
+    sqlx::query("UPDATE odometrix.email_verification_tokens SET consumed_at = now() WHERE id = $1")
+        .bind(token_id)
+        .execute(&mut *tx)
+        .await?;
+
+    sqlx::query(
+        "UPDATE odometrix.users
+         SET email_verified_at = COALESCE(email_verified_at, now()),
+             updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    SecurityAuditEvent::success("email_verified", Some(user_id))
+        .target(format!("user:{user_id}"))
+        .request_id_from_headers(&headers)
+        .record_tx(&mut tx)
+        .await?;
+
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({ "verified": true })))
+}
+
+async fn request_password_reset(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<PasswordResetRequestBody>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let email_addr = body.email.trim().to_ascii_lowercase();
+    if email_addr.is_empty() || email_addr.len() > 254 || !email_addr.contains('@') {
+        return Err(AppError::Validation("valid email required".into()));
+    }
+
+    let user_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM odometrix.users WHERE lower(email) = $1 AND NOT is_disabled",
+    )
+    .bind(&email_addr)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    if let Some(user_id) = user_id {
+        let token = generate_random_token_hex();
+        let token_hash = sha2_hash(&token);
+        let mut tx = state.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO odometrix.password_reset_tokens (user_id, token_hash, expires_at)
+             VALUES ($1, $2, now() + INTERVAL '1 hour')",
+        )
+        .bind(user_id)
+        .bind(&token_hash)
+        .execute(&mut *tx)
+        .await?;
+
+        SecurityAuditEvent::success("password_reset_requested", Some(user_id))
+            .target(format!("user:{user_id}"))
+            .request_id_from_headers(&headers)
+            .record_tx(&mut tx)
+            .await?;
+        tx.commit().await?;
+
+        if let Err(error) = email::send_password_reset_email(&email_addr, &token).await {
+            tracing::warn!(error = %error, user_id = %user_id, "failed to send password reset email");
+        }
+    }
+
+    // Always return Accepted to avoid leaking registered emails.
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({ "ok": true })),
+    ))
+}
+
+async fn confirm_password_reset(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<PasswordResetConfirmBody>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let token = body.token.trim();
+    if token.is_empty() {
+        return Err(AppError::Validation("reset token required".into()));
+    }
+    if !password_meets_minimum(&body.new_password) {
+        return Err(AppError::Validation(
+            "password must be at least 12 characters".into(),
+        ));
+    }
+
+    let token_hash = sha2_hash(token);
+    let new_hash = argon2_hash(&body.new_password)?;
+    let mut tx = state.pool.begin().await?;
+
+    let row = sqlx::query(
+        "SELECT id, user_id
+         FROM odometrix.password_reset_tokens
+         WHERE token_hash = $1
+           AND consumed_at IS NULL
+           AND expires_at > now()
+         FOR UPDATE",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::Unauthorized)?;
+
+    let token_id: Uuid = row.try_get("id")?;
+    let user_id: Uuid = row.try_get("user_id")?;
+
+    sqlx::query("UPDATE odometrix.password_reset_tokens SET consumed_at = now() WHERE id = $1")
+        .bind(token_id)
+        .execute(&mut *tx)
+        .await?;
+
+    sqlx::query(
+        "UPDATE odometrix.users
+         SET password_hash = $1,
+             email_verified_at = COALESCE(email_verified_at, now()),
+             updated_at = now()
+         WHERE id = $2",
+    )
+    .bind(&new_hash)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "UPDATE odometrix.refresh_tokens
+         SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    SecurityAuditEvent::success("password_reset_confirmed", Some(user_id))
+        .target(format!("user:{user_id}"))
+        .request_id_from_headers(&headers)
+        .record_tx(&mut tx)
+        .await?;
+
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn google_native_auth(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<GoogleNativeAuthBody>,
+) -> Result<Response, AppError> {
+    let settings = google_auth::load_google_settings(&state.pool, &state.age_key).await?;
+    let audiences = settings.all_audiences();
+    if !settings.enabled || audiences.is_empty() {
+        return Err(AppError::NotFound);
+    }
+
+    let verified = google_auth::verify_google_id_token(body.id_token.trim(), &audiences).await?;
+
+    let mut tx = state.pool.begin().await?;
+    let existing_user: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT u.id, u.is_disabled
+         FROM odometrix.user_oidc_identities i
+         JOIN odometrix.users u ON u.id = i.user_id
+         WHERE i.issuer = $1 AND i.subject = $2",
+    )
+    .bind(google_auth::GOOGLE_ISSUER)
+    .bind(&verified.sub)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let user_id = if let Some((user_id, is_disabled)) = existing_user {
+        if is_disabled {
+            return Err(AppError::Forbidden);
+        }
+        sqlx::query(
+            "UPDATE odometrix.user_oidc_identities
+             SET email = $1, last_login_at = now()
+             WHERE issuer = $2 AND subject = $3",
+        )
+        .bind(&verified.email)
+        .bind(google_auth::GOOGLE_ISSUER)
+        .bind(&verified.sub)
+        .execute(&mut *tx)
+        .await?;
+        user_id
+    } else {
+        let existing_by_email: Option<(Uuid, bool)> = sqlx::query_as(
+            "SELECT id, is_disabled FROM odometrix.users WHERE lower(email) = lower($1)",
+        )
+        .bind(&verified.email)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let user_id = match existing_by_email {
+            Some((user_id, is_disabled)) if settings.auto_link_verified_email => {
+                if is_disabled {
+                    return Err(AppError::Forbidden);
+                }
+                sqlx::query(
+                    "UPDATE odometrix.users
+                     SET email_verified_at = COALESCE(email_verified_at, now()),
+                         updated_at = now()
+                     WHERE id = $1",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+                user_id
+            }
+            Some(_) => return Err(AppError::Forbidden),
+            None if settings.auto_signup => {
+                let user_id: Uuid = sqlx::query_scalar(
+                    "INSERT INTO odometrix.users (email, password_hash, role, email_verified_at, signup_source)
+                     VALUES ($1, NULL, 'user', now(), 'google')
+                     RETURNING id",
+                )
+                .bind(&verified.email)
+                .fetch_one(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO odometrix.user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+                )
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await?;
+                user_id
+            }
+            None => return Err(AppError::Forbidden),
+        };
+
+        sqlx::query(
+            "INSERT INTO odometrix.user_oidc_identities (user_id, issuer, subject, email, last_login_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(user_id)
+        .bind(google_auth::GOOGLE_ISSUER)
+        .bind(&verified.sub)
+        .bind(&verified.email)
+        .execute(&mut *tx)
+        .await?;
+        user_id
+    };
+
+    SecurityAuditEvent::success("login_google_native", Some(user_id))
+        .target(format!("user:{user_id}"))
+        .request_id_from_headers(&headers)
+        .record_tx(&mut tx)
+        .await?;
+    tx.commit().await?;
+
+    let default_vehicle_id = get_default_vehicle_id(&state.pool, user_id).await?;
+    let (refresh, sid) = issue_new_session(&state.pool, user_id).await?;
+    let access_token =
+        issue_session_access_token(user_id, default_vehicle_id, Some(sid), &state.jwt_keys)?;
+    let cookie = refresh_cookie(
+        &refresh,
+        2_592_000,
+        state.config.allows_insecure_refresh_cookies(),
+    );
+    let body_refresh = is_native_token_mode(&headers).then_some(refresh);
+
+    Ok((
+        StatusCode::OK,
+        [(SET_COOKIE, cookie)],
+        Json(AccessTokenResponse {
+            access_token,
+            expires_in: 900,
+            default_vehicle_id,
+            refresh_token: body_refresh,
+        }),
+    )
+        .into_response())
 }
 
 #[cfg(test)]
