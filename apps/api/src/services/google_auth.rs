@@ -295,16 +295,16 @@ async fn fetch_google_jwks() -> Result<GoogleJwkSet, AppError> {
         .get(GOOGLE_JWKS_URL)
         .send()
         .await
-        .map_err(|e| AppError::ExternalApi(format!("failed to fetch Google JWKS: {e}")))?;
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("failed to fetch Google JWKS: {e}")))?;
     if !resp.status().is_success() {
-        return Err(AppError::ExternalApi(format!(
+        return Err(AppError::Internal(anyhow::anyhow!(
             "Google JWKS endpoint returned {}",
             resp.status()
         )));
     }
     resp.json::<GoogleJwkSet>()
         .await
-        .map_err(|e| AppError::ExternalApi(format!("invalid Google JWKS JSON: {e}")))
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("invalid Google JWKS JSON: {e}")))
 }
 
 async fn get_google_jwks(force_refresh: bool) -> Result<GoogleJwkSet, AppError> {
@@ -400,12 +400,13 @@ pub fn verify_google_id_token_with_jwks(
 mod tests {
     use super::*;
     use aws_lc_rs::rsa::{KeyPair, KeySize};
+    use aws_lc_rs::signature::KeyPair as _;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use jsonwebtoken::{encode, EncodingKey, Header};
 
     fn test_rsa_keypair() -> (String, String, EncodingKey) {
         let kp = KeyPair::generate(KeySize::Rsa2048).expect("rsa keygen");
-        let pkcs8 = kp.pkcs8_der().expect("pkcs8");
+        let pkcs8 = kp.as_der().expect("pkcs8");
         let pub_key = kp.public_key();
         let n = URL_SAFE_NO_PAD.encode(pub_key.modulus().big_endian_without_leading_zero());
         let e = URL_SAFE_NO_PAD.encode(pub_key.exponent().big_endian_without_leading_zero());
