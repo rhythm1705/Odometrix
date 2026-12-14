@@ -20,7 +20,7 @@ path = "src/bin/odometrix-restore-agent.rs"
 # Web framework
 axum            = { version = "0.8", features = ["macros", "ws"] }
 tower           = { version = "0.5", features = ["full"] }
-tower-http      = { version = "0.7", features = ["cors", "compression-gzip", "request-id", "trace", "limit", "set-header"] }
+tower-http      = { version = "0.7", features = ["cors", "compression-gzip", "fs", "request-id", "trace", "limit", "set-header"] }
 tower_governor  = "0.8"
 governor        = "0.10.4"
 

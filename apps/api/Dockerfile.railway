@@ -22,6 +22,30 @@ COPY apps/api/ ./
 RUN touch src/lib.rs src/main.rs \
     && cargo build --profile container --bin odometrix-api
 
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-builder
+RUN npm install --global pnpm@12.26.0
+WORKDIR /build
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json apps/web/
+COPY packages/config/package.json packages/config/
+COPY packages/dashboards/package.json packages/dashboards/
+COPY packages/hooks/package.json packages/hooks/
+COPY packages/themes/package.json packages/themes/
+COPY packages/types/package.json packages/types/
+COPY packages/ui/package.json packages/ui/
+RUN pnpm config set allowUnusedPatches true --location project \
+    && pnpm install --frozen-lockfile
+COPY apps/web/ apps/web/
+COPY packages/config/ packages/config/
+COPY packages/dashboards/ packages/dashboards/
+COPY packages/hooks/ packages/hooks/
+COPY packages/themes/ packages/themes/
+COPY packages/types/ packages/types/
+COPY packages/ui/ packages/ui/
+ARG VITE_PWA_DISABLED=false
+ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
+RUN pnpm --filter @odometrix/web build
+
 FROM debian:trixie-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libssl3t64 \
@@ -34,12 +58,14 @@ RUN apt-get update \
 WORKDIR /app
 COPY --chown=1001:1001 --from=builder /build/apps/api/target/container/odometrix-api /usr/local/bin/odometrix-api
 COPY --chown=1001:1001 --from=builder /build/apps/api/migrations ./migrations
+COPY --chown=1001:1001 --from=web-builder /build/apps/web/dist ./dist
 
 ENV TZ=UTC \
     PORT=3001 \
     RIVIAMIGO_BIND_ADDRESS=0.0.0.0 \
     ODOMETRIX_BIND_ADDRESS=0.0.0.0 \
     ALLOW_PUBLIC_ORIGIN_BIND=true \
+    ODOMETRIX_WEB_DIST_DIR=/app/dist \
     XDG_CACHE_HOME=/data/cache \
     RUST_LOG=odometrix_api=info,tower_http=info
 
