@@ -5,9 +5,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.odometrix.core.model.TripGrouper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -21,6 +23,7 @@ data class LocalAppPreferences(
     val selectedTimeframePreset: String = "30d",
     val efficiencyDisplayOverride: String? = null,
     val savedThemeMode: String? = null,
+    val tripGroupGapMinutes: Int = TripGrouper.DEFAULT_GAP_MINUTES,
 )
 
 class AppPreferencesRepository(private val context: Context) {
@@ -30,6 +33,7 @@ class AppPreferencesRepository(private val context: Context) {
         val TIMEFRAME_PRESET = stringPreferencesKey("timeframe_preset")
         val EFFICIENCY_OVERRIDE = stringPreferencesKey("efficiency_display_override")
         val SAVED_THEME_MODE = stringPreferencesKey("saved_theme_mode")
+        val TRIP_GROUP_GAP_MINUTES = intPreferencesKey("trip_group_gap_minutes")
     }
 
     val preferences: Flow<LocalAppPreferences> = context.appPrefsDataStore.data.map { prefs ->
@@ -38,6 +42,7 @@ class AppPreferencesRepository(private val context: Context) {
             selectedTimeframePreset = prefs[Keys.TIMEFRAME_PRESET] ?: "30d",
             efficiencyDisplayOverride = prefs[Keys.EFFICIENCY_OVERRIDE],
             savedThemeMode = prefs[Keys.SAVED_THEME_MODE],
+            tripGroupGapMinutes = (prefs[Keys.TRIP_GROUP_GAP_MINUTES] ?: TripGrouper.DEFAULT_GAP_MINUTES).coerceAtLeast(15),
         )
     }
 
@@ -60,6 +65,12 @@ class AppPreferencesRepository(private val context: Context) {
     suspend fun setSavedThemeMode(mode: String?) {
         context.appPrefsDataStore.edit {
             if (mode == null) it.remove(Keys.SAVED_THEME_MODE) else it[Keys.SAVED_THEME_MODE] = mode
+        }
+    }
+
+    suspend fun setTripGroupGapMinutes(minutes: Int) {
+        context.appPrefsDataStore.edit {
+            it[Keys.TRIP_GROUP_GAP_MINUTES] = minutes.coerceAtLeast(15)
         }
     }
 

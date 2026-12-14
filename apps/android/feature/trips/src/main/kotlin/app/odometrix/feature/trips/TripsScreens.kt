@@ -1,5 +1,6 @@
 package app.odometrix.feature.trips
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,10 +33,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -45,6 +52,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -69,6 +77,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +104,7 @@ import app.odometrix.core.data.TimeframeBounds
 import app.odometrix.core.designsystem.ExpressiveCard
 import app.odometrix.core.designsystem.ExpressiveEmptyState
 import app.odometrix.core.designsystem.ExpressiveErrorCard
+import app.odometrix.core.designsystem.ExpressiveIconBadge
 import app.odometrix.core.designsystem.ExpressiveLoadingSkeleton
 import app.odometrix.core.designsystem.ExpressivePullToRefreshBox
 import app.odometrix.core.designsystem.ExpressiveSectionHeader
@@ -114,6 +124,8 @@ import app.odometrix.core.maps.NavigationIntents
 import app.odometrix.core.maps.RiviamigoMapSurface
 import app.odometrix.core.model.PaginatedTripsResponse
 import app.odometrix.core.model.TripDetailResponse
+import app.odometrix.core.model.TripGroup
+import app.odometrix.core.model.TripGrouper
 import app.odometrix.core.model.TripMapRoute
 import app.odometrix.core.model.TripSummary
 import app.odometrix.core.model.TripTag
@@ -121,6 +133,7 @@ import app.odometrix.core.model.TripTagBatchAssignRequest
 import app.odometrix.core.model.TripTagCreateRequest
 import app.odometrix.core.model.TripsMapResponse
 import app.odometrix.core.model.UnitConverter
+import app.odometrix.core.model.UnitPreferences
 import app.odometrix.core.model.humanizeTelemetry
 import app.odometrix.feature.dashboards.DashboardPageShell
 import app.odometrix.feature.dashboards.DashboardViewModel
@@ -426,24 +439,50 @@ fun TripsDashboardScreen(
             )
         }
     }
-    val activeTagSummary = remember(ui.untaggedOnly, ui.selectedTagIds) {
-        when {
-            ui.untaggedOnly -> "Untagged"
-            ui.selectedTagIds.isNotEmpty() -> "${ui.selectedTagIds.size} tag${if (ui.selectedTagIds.size == 1) "" else "s"}"
-            else -> null
+    var viewMode by rememberSaveable { mutableStateOf("by_trip") }
+    var expandedGroupIds by remember { mutableStateOf(emptySet<String>()) }
+    val tripGroups = remember(ui.trips, localPrefs.tripGroupGapMinutes) {
+        TripGrouper.group(ui.trips, localPrefs.tripGroupGapMinutes)
+    }
+
+    val activeTagSummary = remember(ui.untaggedOnly, ui.selectedTagIds, viewMode, localPrefs.tripGroupGapMinutes) {
+        buildList {
+            when {
+                ui.untaggedOnly -> add("Untagged")
+                ui.selectedTagIds.isNotEmpty() -> add("${ui.selectedTagIds.size} tag${if (ui.selectedTagIds.size == 1) "" else "s"}")
+            }
+            if (viewMode == "by_trip" && localPrefs.tripGroupGapMinutes != TripGrouper.DEFAULT_GAP_MINUTES) {
+                val hours = localPrefs.tripGroupGapMinutes / 60
+                add("${hours}h gap")
+            }
+        }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    val fastScrollEntries = remember(viewMode, tripGroups, ui.trips) {
+        if (viewMode == "by_trip") {
+            tripGroups.map { group ->
+                FastScrollEntry(
+                    itemKey = "trip-group-${group.tripId}",
+                    dateLabel = formatFastScrollDateLabel(group.startTime),
+                )
+            }
+        } else {
+            ui.trips.map { trip ->
+                FastScrollEntry(
+                    itemKey = trip.id,
+                    dateLabel = formatFastScrollDateLabel(trip.startedAt),
+                )
+            }
         }
     }
 
-    val fastScrollEntries = remember(ui.trips) {
-        ui.trips.map { trip ->
-            FastScrollEntry(
-                itemKey = trip.id,
-                dateLabel = formatFastScrollDateLabel(trip.startedAt),
-            )
+    val visibleListKeySet = remember(viewMode, tripGroups, ui.trips) {
+        if (viewMode == "by_trip") {
+            tripGroups.mapTo(mutableSetOf<Any>()) { "trip-group-${it.tripId}" }
+        } else {
+            ui.trips.mapTo(mutableSetOf<Any>()) { it.id }
         }
     }
-
-    val tripIdSet = remember(ui.trips) { ui.trips.mapTo(mutableSetOf<Any>()) { it.id } }
 
     DashboardPageShell(
         slug = "trips",
@@ -454,7 +493,7 @@ fun TripsDashboardScreen(
         extraFilterSummary = activeTagSummary,
         extraFilterVisibleForKeys = { keys ->
             keys.any { key ->
-                key in tripIdSet ||
+                key in visibleListKeySet ||
                     key == "trips-route-map" ||
                     key == "trips-list-header" ||
                     key == "trips-batch-toolbar" ||
@@ -462,36 +501,70 @@ fun TripsDashboardScreen(
             }
         },
         fastScrollEntries = fastScrollEntries,
-        extraFilterSheetContent = if (ui.tags.isNotEmpty() && vehicle != null) {
+        extraFilterSheetContent = if (vehicle != null) {
             {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Trip Tags",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FilterChip(
-                            selected = ui.untaggedOnly,
-                            onClick = {
-                                haptics.toggle(!ui.untaggedOnly)
-                                tripsViewModel.toggleUntagged(vehicle.id, localPrefs.selectedTimeframePreset)
-                            },
-                            label = { Text("Untagged") },
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Trip Grouping Gap",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        ui.tags.forEach { tag ->
-                            val isSelected = tag.id in ui.selectedTagIds
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    haptics.toggle(!isSelected)
-                                    tripsViewModel.toggleTagFilter(tag.id, vehicle.id, localPrefs.selectedTimeframePreset)
-                                },
-                                label = { Text(tag.name) },
+                        Text(
+                            text = "Combine consecutive drives separated by a stop shorter than this threshold.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TripGrouper.PRESET_GAP_MINUTES.forEach { gapMinutes ->
+                                val selected = localPrefs.tripGroupGapMinutes == gapMinutes
+                                val label = "${gapMinutes / 60}h"
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        haptics.toggle(!selected)
+                                        dashboardViewModel.setTripGroupGapMinutes(gapMinutes)
+                                    },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+
+                    if (ui.tags.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Trip Tags",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FilterChip(
+                                    selected = ui.untaggedOnly,
+                                    onClick = {
+                                        haptics.toggle(!ui.untaggedOnly)
+                                        tripsViewModel.toggleUntagged(vehicle.id, localPrefs.selectedTimeframePreset)
+                                    },
+                                    label = { Text("Untagged") },
+                                )
+                                ui.tags.forEach { tag ->
+                                    val isSelected = tag.id in ui.selectedTagIds
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            haptics.toggle(!isSelected)
+                                            tripsViewModel.toggleTagFilter(tag.id, vehicle.id, localPrefs.selectedTimeframePreset)
+                                        },
+                                        label = { Text(tag.name) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -585,10 +658,16 @@ fun TripsDashboardScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(
-                                    text = "By Drive Mode",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                ExpressiveSectionHeader(
+                                    title = "By Drive Mode",
+                                    leading = {
+                                        ExpressiveIconBadge(
+                                            icon = Icons.Rounded.Speed,
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(34.dp),
+                                        )
+                                    },
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -625,6 +704,14 @@ fun TripsDashboardScreen(
                     ExpressiveSectionHeader(
                         title = "Route Map",
                         subtitle = "${routeOverlays.size} route${if (routeOverlays.size == 1) "" else "s"} in timeframe",
+                        leading = {
+                            ExpressiveIconBadge(
+                                icon = Icons.Rounded.Map,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        },
                     )
 
                     ExpressiveCard {
@@ -676,11 +763,40 @@ fun TripsDashboardScreen(
 
             item(key = "trips-list-header", contentType = "trips-list-header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val headerSubtitle = if (viewMode == "by_trip") {
+                        "${tripGroups.size} trip${if (tripGroups.size == 1) "" else "s"} · ${ui.trips.size} drive${if (ui.trips.size == 1) "" else "s"}"
+                    } else {
+                        "${ui.trips.size} drive${if (ui.trips.size == 1) "" else "s"}" +
+                            if (vehicle?.canManage == true && ui.trips.isNotEmpty() && ui.selectedTripIds.isEmpty()) " · Long-press to tag" else ""
+                    }
                     ExpressiveSectionHeader(
-                        title = "Recorded Trips",
-                        subtitle = "${ui.trips.size} trip${if (ui.trips.size == 1) "" else "s"}" +
-                            if (vehicle?.canManage == true && ui.trips.isNotEmpty() && ui.selectedTripIds.isEmpty()) " · Long-press to tag" else "",
+                        title = if (viewMode == "by_trip") "Trips" else "All Drives",
+                        subtitle = headerSubtitle,
+                        leading = {
+                            ExpressiveIconBadge(
+                                icon = Icons.Rounded.Route,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        },
                     )
+
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        val modes = listOf("by_trip" to "By Trip", "all_drives" to "All Drives")
+                        modes.forEachIndexed { idx, (modeKey, label) ->
+                            SegmentedButton(
+                                selected = viewMode == modeKey,
+                                onClick = {
+                                    haptics.toggle(true)
+                                    viewMode = modeKey
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                            ) {
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
 
                     if (vehicle != null) {
                         OutlinedTextField(
@@ -723,11 +839,62 @@ fun TripsDashboardScreen(
                 }
             }
 
-            itemsIndexed(
-                items = ui.trips,
-                key = { _, trip -> trip.id },
-                contentType = { _, _ -> "trip-card" },
-            ) { _, trip ->
+            if (viewMode == "by_trip") {
+                itemsIndexed(
+                    items = tripGroups,
+                    key = { _, group -> "trip-group-${group.tripId}" },
+                    contentType = { _, _ -> "trip-group-card" },
+                ) { _, group ->
+                    val expanded = group.tripId in expandedGroupIds
+                    val singleDrive = group.drives.singleOrNull()
+                    val isMultiSelectActive = ui.selectedTripIds.isNotEmpty()
+                    val checked = singleDrive != null && singleDrive.id in ui.selectedTripIds
+
+                    TripGroupSummaryCard(
+                        group = group,
+                        units = units,
+                        efficiencyDisplayOverride = localPrefs.efficiencyDisplayOverride,
+                        expanded = expanded,
+                        checked = checked,
+                        isMultiSelectActive = isMultiSelectActive && vehicle?.canManage == true,
+                        onClick = {
+                            if (!group.isMultiLeg && singleDrive != null) {
+                                if (isMultiSelectActive && vehicle?.canManage == true) {
+                                    haptics.toggle(!checked)
+                                    tripsViewModel.toggleTripSelection(singleDrive.id)
+                                } else {
+                                    onOpenTrip(singleDrive.id)
+                                }
+                            } else {
+                                haptics.toggle(!expanded)
+                                expandedGroupIds = if (expanded) {
+                                    expandedGroupIds - group.tripId
+                                } else {
+                                    expandedGroupIds + group.tripId
+                                }
+                            }
+                        },
+                        onLongClick = if (!group.isMultiLeg && singleDrive != null && vehicle?.canManage == true) {
+                            { tripsViewModel.toggleTripSelection(singleDrive.id) }
+                        } else null,
+                        onOpenLeg = onOpenTrip,
+                        modifier = Modifier
+                            .animateItem()
+                            .then(
+                                if (singleDrive != null) {
+                                    Modifier.riviamigoSharedBounds("trip-${singleDrive.id}")
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = ui.trips,
+                    key = { _, trip -> trip.id },
+                    contentType = { _, _ -> "trip-card" },
+                ) { _, trip ->
                 val isMultiSelectActive = ui.selectedTripIds.isNotEmpty()
                 val checked = trip.id in ui.selectedTripIds
                 val eff = trip.resolvedEfficiencyWhMi
@@ -767,12 +934,18 @@ fun TripsDashboardScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Top meta row: Date & Duration + contextual multi-select checkbox (long-press mode only)
+                        // Top meta row: Top-left route icon + Date & Duration + right interactive affordance
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            ExpressiveIconBadge(
+                                icon = Icons.Rounded.Route,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(34.dp),
+                            )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -807,6 +980,13 @@ fun TripsDashboardScreen(
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
 
@@ -895,6 +1075,7 @@ fun TripsDashboardScreen(
                     }
                 }
             }
+            }
         },
     )
 
@@ -942,6 +1123,368 @@ fun TripsDashboardScreen(
             },
             dismissButton = { TextButton(onClick = { showBatchTagDialog = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TripGroupSummaryCard(
+    group: TripGroup,
+    units: UnitPreferences,
+    efficiencyDisplayOverride: String?,
+    expanded: Boolean,
+    checked: Boolean,
+    isMultiSelectActive: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    onOpenLeg: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val timeRange = remember(group.startTime, group.endTime, group.isMultiLeg) {
+        formatTripGroupTimeRange(group.startTime, group.endTime, group.isMultiLeg)
+    }
+    val formattedDistance = remember(group.totalDistanceMiles, units) {
+        UnitConverter.formatDistance(group.totalDistanceMiles, units)
+    }
+    val formattedDuration = remember(group.totalDurationSeconds) {
+        UnitConverter.formatDurationSeconds(group.totalDurationSeconds)
+    }
+    val formattedEnergy = remember(group.totalEnergyUsedKwh) {
+        UnitConverter.formatEnergy(group.totalEnergyUsedKwh)
+    }
+    val formattedEff = remember(group.averageEfficiencyWhMi, units, efficiencyDisplayOverride) {
+        UnitConverter.formatEfficiencyFromWhPerMi(group.averageEfficiencyWhMi, units, efficiencyDisplayOverride)
+    }
+    val socSummary = remember(group.socStart, group.socEnd) {
+        if (group.socStart != null && group.socEnd != null) {
+            "${group.socStart!!.toInt()}% → ${group.socEnd!!.toInt()}%"
+        } else {
+            null
+        }
+    }
+    val legBadgeText = remember(group.legCount, group.stopCount) {
+        if (group.isMultiLeg) {
+            "${group.legCount} legs · ${group.stopCount} stop${if (group.stopCount == 1) "" else "s"}"
+        } else {
+            "1 leg"
+        }
+    }
+
+    ExpressiveCard(
+        emphasized = checked || (group.isMultiLeg && expanded),
+        shape = RoundedCornerShape(22.dp),
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Top meta row: Top-left route icon + Date/time range + leg/stop badge + top-right affordance
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ExpressiveIconBadge(
+                    icon = Icons.Rounded.Route,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(34.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = timeRange,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (group.isMultiLeg) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    ) {
+                        Text(
+                            text = legBadgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (group.isMultiLeg) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                if (!group.isMultiLeg && isMultiSelectActive) {
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { onClick() },
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = when {
+                            group.isMultiLeg && expanded -> Icons.Rounded.ExpandLess
+                            group.isMultiLeg -> Icons.Rounded.ExpandMore
+                            else -> Icons.Rounded.ChevronRight
+                        },
+                        contentDescription = when {
+                            group.isMultiLeg && expanded -> "Collapse trip legs"
+                            group.isMultiLeg -> "Expand trip legs"
+                            else -> "Open trip details"
+                        },
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            TripRouteEndpoints(
+                startLabel = group.startLabel,
+                endLabel = group.endLabel,
+                maxLinesPerAddress = 2,
+            )
+
+            // Symmetrical summary metric strip (Distance, Duration, Energy, Efficiency)
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TripCardMetric(
+                            label = "Distance",
+                            value = formattedDistance,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(24.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        )
+                        TripCardMetric(
+                            label = "Duration",
+                            value = formattedDuration,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(24.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        )
+                        TripCardMetric(
+                            label = "Efficiency",
+                            value = formattedEff,
+                            valueColor = group.averageEfficiencyWhMi?.let { efficiencyStatusColor(it) }
+                                ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TripCardMetric(
+                            label = "Energy",
+                            value = formattedEnergy,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (socSummary != null) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            )
+                            TripCardMetric(
+                                label = "Battery",
+                                value = socSummary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (group.isMultiLeg && group.totalStopSeconds > 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            )
+                            TripCardMetric(
+                                label = "Stops",
+                                value = UnitConverter.formatDurationSeconds(group.totalStopSeconds),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (group.tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    group.tags.forEach { tag ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = tag.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Expandable per-leg breakdown & stop durations (inline Column — never a nested LazyColumn)
+            AnimatedVisibility(visible = group.isMultiLeg && expanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text(
+                        text = "Drive Legs",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    group.drives.forEachIndexed { idx, leg ->
+                        if (idx > 0) {
+                            val stopSec = group.stopDurationsSeconds.getOrNull(idx - 1)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "Stop · ${UnitConverter.formatDurationSeconds(stopSec)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenLeg(leg.id) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.size(26.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "${leg.compactStartLabel} → ${leg.compactEndLabel}",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val legTime = UnitConverter.formatHumanTime(leg.startedAt)
+                                    val legDist = UnitConverter.formatDistance(leg.distanceMiles, units)
+                                    val legDur = UnitConverter.formatDurationSeconds(leg.durationSeconds)
+                                    val legEff = UnitConverter.formatEfficiencyFromWhPerMi(
+                                        leg.resolvedEfficiencyWhMi,
+                                        units,
+                                        efficiencyDisplayOverride,
+                                    )
+                                    Text(
+                                        text = "$legTime · $legDist · $legDur · $legEff",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Open leg details",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatTripGroupTimeRange(startIso: String?, endIso: String?, isMultiLeg: Boolean): String {
+    val startDateTime = UnitConverter.formatHumanDateTime(startIso)
+    if (!isMultiLeg || endIso.isNullOrBlank()) return startDateTime
+    val startDate = UnitConverter.formatHumanDate(startIso)
+    val endDate = UnitConverter.formatHumanDate(endIso)
+    val endTime = UnitConverter.formatHumanTime(endIso)
+    if (startDate == UnitConverter.NO_DATA || endTime == UnitConverter.NO_DATA) return startDateTime
+    return if (startDate == endDate) {
+        "$startDateTime – $endTime"
+    } else {
+        "$startDateTime – ${UnitConverter.formatHumanDateTime(endIso)}"
     }
 }
 

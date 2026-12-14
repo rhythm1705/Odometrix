@@ -55,6 +55,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
@@ -546,8 +547,8 @@ fun ExpressiveCard(
     val haptics = rememberAppHaptics()
     val containerColor = if (emphasized) {
         MaterialTheme.colorScheme.primaryContainer
-            .copy(alpha = if (tokens.isDark) 0.20f else 0.30f)
-            .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .copy(alpha = if (tokens.isDark) 0.18f else 0.24f)
+            .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
@@ -731,6 +732,14 @@ fun BentoHeroCard(
                             }
                         }
                     }
+                    if (onClick != null) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
 
                 AnimatedContent(
@@ -887,20 +896,23 @@ fun ExpressivePillTabBar(
 }
 
 /**
- * Native Material 3 section header with optional trailing action.
+ * Native Material 3 section header with optional top-left leading icon/badge and
+ * optional top-right interactive trailing affordance (action button or chevron).
  */
 @Composable
 fun ExpressiveSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        leading?.invoke()
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
@@ -1123,8 +1135,8 @@ fun SensorChipCard(
 
     val containerColor = if (accentBorder) {
         MaterialTheme.colorScheme.primaryContainer
-            .copy(alpha = if (tokens.isDark) 0.16f else 0.24f)
-            .compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .copy(alpha = if (tokens.isDark) 0.16f else 0.22f)
+            .compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
@@ -1197,6 +1209,13 @@ fun SensorChipCard(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
+                    } else if (onClick != null) {
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
                 AnimatedContent(

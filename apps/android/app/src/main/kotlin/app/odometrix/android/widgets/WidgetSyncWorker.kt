@@ -17,6 +17,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.odometrix.android.notifications.VehicleLiveUpdateManager
 import app.odometrix.android.tile.OdometrixQsTileService
 import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.model.TelemetryLabelFormatter
@@ -33,9 +34,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * Periodic & on-demand Hilt [CoroutineWorker] that refreshes vehicle telemetry from Riviamigo,
- * persists a lightweight [VehicleWidgetSnapshot], pushes updates to both Jetpack Glance widgets
- * via [updateAppWidgetState] + [updateAll], and requests a Quick Settings Tile refresh.
+ * Periodic & on-demand Hilt [CoroutineWorker] that refreshes vehicle telemetry from Odometrix,
+ * reconciles the ongoing live notification via [VehicleLiveUpdateManager], persists a lightweight
+ * [VehicleWidgetSnapshot], pushes updates to both Jetpack Glance widgets via [updateAppWidgetState]
+ * + [updateAll], and requests a Quick Settings Tile refresh.
  */
 @HiltWorker
 class WidgetSyncWorker @AssistedInject constructor(
@@ -43,6 +45,7 @@ class WidgetSyncWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val sessionRepo: OdometrixSessionRepository,
     private val api: OdometrixApiClient,
+    private val liveUpdateManager: VehicleLiveUpdateManager,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -51,19 +54,51 @@ class WidgetSyncWorker @AssistedInject constructor(
             runCatching { sessionRepo.hydrateAndBootstrap() }
         }
         val activeSession = sessionRepo.state.value
-        if (!activeSession.isAuthenticated) return Result.success()
+        if (!activeSession.isAuthenticated) {
+            liveUpdateManager.cancelLiveUpdate()
+            cancelActiveSessionPoll(applicationContext)
+            return Result.success()
+        }
 
         val vehicle = activeSession.selectedVehicle ?: activeSession.vehicles.firstOrNull()
-            ?: return Result.success()
+            ?: run {
+                liveUpdateManager.cancelLiveUpdate()
+                cancelActiveSessionPoll(applicationContext)
+                return Result.success()
+            }
         val units = activeSession.preferences.units
 
-        val status = runCatching { api.getVehicleStatus(vehicle.id) }.getOrNull()
+        val rawStatus = runCatching { api.getVehicleStatus(vehicle.id) }.getOrNull()
             ?: return Result.retry()
+
+        // Enrich active charging status with live session power/ETA when available
+        val liveCharge = if (rawStatus.isCharging || rawStatus.isPluggedIn) {
+            runCatching { api.getLiveChargeSession(vehicle.id) }.getOrNull()
+        } else null
+        val status = if (liveCharge != null) {
+            rawStatus.copy(
+                chargePowerKw = liveCharge.resolvedPowerKw ?: rawStatus.chargePowerKw,
+                timeToEndOfChargeMin = liveCharge.resolvedTimeRemainingMin ?: rawStatus.timeToEndOfChargeMin,
+                batteryLevel = liveCharge.resolvedSocPct ?: rawStatus.batteryLevel,
+            )
+        } else {
+            rawStatus
+        }
+
+        // Keep live ongoing notification synchronized even when MainActivity is not running
+        liveUpdateManager.syncLiveTelemetry(
+            vehicle = vehicle,
+            status = status,
+            navigation = null,
+            units = units,
+            forceImmediate = true,
+        )
+
         val recentTrip = runCatching {
             api.listTrips(vehicle.id, perPage = 1).data.firstOrNull()
         }.getOrNull()
         val recentCharge = runCatching {
-            api.listChargeSessions(vehicle.id, perPage = 1).data.firstOrNull()
+            api.listChargeSessions(vehicle.id, perPage = 1).resolvedSessions.firstOrNull()
         }.getOrNull()
 
         val lastTripText = recentTrip?.let { trip ->
@@ -72,7 +107,7 @@ class WidgetSyncWorker @AssistedInject constructor(
         } ?: WidgetSnapshotStore.read(applicationContext).lastTripSummary
 
         val lastChargeText = recentCharge?.let { charge ->
-            val energy = UnitConverter.formatEnergy(charge.resolvedEnergyKwh)
+            val energy = UnitConverter.formatEnergy(charge.resolvedEnergyKwh, fallback = "—")
             "Charge: $energy · ${charge.displayLocation}"
         } ?: WidgetSnapshotStore.read(applicationContext).lastChargeSummary
 
@@ -85,12 +120,23 @@ class WidgetSyncWorker @AssistedInject constructor(
         )
 
         publishSnapshot(applicationContext, snapshot)
+
+        // While actively charging or driving in background, chain a faster follow-up sync so widgets
+        // and live notifications never stall for 15+ minutes; stop immediately once the session ends.
+        if (status.isCharging || status.isDriving) {
+            scheduleActiveSessionPoll(applicationContext)
+        } else {
+            cancelActiveSessionPoll(applicationContext)
+        }
+
         return Result.success()
     }
 
     companion object {
         private const val PERIODIC_WORK_NAME = "riviamigo_widget_periodic_sync"
         private const val ONE_TIME_WORK_NAME = "riviamigo_widget_manual_sync"
+        private const val ACTIVE_SESSION_WORK_NAME = "riviamigo_active_session_poll"
+        private const val ACTIVE_SESSION_POLL_MINUTES = 2L
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()
@@ -118,6 +164,25 @@ class WidgetSyncWorker @AssistedInject constructor(
                 ExistingWorkPolicy.REPLACE,
                 request,
             )
+        }
+
+        fun scheduleActiveSessionPoll(context: Context, delayMinutes: Long = ACTIVE_SESSION_POLL_MINUTES) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = OneTimeWorkRequestBuilder<WidgetSyncWorker>()
+                .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                ACTIVE_SESSION_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request,
+            )
+        }
+
+        fun cancelActiveSessionPoll(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(ACTIVE_SESSION_WORK_NAME)
         }
 
         fun buildSnapshot(
@@ -199,6 +264,8 @@ class WidgetSyncWorker @AssistedInject constructor(
                     writeStateToIds(compactIds)
                     OdometrixVehicleStatusWidget().updateAll(context)
                 }
+            }
+            runCatching {
                 val wideIds = manager.getGlanceIds(OdometrixBatteryActivityWidget::class.java)
                 if (wideIds.isNotEmpty()) {
                     writeStateToIds(wideIds)

@@ -45,10 +45,10 @@ class VehicleLiveUpdateManager @Inject constructor(
         context.getSystemService(NotificationManager::class.java)
 
     @Volatile
-    private var lastActiveMode: String? = null
-
-    @Volatile
     private var dismissedSessionKey: String? = null
+
+    private val coalescer = LiveUpdateCoalescer()
+    private val syncLock = Any()
 
     init {
         ensureChannel()
@@ -97,7 +97,7 @@ class VehicleLiveUpdateManager @Inject constructor(
     /**
      * Reconciles current live vehicle telemetry with the active Live Update notification.
      * Shows a Charging Live Update when actively charging, a Drive Live Update when actively
-     * driving with navigation, or cancels when parked/idle.
+     * driving, or unconditionally cancels when parked/idle (including after process restart).
      */
     @SuppressLint("MissingPermission")
     fun syncLiveTelemetry(
@@ -105,6 +105,7 @@ class VehicleLiveUpdateManager @Inject constructor(
         status: VehicleStatus?,
         navigation: LiveNavigationState?,
         units: UnitPreferences,
+        forceImmediate: Boolean = false,
     ) {
         if (vehicle == null || status == null) {
             cancelLiveUpdate()
@@ -112,24 +113,50 @@ class VehicleLiveUpdateManager @Inject constructor(
         }
 
         val isCharging = status.isCharging
-        val isActiveDrive = status.isDriving && navigation?.active == true
+        val isActiveDrive = status.isDriving
 
-        if (!isCharging && !isActiveDrive) {
-            if (lastActiveMode != null) {
-                lastActiveMode = null
+        val modeKey = when {
+            isCharging -> "charge:${vehicle.id}"
+            isActiveDrive -> "drive:${vehicle.id}"
+            else -> null
+        }
+
+        if (modeKey == null) {
+            synchronized(syncLock) {
                 dismissedSessionKey = null
-                cancelLiveUpdate()
+                coalescer.evaluate(modeKey = null, signature = null, nowMs = System.currentTimeMillis())
             }
+            cancelLiveUpdate()
             return
         }
 
         if (!canPostNotifications()) return
-        ensureChannel()
-
-        val modeKey = if (isCharging) "charge:${vehicle.id}" else "drive:${vehicle.id}"
         if (dismissedSessionKey == modeKey) return
-        lastActiveMode = modeKey
 
+        val signature = buildString {
+            append(modeKey).append('|')
+            append(status.batteryLevel?.roundToInt()).append('|')
+            append(status.batteryLimit?.roundToInt()).append('|')
+            append(status.chargePowerKw?.let { (it * 2.0).roundToInt() }).append('|')
+            append(status.timeToEndOfChargeMin?.roundToInt()).append('|')
+            append(status.effectiveRangeMiles?.roundToInt()).append('|')
+            append(status.effectiveGear).append('|')
+            append(status.effectiveSpeedMph?.roundToInt()).append('|')
+            append(navigation?.destinationEta).append('|')
+            append(units.hashCode())
+        }
+
+        val action = synchronized(syncLock) {
+            coalescer.evaluate(
+                modeKey = modeKey,
+                signature = signature,
+                nowMs = System.currentTimeMillis(),
+                forceImmediate = forceImmediate,
+            )
+        }
+        if (action != LiveUpdateAction.POST) return
+
+        ensureChannel()
         val notification = if (isCharging) {
             buildChargingNotification(vehicle, status, units, modeKey)
         } else {
@@ -140,6 +167,9 @@ class VehicleLiveUpdateManager @Inject constructor(
     }
 
     fun cancelLiveUpdate() {
+        synchronized(syncLock) {
+            coalescer.reset()
+        }
         notificationManager.cancel(LIVE_NOTIFICATION_ID)
     }
 

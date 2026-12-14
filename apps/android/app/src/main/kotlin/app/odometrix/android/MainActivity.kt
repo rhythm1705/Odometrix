@@ -124,7 +124,9 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import androidx.window.core.layout.WindowSizeClass
 import app.odometrix.android.navigation.OdometrixKey
+import app.odometrix.android.navigation.dashboardScrollSlug
 import app.odometrix.android.notifications.VehicleLiveUpdateManager
+import app.odometrix.android.notifications.WidgetPublishThrottler
 import app.odometrix.android.widgets.WidgetSnapshotStore
 import app.odometrix.android.widgets.WidgetSyncWorker
 import app.odometrix.core.data.AppBannerKind
@@ -168,6 +170,7 @@ import app.odometrix.feature.connect.ConnectWizardScreen
 import app.odometrix.feature.connect.NoVehicleEmptyState
 import app.odometrix.feature.dashboards.DashboardPageShell
 import app.odometrix.feature.dashboards.DashboardViewModel
+import app.odometrix.feature.dashboards.VehicleSpatialStatusScreen
 import app.odometrix.feature.efficiency.EfficiencyDashboardScreen
 import app.odometrix.feature.health.VehicleHealthScreen
 import app.odometrix.feature.health.VehicleHealthViewModel
@@ -238,7 +241,8 @@ class AppShellViewModel @Inject constructor(
         LocalAppPreferences(),
     )
 
-    private var lastWidgetSignature: String? = null
+    private val widgetThrottler = WidgetPublishThrottler()
+    private var lastActiveSessionFlag: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -260,8 +264,17 @@ class AppShellViewModel @Inject constructor(
                         navigation = nav,
                         units = session.preferences.units,
                     )
+                    val isSessionActive = status?.isCharging == true || status?.isDriving == true
+                    if (isSessionActive != lastActiveSessionFlag) {
+                        lastActiveSessionFlag = isSessionActive
+                        if (isSessionActive) {
+                            WidgetSyncWorker.scheduleActiveSessionPoll(appContext)
+                        } else {
+                            WidgetSyncWorker.cancelActiveSessionPoll(appContext)
+                        }
+                    }
                     if (vehicle != null && status != null) {
-                        val sig = buildString {
+                        val contentSig = buildString {
                             append(vehicle.id).append('|')
                             append(status.batteryLevel?.roundToInt()).append('|')
                             append(status.effectiveRangeMiles?.roundToInt()).append('|')
@@ -272,8 +285,8 @@ class AppShellViewModel @Inject constructor(
                             append(status.chargePowerKw?.roundToInt()).append('|')
                             append(session.preferences.units.hashCode())
                         }
-                        if (sig != lastWidgetSignature) {
-                            lastWidgetSignature = sig
+                        val stateSig = "${vehicle.id}|${status.isCharging}|${status.isDriving}|${status.isPluggedIn}|${status.doorsLocked}"
+                        if (widgetThrottler.shouldPublish(contentSig, stateSig, System.currentTimeMillis())) {
                             withContext(Dispatchers.IO) {
                                 runCatching {
                                     val existing = WidgetSnapshotStore.read(appContext)
@@ -290,6 +303,11 @@ class AppShellViewModel @Inject constructor(
                         }
                     }
                 } else {
+                    widgetThrottler.reset()
+                    if (lastActiveSessionFlag) {
+                        lastActiveSessionFlag = false
+                        WidgetSyncWorker.cancelActiveSessionPoll(appContext)
+                    }
                     liveUpdateManager.cancelLiveUpdate()
                 }
             }
@@ -467,14 +485,33 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         val session = sessionRepo.state.value
-        val vehicleId = session.selectedVehicleId
+        val vehicle = session.selectedVehicle
+        val vehicleId = vehicle?.id
         val latestStatus = liveClient.status.value
-        if (session.isAuthenticated && !vehicleId.isNullOrBlank() && latestStatus != null) {
-            backgroundFlushScope.launch {
-                runCatching {
-                    telemetryRepo.persistLiveStatusSnapshot(vehicleId, latestStatus)
+        if (session.isAuthenticated && vehicle != null && !vehicleId.isNullOrBlank()) {
+            val units = session.preferences.units
+            if (latestStatus != null) {
+                backgroundFlushScope.launch {
+                    runCatching {
+                        telemetryRepo.persistLiveStatusSnapshot(vehicleId, latestStatus)
+                    }
+                    runCatching {
+                        val existing = WidgetSnapshotStore.read(applicationContext)
+                        val snap = WidgetSyncWorker.buildSnapshot(
+                            vehicle = vehicle,
+                            status = latestStatus,
+                            units = units,
+                            lastTripSummary = existing.lastTripSummary,
+                            lastChargeSummary = existing.lastChargeSummary,
+                        )
+                        WidgetSyncWorker.publishSnapshot(applicationContext, snap)
+                    }
+                }
+                if (latestStatus.isCharging || latestStatus.isDriving) {
+                    WidgetSyncWorker.scheduleActiveSessionPoll(applicationContext)
                 }
             }
+            WidgetSyncWorker.schedulePeriodic(applicationContext)
         }
     }
 
@@ -628,6 +665,18 @@ private fun RiviamigoRootApp(
     val units = session.preferences.units
     val isPickup = VehicleCapabilities.isPickup(vehicle?.model)
 
+    val dashboardVm: DashboardViewModel = hiltViewModel()
+    val healthVm: VehicleHealthViewModel = hiltViewModel()
+    val ownershipVm: OwnershipViewModel = hiltViewModel()
+    val phantomVm: PhantomDrainViewModel = hiltViewModel()
+    val chargingVm: ChargingViewModel = hiltViewModel()
+    val tripsVm: TripsViewModel = hiltViewModel()
+
+    val hazeState = rememberHazeState()
+    val appScope = rememberCoroutineScope()
+    val topAppBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    var showVehicleSwitcher by rememberSaveable { mutableStateOf(false) }
+
     fun pushRoute(dest: OdometrixKey) {
         activeBackStack.add(dest)
     }
@@ -635,11 +684,19 @@ private fun RiviamigoRootApp(
     fun navigateTopLevel(dest: OdometrixKey) {
         haptics.tabSwitch()
         if (dest == activeTab) {
-            // Re-tapping the active hub pops back to its root
+            // Re-tapping the active hub pops back to its root and smoothly scrolls to top
             while (activeBackStack.size > 1) {
                 activeBackStack.removeAt(activeBackStack.lastIndex)
             }
+            dest.dashboardScrollSlug()?.let { slug ->
+                topAppBarScrollBehavior.state.heightOffset = 0f
+                topAppBarScrollBehavior.state.contentOffset = 0f
+                appScope.launch {
+                    dashboardVm.scrollToTop(slug)
+                }
+            }
         } else if (dest in tabBackStacks) {
+            // Switching to an unselected destination preserves its saved scroll position
             activeTabKey = tabKeyFor(dest)
         } else {
             activeBackStack.clear()
@@ -760,18 +817,6 @@ private fun RiviamigoRootApp(
         !hasNotificationPermission &&
         !notifPromptHandled &&
             isActiveLiveSession
-
-    val dashboardVm: DashboardViewModel = hiltViewModel()
-    val healthVm: VehicleHealthViewModel = hiltViewModel()
-    val ownershipVm: OwnershipViewModel = hiltViewModel()
-    val phantomVm: PhantomDrainViewModel = hiltViewModel()
-    val chargingVm: ChargingViewModel = hiltViewModel()
-    val tripsVm: TripsViewModel = hiltViewModel()
-
-    val hazeState = rememberHazeState()
-    val appScope = rememberCoroutineScope()
-    val topAppBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
-    var showVehicleSwitcher by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(activeTab, currentKey) {
         topAppBarScrollBehavior.state.heightOffset = 0f
@@ -1009,6 +1054,9 @@ private fun RiviamigoRootApp(
                                                 }
                                             }
                                         },
+                                        onOpenVehicleStatus = vehicle?.id?.let { vid ->
+                                            { pushRoute(OdometrixKey.VehicleSpatialStatus(vid)) }
+                                        },
                                         extraBottomItems = {
                                             vehicleHealthSectionItems(
                                                 ui = healthUi,
@@ -1035,6 +1083,14 @@ private fun RiviamigoRootApp(
                                                 )
                                             }
                                         },
+                                    )
+                                }
+
+                                entry<OdometrixKey.VehicleSpatialStatus> { key ->
+                                    VehicleSpatialStatusScreen(
+                                        vehicleId = key.vehicleId,
+                                        dashboardViewModel = dashboardVm,
+                                        onBack = ::popBack,
                                     )
                                 }
 

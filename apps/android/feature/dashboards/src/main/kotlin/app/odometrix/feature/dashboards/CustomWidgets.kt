@@ -18,7 +18,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -27,7 +29,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.odometrix.core.designsystem.*
 import app.odometrix.core.maps.GeoPoint
@@ -37,11 +44,13 @@ import app.odometrix.core.model.*
 import kotlin.math.roundToInt
 
 /**
- * Native Material 3 Expressive `OverviewVehicleWidget`:
- * - Left SoC vertical battery rail + % + Range + Charge Limit
- * - Center model-aware overhead Rivian artwork, 4 tire PSI/kPa pills, lock/closure badges
- * - Right toggleable Cluster stat list OR Live Location Map with `OverviewDriveWave`
+ * Native Material 3 Expressive homepage vehicle & battery card:
+ * - Top-left vehicle badge + name/model; top-right interactive Cluster/Map segmented toggle
+ * - Prominent uncluttered vehicle artwork clickable (`Role.Button` + haptics) to open the Spatial Vehicle Status screen
+ * - Clean M3 Expressive battery section (tabular SoC %, range, linear segmented battery bar with target limit marker, concise tonal status pills)
+ * - Toggleable Cluster summary or Live Location Map below
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OverviewVehicleWidget(
     vehicle: VehicleSummary?,
@@ -54,12 +63,12 @@ fun OverviewVehicleWidget(
     mapStyle: String = "follow-theme",
     onToggleView: (String) -> Unit,
     @Suppress("UNUSED_PARAMETER") onToggleMapExpanded: (Boolean) -> Unit,
+    onOpenSpatialStatus: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val tokens = OdometrixTheme.tokens
     val haptics = rememberAppHaptics()
     var wholeRouteMode by remember { mutableStateOf(false) }
-    var showLockDetails by remember { mutableStateOf(false) }
     val vehicleGeoPoint = remember(status?.resolvedLocation) {
         status?.resolvedLocation?.let {
             val lat = it.resolvedLat
@@ -68,39 +77,39 @@ fun OverviewVehicleWidget(
         }
     }
 
+    val spatial = remember(vehicle, status, units) {
+        VehicleSpatialStatus.from(vehicle, status, units)
+    }
     val soc = status?.batteryLevel?.coerceIn(0.0, 100.0)
     val limit = status?.batteryLimit?.coerceIn(0.0, 100.0)
-    val isFresh = status?.isOnline == true && status.telemetryStale != true
-    val telemetryColor = when {
-        status == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        isFresh -> tokens.statusPositive
-        else -> tokens.statusWarning
-    }
-    val allLocks = listOfNotNull(
-        status?.doorFrontLeftLocked,
-        status?.doorFrontRightLocked,
-        status?.doorRearLeftLocked,
-        status?.doorRearRightLocked,
-    )
-    val lockKnown = allLocks.size == 4
-    val allLocked = lockKnown && allLocks.all { it }
-    val gateCapability = VehicleCapabilities.resolveGateCapability(vehicle?.model)
+    val socTone = socStatusColor(soc)
+    val vehicleDisplayName = vehicle?.effectiveName ?: "Vehicle Overview"
+    val isPickup = VehicleCapabilities.isPickup(vehicle?.model)
 
     ExpressiveCard(modifier = modifier, emphasized = status?.isCharging == true) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Header: top-left category icon + vehicle identity, top-right Cluster/Map toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                ExpressiveIconBadge(
+                    icon = if (isPickup) Icons.Rounded.LocalShipping else Icons.Rounded.DirectionsCar,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(40.dp),
+                )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = vehicle?.effectiveName ?: "Vehicle Overview",
+                        text = vehicleDisplayName,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = listOfNotNull(vehicle?.year?.toString(), vehicle?.model, vehicle?.trim)
@@ -108,358 +117,314 @@ fun OverviewVehicleWidget(
                             .ifBlank { status?.powerState?.humanizeTelemetry() ?: "Live telemetry" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FilledTonalIconButton(
+                SingleChoiceSegmentedButtonRow {
+                    SegmentedButton(
+                        selected = overviewView == "cluster",
                         onClick = {
-                            haptics.click()
-                            showLockDetails = true
+                            haptics.toggle(true)
+                            onToggleView("cluster")
                         },
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = when {
-                                !lockKnown -> MaterialTheme.colorScheme.onSurfaceVariant
-                                allLocked -> tokens.statusPositive
-                                else -> tokens.statusWarning
-                            },
-                        ),
-                        modifier = Modifier.size(34.dp),
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        icon = {},
                     ) {
-                        Icon(
-                            imageVector = if (allLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                            contentDescription = if (allLocked) "Vehicle locked" else "Vehicle unlocked",
-                            modifier = Modifier.size(17.dp),
-                        )
+                        Icon(Icons.Rounded.Speed, contentDescription = "Cluster view", modifier = Modifier.size(18.dp))
                     }
-                    Icon(
-                        Icons.Rounded.Sensors,
-                        contentDescription = if (isFresh) "Telemetry fresh" else "Telemetry stale",
-                        tint = telemetryColor,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    SingleChoiceSegmentedButtonRow {
-                        SegmentedButton(
-                            selected = overviewView == "cluster",
-                            onClick = {
-                                haptics.toggle(true)
-                                onToggleView("cluster")
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2),
-                            icon = {},
-                        ) {
-                            Icon(Icons.Rounded.Speed, contentDescription = "Cluster view", modifier = Modifier.size(18.dp))
-                        }
-                        SegmentedButton(
-                            selected = overviewView == "map",
-                            onClick = {
-                                haptics.toggle(true)
-                                onToggleView("map")
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2),
-                            icon = {},
-                        ) {
-                            Icon(Icons.Rounded.MyLocation, contentDescription = "Map view", modifier = Modifier.size(18.dp))
-                        }
+                    SegmentedButton(
+                        selected = overviewView == "map",
+                        onClick = {
+                            haptics.toggle(true)
+                            onToggleView("map")
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        icon = {},
+                    ) {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = "Map view", modifier = Modifier.size(18.dp))
                     }
                 }
             }
 
-            // SoC Rail + Overhead Vehicle Artwork with Tires & Closures
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Prominent uncluttered vehicle artwork — clickable to open Spatial Vehicle Status screen
+            val inspectDescription = "Inspect $vehicleDisplayName spatial status"
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = if (spatial.hasAnyAlert) {
+                    BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.55f))
+                } else {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .then(
+                        if (onOpenSpatialStatus != null) {
+                            Modifier
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = inspectDescription
+                                }
+                                .clickable(role = Role.Button) {
+                                    haptics.click()
+                                    onOpenSpatialStatus()
+                                }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        )
-                        .width(if (overviewView == "map" && mapExpanded) 52.dp else 104.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(22.dp)
-                                .height(108.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            val targetFrac = ((soc ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
-                            val animatedFrac by animateFloatAsState(
-                                targetValue = targetFrac,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessLow,
-                                ),
-                                label = "soc-rail-fill",
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight(animatedFrac)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                if (status?.isCharging == true) tokens.accent else tokens.statusPositive,
-                                                tokens.statusInfo,
-                                            ),
-                                        ),
-                                    ),
-                            )
-                        }
-                        val socTone = socStatusColor(soc)
-                        Text(
-                            text = soc?.let { "${it.roundToInt()}%" } ?: UnitConverter.NO_DATA,
-                            style = if (soc != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelMedium,
-                            color = if (soc != null) socTone else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (!(overviewView == "map" && mapExpanded)) {
-                            Text(
-                                text = UnitConverter.formatDistance(status?.effectiveRangeMiles, units, decimals = 0),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (limit != null) {
-                                Text(
-                                    text = "Limit ${limit.roundToInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.statusInfo,
-                                )
-                            }
-                            if (status?.isCharging == true) {
-                                Text(
-                                    text = UnitConverter.formatPower(status.chargePowerKw),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.statusPositive,
-                                )
-                            }
-                        }
-                    }
-                }
-
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(210.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(8.dp),
+                        .fillMaxWidth()
+                        .height(176.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     AuthenticatedVehicleArtwork(
                         vehicle = vehicle,
                         serverBaseUrl = serverBaseUrl,
-                        usage = "overview",
+                        usage = "side",
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .width(108.dp)
-                            .align(Alignment.Center),
+                            .fillMaxSize()
+                            .padding(bottom = 14.dp),
                     )
-
-                    ClosureBadge(
-                        label = "Frunk",
-                        closed = status?.closureFrunkClosed,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
-                    ClosureBadge(
-                        label = if (gateCapability == VehicleGateCapability.TAILGATE) "Tailgate" else "Liftgate",
-                        closed = if (gateCapability == VehicleGateCapability.TAILGATE) status?.closureTailgateClosed else status?.closureLiftgateClosed,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                    if (status?.isChargePortOpen == true) {
-                        ClosureBadge(
-                            label = "Charge Port",
-                            closed = false,
-                            modifier = Modifier.align(Alignment.CenterStart),
-                        )
+                    if (onOpenSpatialStatus != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = if (spatial.hasAnyAlert) {
+                                        val count = spatial.openClosureCount + spatial.openWindowCount + spatial.tireAlertCount
+                                        if (count > 0) "$count Status Alert${if (count > 1) "s" else ""}" else "Inspect Status"
+                                    } else {
+                                        "Vehicle Status"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (spatial.hasAnyAlert) tokens.statusWarning else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = if (spatial.hasAnyAlert) tokens.statusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
                     }
-                    if (status != null && status.openDoorLabels.isNotEmpty()) {
-                        ClosureBadge(
-                            label = if (status.openDoorLabels.size == 1) "${status.openDoorLabels.first()} Door" else "${status.openDoorLabels.size} Doors",
-                            closed = false,
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                        )
-                    }
-
-                    val knownTires = listOfNotNull(
-                        status?.tireFlPsi,
-                        status?.tireFrPsi,
-                        status?.tireRlPsi,
-                        status?.tireRrPsi,
-                    )
-                    val peerAvgPsi = if (knownTires.size >= 2) knownTires.average() else null
-                    TirePill(status?.tireFlPsi, status?.tireFlStatus, units, peerAvgPsi, Modifier.align(Alignment.TopStart).padding(top = 28.dp))
-                    TirePill(status?.tireFrPsi, status?.tireFrStatus, units, peerAvgPsi, Modifier.align(Alignment.TopEnd).padding(top = 28.dp))
-                    TirePill(status?.tireRlPsi, status?.tireRlStatus, units, peerAvgPsi, Modifier.align(Alignment.BottomStart).padding(bottom = 28.dp))
-                    TirePill(status?.tireRrPsi, status?.tireRrStatus, units, peerAvgPsi, Modifier.align(Alignment.BottomEnd).padding(bottom = 28.dp))
                 }
             }
 
-            // Live Closures, Windows & Cabin Climate status strip (R2 Parallax + R1 parity)
-            if (status != null) {
-                val gateLabel = if (gateCapability == VehicleGateCapability.TAILGATE) "Tailgate" else "Liftgate"
-                val gateClosed = if (gateCapability == VehicleGateCapability.TAILGATE) status.closureTailgateClosed else status.closureLiftgateClosed
-                val openDoors = status.openDoorLabels
-                val openWindows = status.openWindowLabels
-                val hasClosureOrClimateInfo =
-                    status.allDoorsClosed != null ||
-                        status.allWindowsClosed != null ||
-                        status.closureFrunkClosed != null ||
-                        gateClosed != null ||
-                        status.isChargePortOpen != null ||
-                        status.isPreconditioningActive ||
-                        status.isDefrostActive == true ||
-                        status.isPetModeActive == true ||
-                        status.anySeatClimateActive
-
-                if (hasClosureOrClimateInfo) {
-                    FlowRow(
+            // Material 3 Expressive Battery & Range section
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
                     ) {
-                        // Doors summary
-                        if (status.allDoorsClosed != null) {
-                            val doorsOpen = openDoors.isNotEmpty()
-                            OverviewStatusChip(
-                                icon = if (doorsOpen) Icons.Rounded.SensorDoor else Icons.Rounded.CheckCircle,
-                                label = when {
-                                    openDoors.size == 1 -> "${openDoors.first()} Door Open"
-                                    openDoors.size > 1 -> "${openDoors.size} Doors Open"
-                                    else -> "Doors Closed"
-                                },
-                                tone = if (doorsOpen) tokens.statusWarning else tokens.statusPositive,
-                                emphasized = doorsOpen,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Battery & Range",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = soc?.let { "${it.roundToInt()}%" } ?: UnitConverter.NO_DATA,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (soc != null) socTone else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = UnitConverter.formatDistance(status?.effectiveRangeMiles, units, decimals = 0),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(bottom = 3.dp),
+                                )
+                            }
                         }
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (status?.isCharging == true) {
+                                Text(
+                                    text = UnitConverter.formatPower(status.chargePowerKw),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = tokens.statusPositive,
+                                )
+                            }
+                            if (limit != null) {
+                                Text(
+                                    text = "Limit ${limit.roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
 
-                        // Windows summary (incl. R2 rear liftgate window)
-                        if (status.allWindowsClosed != null) {
-                            val windowsOpen = openWindows.isNotEmpty()
-                            OverviewStatusChip(
-                                icon = if (windowsOpen) Icons.Rounded.Window else Icons.Rounded.CheckCircle,
-                                label = when {
-                                    openWindows.size == 1 -> "${openWindows.first()} Window Open"
-                                    openWindows.size > 1 -> "${openWindows.size} Windows Open"
-                                    else -> "Windows Closed"
+                    // Clean 10-segment Expressive Battery Indicator with Target Limit marker
+                    val totalSegments = 10
+                    val filledSegments = (((soc ?: 0.0) / 100.0) * totalSegments).roundToInt().coerceIn(0, totalSegments)
+                    val limitIndex = limit?.let { (((it / 100.0) * totalSegments).roundToInt() - 1).coerceIn(0, totalSegments - 1) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        repeat(totalSegments) { idx ->
+                            val isLit = idx < filledSegments
+                            val isLimitBoundary = limitIndex != null && idx == limitIndex && !isLit
+                            val segColor by animateColorAsState(
+                                targetValue = when {
+                                    isLit -> if (status?.isCharging == true) tokens.accent else socTone
+                                    isLimitBoundary -> tokens.statusInfo.copy(alpha = 0.45f)
+                                    else -> MaterialTheme.colorScheme.surfaceContainerLowest
                                 },
-                                tone = if (windowsOpen) tokens.statusWarning else tokens.statusPositive,
-                                emphasized = windowsOpen,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
+                                animationSpec = tween(240),
+                                label = "home-soc-seg-$idx",
                             )
-                        }
-
-                        // Frunk / Liftgate / Charge Port open alerts
-                        if (status.closureFrunkClosed == false) {
-                            OverviewStatusChip(
-                                icon = Icons.Rounded.DirectionsCar,
-                                label = "Frunk Open",
-                                tone = tokens.statusWarning,
-                                emphasized = true,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
-                            )
-                        }
-                        if (gateClosed == false) {
-                            OverviewStatusChip(
-                                icon = Icons.Rounded.DirectionsCar,
-                                label = "$gateLabel Open",
-                                tone = tokens.statusWarning,
-                                emphasized = true,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
-                            )
-                        }
-                        if (status.isChargePortOpen == true) {
-                            OverviewStatusChip(
-                                icon = Icons.Rounded.EvStation,
-                                label = "Charge Port Open",
-                                tone = if (status.isPluggedIn) tokens.statusInfo else tokens.statusWarning,
-                                emphasized = true,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
-                            )
-                        }
-
-                        // Active Cabin Preconditioning / Defrost / Pet Mode / Seat Climate
-                        status.resolvedPreconditioningLabel?.let { preconLabel ->
-                            OverviewStatusChip(
-                                icon = Icons.Rounded.AcUnit,
-                                label = preconLabel,
-                                tone = MaterialTheme.colorScheme.onSecondaryContainer,
-                                emphasized = false,
-                                containerColorOverride = MaterialTheme.colorScheme.secondaryContainer,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
-                            )
-                        }
-                        if (status.isDefrostActive == true) {
-                            OverviewStatusChip(
-                                icon = Icons.Rounded.Whatshot,
-                                label = "Defrost Active",
-                                tone = tokens.statusWarning,
-                                emphasized = true,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
-                            )
-                        }
-                        if (status.isPetModeActive == true) {
-                            val petOk = status.petModeTempOk != false
-                            OverviewStatusChip(
-                                icon = Icons.Rounded.Pets,
-                                label = if (petOk) "Pet Mode On" else "Pet Mode Temp Alert",
-                                tone = if (petOk) tokens.statusPositive else tokens.statusDanger,
-                                emphasized = true,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
-                            )
-                        }
-                        if (status.anySeatClimateActive) {
-                            OverviewStatusChip(
-                                icon = Icons.Rounded.AirlineSeatReclineNormal,
-                                label = "Seat Climate On",
-                                tone = tokens.accent,
-                                emphasized = true,
-                                onClick = {
-                                    haptics.click()
-                                    showLockDetails = true
-                                },
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(segColor),
                             )
                         }
                     }
+                }
+            }
+
+            // Concise Tonal Status Pills (high-signal vehicle summary only; details live on Spatial Status screen)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val lockIcon = when (spatial.overallLockState) {
+                    SpatialLockState.LOCKED -> Icons.Rounded.Lock
+                    SpatialLockState.UNLOCKED -> Icons.Rounded.LockOpen
+                    SpatialLockState.UNKNOWN -> Icons.Rounded.Lock
+                }
+                val lockLabel = when {
+                    spatial.openClosureCount > 0 -> "${spatial.openClosureCount} Open"
+                    spatial.overallLockState == SpatialLockState.LOCKED -> "Locked"
+                    spatial.overallLockState == SpatialLockState.UNLOCKED -> "Unlocked"
+                    else -> "Status Unknown"
+                }
+                val lockTone = when {
+                    spatial.openClosureCount > 0 || spatial.overallLockState == SpatialLockState.UNLOCKED -> tokens.statusWarning
+                    spatial.overallLockState == SpatialLockState.LOCKED -> tokens.statusPositive
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                OverviewStatusChip(
+                    icon = lockIcon,
+                    label = lockLabel,
+                    tone = lockTone,
+                    emphasized = spatial.openClosureCount > 0 || spatial.overallLockState == SpatialLockState.UNLOCKED,
+                    onClick = {
+                        haptics.click()
+                        onOpenSpatialStatus?.invoke()
+                    },
+                )
+
+                val stateLabel = when {
+                    status?.isCharging == true -> "Charging"
+                    status?.isDriving == true -> "Driving"
+                    spatial.isSleeping -> "Asleep"
+                    spatial.isTelemetryStale -> "Telemetry Stale"
+                    else -> status?.powerState?.humanizeTelemetry("Ready") ?: "Ready"
+                }
+                val stateTone = when {
+                    status?.isCharging == true -> tokens.accent
+                    status?.isDriving == true -> tokens.statusInfo
+                    spatial.isTelemetryStale -> tokens.statusWarning
+                    else -> tokens.statusPositive
+                }
+                val stateIcon = when {
+                    status?.isCharging == true -> Icons.Rounded.Bolt
+                    status?.isDriving == true -> Icons.Rounded.Navigation
+                    spatial.isSleeping -> Icons.Rounded.Bedtime
+                    else -> Icons.Rounded.Sensors
+                }
+                OverviewStatusChip(
+                    icon = stateIcon,
+                    label = stateLabel,
+                    tone = stateTone,
+                    emphasized = status?.isCharging == true || spatial.isTelemetryStale,
+                    onClick = {
+                        haptics.click()
+                        onOpenSpatialStatus?.invoke()
+                    },
+                )
+
+                if (spatial.tireAlertCount > 0) {
+                    OverviewStatusChip(
+                        icon = Icons.Rounded.TireRepair,
+                        label = "${spatial.tireAlertCount} Tire Alert${if (spatial.tireAlertCount > 1) "s" else ""}",
+                        tone = tokens.statusDanger,
+                        emphasized = true,
+                        onClick = {
+                            haptics.click()
+                            onOpenSpatialStatus?.invoke()
+                        },
+                    )
+                }
+
+                status?.resolvedPreconditioningLabel?.let { preconLabel ->
+                    OverviewStatusChip(
+                        icon = Icons.Rounded.AcUnit,
+                        label = preconLabel,
+                        tone = MaterialTheme.colorScheme.onSecondaryContainer,
+                        emphasized = false,
+                        containerColorOverride = MaterialTheme.colorScheme.secondaryContainer,
+                        onClick = {
+                            haptics.click()
+                            onOpenSpatialStatus?.invoke()
+                        },
+                    )
+                }
+                if (status?.isPetModeActive == true) {
+                    val petOk = status.petModeTempOk != false
+                    OverviewStatusChip(
+                        icon = Icons.Rounded.Pets,
+                        label = if (petOk) "Pet Mode" else "Pet Mode Alert",
+                        tone = if (petOk) tokens.statusPositive else tokens.statusDanger,
+                        emphasized = true,
+                        onClick = {
+                            haptics.click()
+                            onOpenSpatialStatus?.invoke()
+                        },
+                    )
                 }
             }
 
@@ -480,7 +445,7 @@ fun OverviewVehicleWidget(
                 if (currentView == "map") {
                     val activeStop = navigation?.takeIf { it.active }?.route?.stops?.lastOrNull()
                     val mapNavTarget = activeStop?.let { GeoPoint(it.latitude, it.longitude) } ?: vehicleGeoPoint
-                    val mapNavLabel = activeStop?.name?.takeIf { it.isNotBlank() } ?: vehicle?.effectiveName ?: "Vehicle Location"
+                    val mapNavLabel = activeStop?.name?.takeIf { it.isNotBlank() } ?: vehicleDisplayName
                     RiviamigoMapSurface(
                         routes = emptyList(),
                         height = if (mapExpanded) 300.dp else 210.dp,
@@ -489,7 +454,7 @@ fun OverviewVehicleWidget(
                         navigation = navigation,
                         mapStyle = mapStyle,
                         interactive = false,
-                        popupTitle = vehicle?.effectiveName ?: "Vehicle Location",
+                        popupTitle = vehicleDisplayName,
                         navigationTarget = mapNavTarget,
                         navigationLabel = mapNavLabel,
                         wholeRouteMode = wholeRouteMode,
@@ -510,8 +475,7 @@ fun OverviewVehicleWidget(
                     val rows = listOf(
                         "Odometer" to UnitConverter.formatDistance(status?.effectiveOdometerMiles, units, decimals = 0),
                         "Drive Mode" to status?.driveMode.humanizeTelemetry(UnitConverter.NO_DATA),
-                        "Outside Temp" to UnitConverter.formatTemperature(status?.outsideTempC, units),
-                        "Cabin Temp" to UnitConverter.formatTemperature(status?.cabinTempC, units),
+                        "Outside / Cabin" to "${UnitConverter.formatTemperature(status?.outsideTempC, units)} · ${UnitConverter.formatTemperature(status?.cabinTempC, units)}",
                         "Software" to (status?.otaCurrentVersion?.takeIf { it.isNotBlank() } ?: UnitConverter.NO_DATA),
                     )
                     Surface(
@@ -532,7 +496,7 @@ fun OverviewVehicleWidget(
                                     Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
                                         text = value,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                         color = if (isMissing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                     )
                                 }
@@ -542,118 +506,6 @@ fun OverviewVehicleWidget(
                 }
             }
         }
-    }
-
-    if (showLockDetails) {
-        val gateLabel = if (gateCapability == VehicleGateCapability.TAILGATE) "Tailgate" else "Liftgate"
-        val gateClosed = if (gateCapability == VehicleGateCapability.TAILGATE) status?.closureTailgateClosed else status?.closureLiftgateClosed
-        val gateLocked = if (gateCapability == VehicleGateCapability.TAILGATE) status?.closureTailgateLocked else status?.closureLiftgateLocked
-        AlertDialog(
-            onDismissRequest = { showLockDetails = false },
-            title = { Text(if (allLocked && status?.allDoorsClosed != false) "Closures & Cabin Status" else "Open or Unlocked Closures") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Doors & Compartments",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    listOf(
-                        Triple("Front Left Door", status?.doorFrontLeftClosed, status?.doorFrontLeftLocked),
-                        Triple("Front Right Door", status?.doorFrontRightClosed, status?.doorFrontRightLocked),
-                        Triple("Rear Left Door", status?.doorRearLeftClosed, status?.doorRearLeftLocked),
-                        Triple("Rear Right Door", status?.doorRearRightClosed, status?.doorRearRightLocked),
-                        Triple("Frunk", status?.closureFrunkClosed, status?.closureFrunkLocked),
-                        Triple(gateLabel, gateClosed, gateLocked),
-                        Triple("Charge Port", status?.isChargePortOpen?.let { !it }, null),
-                    ).forEach { (name, closed, locked) ->
-                        val stateParts = buildList {
-                            when (closed) {
-                                true -> add("Closed")
-                                false -> add("Open")
-                                null -> Unit
-                            }
-                            when (locked) {
-                                true -> add("Locked")
-                                false -> add("Unlocked")
-                                null -> Unit
-                            }
-                        }
-                        val isAlert = closed == false || locked == false
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(name, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = stateParts.joinToString(" · ").ifEmpty { "Unavailable" },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = when {
-                                    isAlert -> tokens.statusWarning
-                                    stateParts.isNotEmpty() -> tokens.statusPositive
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-
-                    val windows = listOf(
-                        "Front Left" to status?.windowFlClosed,
-                        "Front Right" to status?.windowFrClosed,
-                        "Rear Left" to status?.windowRlClosed,
-                        "Rear Right" to status?.windowRrClosed,
-                        "Rear Window" to status?.windowRearClosed,
-                    ).filter { it.second != null }
-
-                    if (windows.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            text = "Windows",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        windows.forEach { (name, closed) ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(name, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    text = if (closed == true) "Closed" else "Open",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (closed == true) tokens.statusPositive else tokens.statusWarning,
-                                )
-                            }
-                        }
-                    }
-
-                    val climateEntries = listOfNotNull(
-                        status?.cabinPreconStatus?.takeIf { it.isNotBlank() }?.let {
-                            "Preconditioning" to (status.resolvedPreconditioningLabel ?: "Off")
-                        },
-                        status?.isDefrostActive?.let { "Defrost" to if (it) "Active" else "Off" },
-                        status?.isPetModeActive?.let {
-                            "Pet Mode" to if (it) {
-                                if (status.petModeTempOk == false) "Active · Check Temp" else "Active"
-                            } else "Off"
-                        },
-                    )
-                    if (climateEntries.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            text = "Cabin Climate",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        climateEntries.forEach { (name, value) ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(name, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    text = value,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (value == "Off") MaterialTheme.colorScheme.onSurfaceVariant else tokens.statusInfo,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showLockDetails = false }) { Text("Close") } },
-        )
     }
 }
 
@@ -697,55 +549,6 @@ private fun OverviewStatusChip(
     }
 }
 
-@Composable
-private fun TirePill(
-    psi: Double?,
-    status: String?,
-    units: UnitPreferences,
-    peerAveragePsi: Double? = null,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = OdometrixTheme.tokens
-    val tone = tirePressureStatusColor(psi, status, peerAveragePsi)
-    val isAlert = tone == tokens.statusDanger || tone == tokens.statusWarning
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-        border = if (isAlert) BorderStroke(1.dp, tone) else null,
-    ) {
-        Text(
-            text = UnitConverter.formatPressure(psi, units, decimals = if (isAlert) 1 else 0),
-            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            color = tone,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-        )
-    }
-}
-
-@Composable
-private fun ClosureBadge(
-    label: String,
-    closed: Boolean?,
-    modifier: Modifier = Modifier,
-) {
-    if (closed == null || closed) return
-    val tokens = OdometrixTheme.tokens
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = tokens.statusWarning.copy(alpha = if (tokens.isDark) 0.24f else 0.16f),
-        contentColor = tokens.statusWarning,
-        border = BorderStroke(1.dp, tokens.statusWarning.copy(alpha = 0.45f)),
-    ) {
-        Text(
-            text = "$label open",
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-    }
-}
-
 /**
  * Conditional `charging.connection` hero widget with 20-segment LED battery bar + side charging art.
  */
@@ -778,7 +581,7 @@ fun ChargingConnectionWidget(
                     )
                 }
                 Text(
-                    text = UnitConverter.formatPower(liveSession?.powerKw ?: status?.chargePowerKw),
+                    text = UnitConverter.formatPower(liveSession?.resolvedPowerKw ?: status?.chargePowerKw, fallback = "—"),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -839,8 +642,8 @@ fun ChargingConnectionWidget(
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("SoC ${soc.roundToInt()}% / Limit ${(status?.batteryLimit ?: 80.0).roundToInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Added ${UnitConverter.formatEnergy(liveSession?.energyKwh)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Left ${liveSession?.timeRemainingMin?.roundToInt()?.let { "${it}m" } ?: UnitConverter.NO_DATA}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Added ${UnitConverter.formatEnergy(liveSession?.resolvedEnergyKwh, fallback = "—")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Left ${liveSession?.resolvedTimeRemainingMin?.roundToInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -912,7 +715,16 @@ fun NetworkBreakdownWidget(
     val tokens = OdometrixTheme.tokens
     ExpressiveCard(modifier = modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ExpressiveSectionHeader(title = "Charging Networks")
+            ExpressiveSectionHeader(
+                title = "Charging Networks",
+                leading = {
+                    ExpressiveIconBadge(
+                        icon = Icons.Rounded.EvStation,
+                        containerColor = tokens.accent.copy(alpha = if (tokens.isDark) 0.18f else 0.12f),
+                        contentColor = tokens.accent,
+                    )
+                },
+            )
             if (networks.isEmpty()) {
                 Text("No network data in timeframe", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {

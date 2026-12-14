@@ -239,19 +239,22 @@ val RiviamigoExpressiveShapes = Shapes(
 
 /**
  * Pure non-composable fallback mapper (used in unit tests or non-Compose contexts).
+ * Preserves the swapped surface hierarchy where `background` / `surface` renders the canvas
+ * (`bgPage`) and `surfaceContainerLow` renders foreground cards (`bgSurface`) so cards stand
+ * out clearly in both light and dark modes.
  */
 fun RiviamigoTokens.toMaterialColorScheme(): ColorScheme {
-    val opaquePrimaryContainer = accent.copy(alpha = if (isDark) 0.22f else 0.16f).compositeOver(bgElevated)
-    val opaqueSecondaryContainer = accent.copy(alpha = if (isDark) 0.20f else 0.15f).compositeOver(bgElevated)
-    val opaqueTertiaryContainer = statusPositive.copy(alpha = if (isDark) 0.20f else 0.14f).compositeOver(bgElevated)
-    val opaqueErrorContainer = statusDanger.copy(alpha = if (isDark) 0.22f else 0.14f).compositeOver(bgElevated)
+    val opaquePrimaryContainer = accent.copy(alpha = if (isDark) 0.22f else 0.16f).compositeOver(bgSurface)
+    val opaqueSecondaryContainer = accent.copy(alpha = if (isDark) 0.20f else 0.15f).compositeOver(bgSurface)
+    val opaqueTertiaryContainer = statusPositive.copy(alpha = if (isDark) 0.20f else 0.14f).compositeOver(bgSurface)
+    val opaqueErrorContainer = statusDanger.copy(alpha = if (isDark) 0.22f else 0.14f).compositeOver(bgSurface)
 
     return if (isDark) {
-        val containerLowest = bgPage
+        val containerLowest = bgSurface
         val containerLow = bgSurface
-        val containerDefault = lerp(bgSurface, bgElevated, 0.45f)
+        val containerDefault = bgElevated
         val containerHigh = bgElevated
-        val containerHighest = lerp(bgElevated, textPrimary, 0.08f)
+        val containerHighest = lerp(bgPage, textPrimary, 0.08f)
 
         darkColorScheme(
             primary = accent,
@@ -259,11 +262,11 @@ fun RiviamigoTokens.toMaterialColorScheme(): ColorScheme {
             primaryContainer = opaquePrimaryContainer,
             onPrimaryContainer = accentHover,
             secondary = statusInfo,
-            onSecondary = bgPage,
+            onSecondary = bgSurface,
             secondaryContainer = opaqueSecondaryContainer,
             onSecondaryContainer = accentHover,
             tertiary = statusPositive,
-            onTertiary = bgPage,
+            onTertiary = bgSurface,
             tertiaryContainer = opaqueTertiaryContainer,
             onTertiaryContainer = statusPositive,
             background = bgPage,
@@ -277,19 +280,19 @@ fun RiviamigoTokens.toMaterialColorScheme(): ColorScheme {
             surfaceContainer = containerDefault,
             surfaceContainerHigh = containerHigh,
             surfaceContainerHighest = containerHighest,
-            outline = borderStrong.compositeOver(bgElevated),
+            outline = borderStrong.compositeOver(bgSurface),
             outlineVariant = borderDefault.compositeOver(bgSurface),
             error = statusDanger,
-            onError = bgPage,
+            onError = bgSurface,
             errorContainer = opaqueErrorContainer,
             onErrorContainer = statusDanger,
         )
     } else {
         val containerLowest = bgSurface
-        val containerLow = lerp(bgSurface, bgElevated, 0.45f)
+        val containerLow = bgSurface
         val containerDefault = bgElevated
-        val containerHigh = lerp(bgElevated, textPrimary, 0.04f)
-        val containerHighest = lerp(bgElevated, textPrimary, 0.08f)
+        val containerHigh = bgElevated
+        val containerHighest = lerp(bgPage, textPrimary, 0.06f)
 
         lightColorScheme(
             primary = accent,
@@ -328,8 +331,8 @@ fun RiviamigoTokens.toMaterialColorScheme(): ColorScheme {
 /**
  * Generates a unified, cohesive HCT tonal [ColorScheme] via MaterialKolor 6.1.0 for Classic,
  * RAD, and Theme Studio custom themes — or native Android 12+ Dynamic Color when enabled.
- * Secondary and container roles are derived harmoniously from the single brand seed so
- * chips, tonal badges, and active navigation indicators never clash across hues.
+ * Secondary and container roles are derived harmoniously from the single brand seed while
+ * maintaining distinct canvas (`bgPage`) vs foreground card (`bgSurface`) separation.
  */
 @Composable
 fun rememberRiviamigoColorScheme(
@@ -339,18 +342,37 @@ fun rememberRiviamigoColorScheme(
     val context = LocalContext.current
     val useDynamic = dynamicColorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     if (useDynamic) {
-        return if (tokens.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        val dynamic = if (tokens.isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        return if (tokens.isDark) {
+            dynamic.copy(
+                background = dynamic.surfaceContainerHigh,
+                surface = dynamic.surfaceContainerHigh,
+                surfaceContainerLowest = dynamic.background,
+                surfaceContainerLow = dynamic.background,
+                surfaceContainer = dynamic.surfaceContainerLow,
+                surfaceContainerHigh = dynamic.surfaceContainer,
+            )
+        } else {
+            dynamic.copy(
+                background = dynamic.surfaceContainer,
+                surface = dynamic.surfaceContainer,
+                surfaceContainerLowest = dynamic.surfaceContainerLowest,
+                surfaceContainerLow = dynamic.surfaceContainerLowest,
+                surfaceContainer = dynamic.surfaceContainerLow,
+                surfaceContainerHigh = dynamic.surfaceContainerLow,
+            )
+        }
     }
 
     val paletteStyle = if (tokens.isRad) PaletteStyle.Vibrant else PaletteStyle.TonalSpot
-    val containerLowest = if (tokens.isDark) tokens.bgPage else tokens.bgSurface
-    val containerLow = if (tokens.isDark) tokens.bgSurface else lerp(tokens.bgSurface, tokens.bgElevated, 0.45f)
-    val containerDefault = if (tokens.isDark) lerp(tokens.bgSurface, tokens.bgElevated, 0.45f) else tokens.bgElevated
-    val containerHigh = if (tokens.isDark) tokens.bgElevated else lerp(tokens.bgElevated, tokens.textPrimary, 0.04f)
+    val containerLowest = tokens.bgSurface
+    val containerLow = tokens.bgSurface
+    val containerDefault = tokens.bgElevated
+    val containerHigh = tokens.bgElevated
     val containerHighest = if (tokens.isDark) {
-        lerp(tokens.bgElevated, tokens.textPrimary, 0.08f)
+        lerp(tokens.bgPage, tokens.textPrimary, 0.08f)
     } else {
-        lerp(tokens.bgElevated, tokens.textPrimary, 0.08f)
+        lerp(tokens.bgPage, tokens.textPrimary, 0.06f)
     }
 
     return rememberDynamicColorScheme(
@@ -376,7 +398,7 @@ fun rememberRiviamigoColorScheme(
                 surfaceContainer = containerDefault,
                 surfaceContainerHigh = containerHigh,
                 surfaceContainerHighest = containerHighest,
-                outline = tokens.borderStrong.compositeOver(if (tokens.isDark) tokens.bgElevated else tokens.bgSurface),
+                outline = tokens.borderStrong.compositeOver(tokens.bgSurface),
                 outlineVariant = tokens.borderDefault.compositeOver(tokens.bgSurface),
             )
         },

@@ -247,7 +247,7 @@ fun LazyListScope.vehicleHealthSectionItems(
                             (ui.data?.vehicle?.vin ?: vehicle?.vin)?.let { "VIN …${it.takeLast(6)}" },
                             ui.data?.currentSoftwareVersion?.let { "SW $it" },
                         ).joinToString(" · ").ifBlank { null },
-                        trailing = {
+                        leading = {
                             ExpressiveIconBadge(
                                 icon = Icons.Rounded.HealthAndSafety,
                                 containerColor = tokens.statusPositive.copy(alpha = if (tokens.isDark) 0.20f else 0.12f),
@@ -312,7 +312,7 @@ fun LazyListScope.vehicleHealthSectionItems(
                     ExpressiveSectionHeader(
                         title = "Tire Pressures",
                         subtitle = UnitConverter.formatHumanDateTime(tires.ts).takeIf { it != UnitConverter.NO_DATA },
-                        trailing = {
+                        leading = {
                             ExpressiveIconBadge(
                                 icon = Icons.Rounded.TireRepair,
                                 containerColor = tokens.statusInfo.copy(alpha = if (tokens.isDark) 0.22f else 0.14f),
@@ -441,7 +441,7 @@ fun LazyListScope.vehicleHealthSectionItems(
                 ExpressiveSectionHeader(
                     title = "Connectivity & Extended",
                     subtitle = net?.cellularAccessTechnology?.humanizeTelemetry(),
-                    trailing = {
+                    leading = {
                         ExpressiveIconBadge(
                             icon = Icons.Rounded.Wifi,
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -549,6 +549,13 @@ fun LazyListScope.vehicleHealthSectionItems(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExpressiveSectionHeader(
                     title = "Firmware History (${history.size})",
+                    leading = {
+                        ExpressiveIconBadge(
+                            icon = Icons.Rounded.SystemUpdate,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    },
                     trailing = if (history.size > 3) {
                         {
                             TextButton(onClick = {

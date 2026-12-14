@@ -30,13 +30,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
@@ -90,6 +94,7 @@ import app.odometrix.core.data.TimeframeBounds
 import app.odometrix.core.designsystem.ExpressiveCard
 import app.odometrix.core.designsystem.ExpressiveEmptyState
 import app.odometrix.core.designsystem.ExpressiveErrorCard
+import app.odometrix.core.designsystem.ExpressiveIconBadge
 import app.odometrix.core.designsystem.ExpressiveLoadingSkeleton
 import app.odometrix.core.designsystem.ExpressivePullToRefreshBox
 import app.odometrix.core.designsystem.ExpressiveSectionHeader
@@ -160,8 +165,8 @@ class ChargingViewModel @Inject constructor(
             val cached = telemetryRepo.peekCached<PaginatedChargingResponse>(
                 "charging_sessions:$vehicleId:${preset.trim().lowercase()}:1:",
             )
-            if (cached != null && cached.data.isNotEmpty()) {
-                _listUi.update { it.copy(sessions = cached.data, loading = false, loadedKey = key, loadedAtMs = 1L) }
+            if (cached != null && cached.resolvedSessions.isNotEmpty()) {
+                _listUi.update { it.copy(sessions = cached.resolvedSessions, loading = false, loadedKey = key, loadedAtMs = 1L) }
                 cur = _listUi.value
             }
         }
@@ -185,7 +190,7 @@ class ChargingViewModel @Inject constructor(
                     loadedAtMs = System.currentTimeMillis(),
                     loadedKey = key,
                     error = res.exceptionOrNull()?.message,
-                    sessions = res.getOrNull()?.data ?: it.sessions,
+                    sessions = res.getOrNull()?.resolvedSessions ?: it.sessions,
                 )
             }
         }
@@ -454,19 +459,26 @@ fun ChargingDashboardScreen(
                 key = { _, s -> s.id },
                 contentType = { _, _ -> "charge-session-card" },
             ) { _, s ->
-                val isDc = s.chargerType?.contains("dc", ignoreCase = true) == true
-                val humanDate = remember(s.startedAt) { UnitConverter.formatHumanDateTime(s.startedAt) }
-                val formattedEnergy = remember(s.resolvedEnergyKwh) { UnitConverter.formatEnergy(s.resolvedEnergyKwh) }
-                val chargerTypeLabel = remember(s.chargerType, s.isHome) {
-                    s.chargerType?.humanizeTelemetry() ?: if (s.isHome == true) "Home AC" else null
+                val resolvedCharger = s.resolvedChargerType
+                val isDc = resolvedCharger?.contains("dc", ignoreCase = true) == true
+                val humanDate = remember(s.startedAt, s.liveStartedAt) {
+                    UnitConverter.formatHumanDateTime(s.startedAt ?: s.liveStartedAt, fallback = "—")
                 }
+                val formattedEnergy = remember(s.resolvedEnergyKwh) {
+                    UnitConverter.formatEnergy(s.resolvedEnergyKwh, fallback = "—")
+                }
+                val chargerTypeLabel = remember(resolvedCharger, s.isHome) {
+                    resolvedCharger?.humanizeTelemetry() ?: if (s.isHome == true) "Home AC" else null
+                }
+                val socEnd = s.resolvedSocEnd
+                val socDelta = s.resolvedSocDelta
                 val startSocFrac = ((s.socStart ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
-                val endSocFrac = ((s.socEnd ?: s.socStart ?: 0.0) / 100.0).toFloat().coerceIn(startSocFrac, 1f)
+                val endSocFrac = ((socEnd ?: s.socStart ?: 0.0) / 100.0).toFloat().coerceIn(startSocFrac, 1f)
                 val costText = remember(s.isFree, s.resolvedCostUsd) {
                     when {
                         s.isFree -> "Free"
-                        s.resolvedCostUsd != null -> UnitConverter.formatCurrency(s.resolvedCostUsd)
-                        else -> null
+                        s.resolvedCostUsd != null -> UnitConverter.formatCurrency(s.resolvedCostUsd, fallback = "—")
+                        else -> "—"
                     }
                 }
 
@@ -484,12 +496,26 @@ fun ChargingDashboardScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Top row: Compact location & date on left, Energy & Cost aligned on right (no AC/DC icon)
+                        // Top row: Top-left category icon + compact location & date, Energy & Cost + chevron on right
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            ExpressiveIconBadge(
+                                icon = if (isDc) Icons.Rounded.Bolt else if (s.isHome == true) Icons.Rounded.Home else Icons.Rounded.EvStation,
+                                containerColor = if (isDc) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                contentColor = if (isDc) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                                modifier = Modifier.size(38.dp),
+                            )
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -509,20 +535,23 @@ fun ChargingDashboardScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text(
-                                    text = formattedEnergy,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = if (s.resolvedEnergyKwh != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                                if (costText != null) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = formattedEnergy,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = if (s.resolvedEnergyKwh != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
                                     Text(
                                         text = costText,
                                         style = MaterialTheme.typography.bodySmall.copy(
@@ -533,11 +562,17 @@ fun ChargingDashboardScreen(
                                         maxLines = 1,
                                     )
                                 }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
 
                         // Visual SoC Gain Bar + Charger Type pill cleanly aligned
-                        if (s.socStart != null || s.socEnd != null) {
+                        if (s.socStart != null || socEnd != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -549,8 +584,8 @@ fun ChargingDashboardScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         val socText = when {
-                                            s.socStart != null && s.socEnd != null -> "Battery ${s.socStart!!.toInt()}% → ${s.socEnd!!.toInt()}%"
-                                            s.socEnd != null -> "Ended at ${s.socEnd!!.toInt()}%"
+                                            s.socStart != null && socEnd != null -> "Battery ${s.socStart!!.toInt()}% → ${socEnd.toInt()}%"
+                                            socEnd != null -> "Battery ${socEnd.toInt()}%"
                                             else -> "Started at ${s.socStart!!.toInt()}%"
                                         }
                                         Text(
@@ -558,10 +593,10 @@ fun ChargingDashboardScreen(
                                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
-                                        val delta = if (s.socStart != null && s.socEnd != null) (s.socEnd!! - s.socStart!!).toInt() else null
-                                        if (delta != null && delta > 0) {
+                                        val deltaInt = socDelta?.toInt()
+                                        if (deltaInt != null && deltaInt > 0) {
                                             Text(
-                                                text = "+$delta%",
+                                                text = "+$deltaInt%",
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontFeatureSettings = "tnum",
@@ -650,7 +685,7 @@ fun ChargingDashboardScreen(
                             ) {
                                 ChargeCardMetric(
                                     label = "Peak",
-                                    value = UnitConverter.formatPower(s.resolvedPeakPowerKw),
+                                    value = UnitConverter.formatPower(s.resolvedPeakPowerKw, fallback = "—"),
                                     modifier = Modifier.weight(1f),
                                 )
                                 Box(
@@ -665,7 +700,7 @@ fun ChargingDashboardScreen(
                                 )
                                 ChargeCardMetric(
                                     label = "Avg",
-                                    value = UnitConverter.formatPower(s.resolvedAveragePowerKw),
+                                    value = UnitConverter.formatPower(s.resolvedAveragePowerKw, fallback = "—"),
                                     modifier = Modifier.weight(1f),
                                 )
                                 Box(
@@ -680,7 +715,7 @@ fun ChargingDashboardScreen(
                                 )
                                 ChargeCardMetric(
                                     label = "Duration",
-                                    value = UnitConverter.formatDurationSeconds(s.durationSeconds),
+                                    value = UnitConverter.formatDurationSeconds(s.durationSeconds, fallback = "—"),
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -843,11 +878,28 @@ fun ChargeSessionDetailScreen(
             }
 
             if (s != null) {
-                val avgPowerKw = s.resolvedAveragePowerKw ?: ui.curve
-                    .mapNotNull { it.powerKw?.takeIf { kw -> kw > 0.1 } }
-                    .takeIf { it.isNotEmpty() }
-                    ?.average()
-                val chargerTypeLabel = s.chargerType?.humanizeTelemetry()
+                val live = ui.live
+                val effectiveEnergyKwh = s.resolvedEnergyKwh ?: live?.resolvedEnergyKwh
+                val effectiveSocEnd = s.resolvedSocEnd ?: live?.resolvedSocPct
+                val effectiveSocDelta = if (s.socStart != null && effectiveSocEnd != null) {
+                    (effectiveSocEnd - s.socStart!!).toInt()
+                } else null
+                val effectiveDurationSeconds = s.durationSeconds ?: live?.resolvedTimeElapsedSeconds
+                val curvePowerReadings = ui.curve.mapNotNull { it.resolvedPowerKw?.takeIf { kw -> kw.isFinite() && kw > 0.1 } }
+                val avgPowerKw = s.resolvedAveragePowerKw
+                    ?: (if (effectiveEnergyKwh != null && effectiveEnergyKwh > 0.0 && effectiveDurationSeconds != null && effectiveDurationSeconds >= 60L) {
+                        effectiveEnergyKwh / (effectiveDurationSeconds / 3600.0)
+                    } else null)
+                    ?: curvePowerReadings.takeIf { it.isNotEmpty() }?.average()
+                val peakPowerKw = listOfNotNull(
+                    s.resolvedPeakPowerKw,
+                    live?.resolvedPowerKw?.takeIf { it > 0.0 },
+                    curvePowerReadings.maxOrNull(),
+                    avgPowerKw,
+                ).maxOrNull()
+                val effectiveCostUsd = s.resolvedCostUsd ?: live?.resolvedCurrentPrice
+                val chargerTypeLabel = s.resolvedChargerType?.humanizeTelemetry()
+                    ?: if (s.isHome == true) "Home AC" else null
 
                 // Header metadata card (shared-element morph target from list card)
                 item(key = "meta") {
@@ -932,18 +984,18 @@ fun ChargeSessionDetailScreen(
                                 }
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                s.resolvedPeakPowerKw?.let { peak ->
+                                peakPowerKw?.let { peak ->
                                     AssistChip(
                                         onClick = {},
                                         leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(16.dp)) },
-                                        label = { Text("Peak ${UnitConverter.formatPower(peak)}") },
+                                        label = { Text("Peak ${UnitConverter.formatPower(peak, fallback = "—")}") },
                                     )
                                 }
                                 avgPowerKw?.let { avg ->
                                     AssistChip(
                                         onClick = {},
                                         leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, tint = tokens.statusPositive, modifier = Modifier.size(16.dp)) },
-                                        label = { Text("Avg ${UnitConverter.formatPower(avg)}") },
+                                        label = { Text("Avg ${UnitConverter.formatPower(avg, fallback = "—")}") },
                                     )
                                 }
                                 chargerTypeLabel?.let { ct ->
@@ -968,17 +1020,17 @@ fun ChargeSessionDetailScreen(
                 // 6 KPI cards (Energy, SoC, Peak Power, Avg Power, Duration, Cost)
                 item(key = "kpis") {
                     val socRangeValue = when {
-                        s.socStart != null && s.socEnd != null -> "${s.socStart!!.toInt()}% → ${s.socEnd!!.toInt()}%"
-                        s.socEnd != null -> "${s.socEnd!!.toInt()}%"
+                        s.socStart != null && effectiveSocEnd != null -> "${s.socStart!!.toInt()}% → ${effectiveSocEnd.toInt()}%"
+                        effectiveSocEnd != null -> "${effectiveSocEnd.toInt()}%"
                         s.socStart != null -> "${s.socStart!!.toInt()}%"
-                        else -> UnitConverter.NO_DATA
+                        else -> "—"
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SensorChipCard(
                                 label = "Energy Added",
-                                value = UnitConverter.formatEnergy(s.resolvedEnergyKwh),
-                                subtitle = s.rangeAddedMiles?.let { "+${UnitConverter.formatDistance(it, units, 0)}" },
+                                value = UnitConverter.formatEnergy(effectiveEnergyKwh, fallback = "—"),
+                                subtitle = s.rangeAddedMiles?.let { "+${UnitConverter.formatDistance(it, units, 0, fallback = "—")}" },
                                 iconName = "zap",
                                 accentBorder = true,
                                 modifier = Modifier.weight(1f),
@@ -986,23 +1038,24 @@ fun ChargeSessionDetailScreen(
                             SensorChipCard(
                                 label = "Battery SoC",
                                 value = socRangeValue,
+                                subtitle = effectiveSocDelta?.takeIf { it > 0 }?.let { "+$it%" },
                                 iconName = "battery-charging",
                                 seriesSlot = "series-03",
-                                valueColorOverride = socStatusColor(s.socEnd),
+                                valueColorOverride = socStatusColor(effectiveSocEnd),
                                 modifier = Modifier.weight(1f),
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SensorChipCard(
                                 label = "Peak Power",
-                                value = UnitConverter.formatPower(s.resolvedPeakPowerKw),
+                                value = UnitConverter.formatPower(peakPowerKw, fallback = "—"),
                                 iconName = "zap",
                                 seriesSlot = "series-01",
                                 modifier = Modifier.weight(1f),
                             )
                             SensorChipCard(
                                 label = "Average Power",
-                                value = UnitConverter.formatPower(avgPowerKw),
+                                value = UnitConverter.formatPower(avgPowerKw, fallback = "—"),
                                 iconName = "activity",
                                 seriesSlot = "series-04",
                                 modifier = Modifier.weight(1f),
@@ -1011,14 +1064,14 @@ fun ChargeSessionDetailScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SensorChipCard(
                                 label = "Duration",
-                                value = UnitConverter.formatDurationSeconds(s.durationSeconds),
+                                value = UnitConverter.formatDurationSeconds(effectiveDurationSeconds, fallback = "—"),
                                 iconName = "clock",
                                 seriesSlot = "series-02",
                                 modifier = Modifier.weight(1f),
                             )
                             SensorChipCard(
                                 label = "Cost",
-                                value = if (s.isFree) "Free" else UnitConverter.formatCurrency(s.resolvedCostUsd),
+                                value = if (s.isFree) "Free" else UnitConverter.formatCurrency(effectiveCostUsd, fallback = "—"),
                                 subtitle = s.costOverrideMode?.takeIf { it != "automatic" }?.humanizeTelemetry(),
                                 iconName = "dollar-sign",
                                 seriesSlot = "series-10",
@@ -1039,6 +1092,14 @@ fun ChargeSessionDetailScreen(
                                 ExpressiveSectionHeader(
                                     title = "Location",
                                     subtitle = s.rivianCity ?: s.compactLocation,
+                                    leading = {
+                                        ExpressiveIconBadge(
+                                            icon = Icons.Rounded.LocationOn,
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(36.dp),
+                                        )
+                                    },
                                 )
                                 RiviamigoMapSurface(
                                     routes = emptyList(),
@@ -1057,8 +1118,13 @@ fun ChargeSessionDetailScreen(
                 }
 
                 // Live Active Session Strip
-                if (s.isLive && ui.live != null) {
+                if (s.isLive && live != null) {
                     item(key = "live") {
+                        val liveRateLabel = live.resolvedChargeRateMph?.let { mph ->
+                            val converted = UnitConverter.convertForDisplay(mph, "mph", units) ?: mph
+                            val unitLabel = if (units.speedUnit == "kmh") "km/hr" else "mi/hr"
+                            "${converted.toInt()} $unitLabel"
+                        } ?: "—"
                         ExpressiveCard(emphasized = true) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1066,9 +1132,9 @@ fun ChargeSessionDetailScreen(
                                     Text("Live Charging Session", style = MaterialTheme.typography.titleMedium, color = tokens.statusPositive)
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Power: ${UnitConverter.formatPower(ui.live!!.powerKw)}", style = MaterialTheme.typography.bodyMedium)
-                                    Text("Rate: ${ui.live!!.chargeRateMph?.let { "${it.toInt()} mi/hr" } ?: UnitConverter.NO_DATA}", style = MaterialTheme.typography.bodyMedium)
-                                    Text("Left: ${ui.live!!.timeRemainingMin?.toInt()?.let { "${it}m" } ?: UnitConverter.NO_DATA}", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Power: ${UnitConverter.formatPower(live.resolvedPowerKw, fallback = "—")}", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Rate: $liveRateLabel", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Left: ${live.resolvedTimeRemainingMin?.toInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
@@ -1084,7 +1150,19 @@ fun ChargeSessionDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Charge Curve & Power Trace", style = MaterialTheme.typography.titleMedium)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    ExpressiveIconBadge(
+                                        icon = Icons.AutoMirrored.Rounded.ShowChart,
+                                        containerColor = tokens.accent.copy(alpha = if (tokens.isDark) 0.18f else 0.12f),
+                                        contentColor = tokens.accent,
+                                        modifier = Modifier.size(36.dp),
+                                    )
+                                    Text("Charge Curve & Power Trace", style = MaterialTheme.typography.titleMedium)
+                                }
                                 if (ui.curve.isNotEmpty()) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("Readings", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1239,9 +1317,24 @@ private fun ChargingOwnershipSummaryCard(
                 } else {
                     "${months.size} tracked month${if (months.size == 1) "" else "s"}"
                 },
+                leading = {
+                    ExpressiveIconBadge(
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(38.dp),
+                    )
+                },
                 trailing = {
                     if (onOpenSettings != null) {
                         TextButton(onClick = onOpenSettings) { Text("Configure") }
+                    } else if (onOpenFull != null) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 },
             )
