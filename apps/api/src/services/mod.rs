@@ -17,6 +17,7 @@ pub mod chart_registry;
 pub mod chart_validation;
 pub mod cost;
 pub mod demo_seed;
+pub mod email;
 pub mod external_connections;
 pub mod geofences;
 pub mod ingestion_capture;

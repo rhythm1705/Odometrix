@@ -38,6 +38,7 @@ redis           = { version = "1", features = ["tokio-comp", "connection-manager
 
 # HTTP client
 reqwest         = { version = "0.13", features = ["json", "native-tls", "query"] }
+lettre          = { version = "0.11", default-features = false, features = ["tokio1-native-tls", "smtp-transport", "builder", "hostname"] }
 aws-sdk-s3      = { version = "1.144.0", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio"] }
 
 # Serialization

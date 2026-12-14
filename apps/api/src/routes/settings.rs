@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    db::users::require_super_user,
+    db::users::{require_admin_or_super_user, require_super_user},
     errors::AppError,
     middleware::auth::{AppState, AuthUser},
     services::authentication_settings::{
         self, AuthenticationSettingsResponse, AuthenticationSettingsUpdate,
     },
-    services::{app_settings, security_audit::SecurityAuditEvent},
+    services::{app_settings, email, security_audit::SecurityAuditEvent},
 };
 
 pub fn router() -> Router<AppState> {
@@ -27,6 +27,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/settings/authentication/test",
             axum::routing::post(test_authentication),
+        )
+        .route(
+            "/admin/auth/saas",
+            get(get_saas_auth_settings).put(update_saas_auth_settings),
         )
         .route("/admin/security/status", get(get_security_status))
 }
@@ -256,6 +260,88 @@ async fn require_admin(state: &AppState, user_id: Uuid) -> Result<(), AppError> 
 
 fn role_can_manage_installation(role: Option<&str>) -> bool {
     matches!(role, Some("admin" | "super_user"))
+}
+
+#[derive(Debug, Serialize)]
+struct SaasAuthSettingsResponse {
+    saas_open_signup: bool,
+    email_verification_required: bool,
+    smtp_configured: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateSaasAuthSettingsBody {
+    saas_open_signup: Option<bool>,
+    email_verification_required: Option<bool>,
+}
+
+async fn load_saas_auth_settings_response(
+    state: &AppState,
+) -> Result<SaasAuthSettingsResponse, AppError> {
+    let (saas_open_signup, email_verification_required): (bool, bool) = sqlx::query_as(
+        "SELECT saas_open_signup, email_verification_required
+         FROM odometrix.authentication_settings
+         WHERE id = TRUE",
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .unwrap_or((false, false));
+
+    Ok(SaasAuthSettingsResponse {
+        saas_open_signup,
+        email_verification_required,
+        smtp_configured: email::smtp_configured(),
+    })
+}
+
+async fn get_saas_auth_settings(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<SaasAuthSettingsResponse>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    Ok(Json(load_saas_auth_settings_response(&state).await?))
+}
+
+async fn update_saas_auth_settings(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    headers: HeaderMap,
+    Json(body): Json<UpdateSaasAuthSettingsBody>,
+) -> Result<Json<SaasAuthSettingsResponse>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+
+    if body.saas_open_signup.is_some() || body.email_verification_required.is_some() {
+        let (cur_open, cur_verify): (bool, bool) = sqlx::query_as(
+            "SELECT saas_open_signup, email_verification_required
+             FROM odometrix.authentication_settings
+             WHERE id = TRUE",
+        )
+        .fetch_optional(&state.pool)
+        .await?
+        .unwrap_or((false, false));
+
+        sqlx::query(
+            "UPDATE odometrix.authentication_settings
+             SET saas_open_signup = $1,
+                 email_verification_required = $2,
+                 updated_by = $3,
+                 updated_at = now()
+             WHERE id = TRUE",
+        )
+        .bind(body.saas_open_signup.unwrap_or(cur_open))
+        .bind(body.email_verification_required.unwrap_or(cur_verify))
+        .bind(auth.user_id)
+        .execute(&state.pool)
+        .await?;
+    }
+
+    SecurityAuditEvent::success("saas_auth_settings_updated", Some(auth.user_id))
+        .target("settings:saas_auth")
+        .request_id_from_headers(&headers)
+        .record(&state.pool)
+        .await?;
+
+    Ok(Json(load_saas_auth_settings_response(&state).await?))
 }
 
 #[cfg(test)]
