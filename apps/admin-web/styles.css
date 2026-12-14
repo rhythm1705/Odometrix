@@ -153,6 +153,20 @@ textarea {
   font-size: 0.82rem;
 }
 
+.doc-pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
 .btn {
   background: var(--accent);
   color: #111827;

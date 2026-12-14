@@ -18,36 +18,11 @@ Odometrix is a self-hosted telemetry, trip, energy-session, and custom dashboard
 - **Trips and efficiency:** Browse trip history, route context, odometer mileage, driving efficiency (mi/kWh or MPG), and longer-term trends.
 - **Custom dashboards:** Use the built-in dashboards, edit installation-wide defaults, or make personal copies with the widgets and charts you care about.
 - **Sharing & roles:** Invite other people to your installation with owner, manager, and viewer roles scoped per vehicle.
-- **Desktop, web, and Android:** Responsive web UI (Classic, RAD, and custom themes) plus native Android app with Material 3 Expressive visuals, MapLibre maps, Vico charts, and Glance widgets.
+- **Desktop, Admin Console, and Mobile:** Native Android app (with future iOS support) for end users, paired with a responsive **Rust/Leptos WebAssembly Admin Dashboard** (`apps/admin-web`) that works on both desktop and phone browsers.
 
-## Quick install
+## Quick deploy (Railway)
 
-Odometrix runs as a Docker Compose stack. You will need Git, Docker Engine with Docker Compose v2, a trusted host with persistent storage, and a safe way to reach the app.
-
-> **Keep it private:** Odometrix is meant to run on a trusted home network. The standard stack publishes port 8080, so protect it with a host firewall and an authenticated HTTPS tunnel or identity-aware reverse proxy before allowing remote access. Read the [secure remote access guide](https://odometrix.app/docs/operations/secure-remote-access/) before making the app available outside your local network.
-
-1. Clone the repository and enter it:
-
-   ```bash
-   git clone https://github.com/rhythm1705/Odometrix.git
-   cd Odometrix
-   ```
-
-2. Create your `.env` file, then replace every placeholder using the [configuration guide](https://odometrix.app/docs/getting-started/configuration/). Do not commit this file.
-
-   ```bash
-   cp compose/.env.example .env
-   ```
-
-3. Start the published stack:
-
-   ```bash
-   docker compose --env-file .env -f compose/docker-compose.yml up -d
-   ```
-
-4. Protect port 8080 with an authenticated HTTPS gateway and host firewall, open that address, create the first owner account, and connect your vehicles.
-
-That is the short version. The [Getting Started path](https://odometrix.app/docs/getting-started/) walks through installation and verification, while [Operations](https://odometrix.app/docs/operations/) covers updates, logs, security, backups, and recovery.
+Odometrix runs natively on **Railway** with managed **PostgreSQL 18** (no TimescaleDB required) and **Redis**, configured via [`railway.toml`](./railway.toml) and [`apps/api/Dockerfile.railway`](./apps/api/Dockerfile.railway). See the [Railway & Admin Console guide](./docs/guides/railway-deployment.md) for environment variables, first-owner setup, and migrating data from a self-hosted Raspberry Pi instance.
 
 ## Documentation
 

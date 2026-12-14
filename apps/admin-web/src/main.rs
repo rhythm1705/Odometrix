@@ -9,6 +9,7 @@ enum AdminTab {
     Users,
     Auth,
     Import,
+    Docs,
 }
 
 fn is_admin_role(role: &str) -> bool {
@@ -97,6 +98,10 @@ fn App() -> impl IntoView {
                                 class=move || if tab.get() == AdminTab::Import { "nav-btn active" } else { "nav-btn" }
                                 on:click=move |_| set_tab.set(AdminTab::Import)
                             >"Riviamigo Import"</button>
+                            <button
+                                class=move || if tab.get() == AdminTab::Docs { "nav-btn active" } else { "nav-btn" }
+                                on:click=move |_| set_tab.set(AdminTab::Docs)
+                            >"Docs"</button>
                             <div class="logout-desktop" style="margin-top: auto;">
                                 <div class="stat-label">{user.email.clone()}</div>
                                 <button class="btn btn-secondary" style="width: 100%;" on:click=logout>"Sign out"</button>
@@ -108,6 +113,7 @@ fn App() -> impl IntoView {
                                 AdminTab::Users => view! { <UsersView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Auth => view! { <AuthSettingsView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Import => view! { <ImportView base=base.clone() token=tok.clone() /> }.into_any(),
+                                AdminTab::Docs => view! { <DocsView /> }.into_any(),
                             }}
                         </main>
                     </div>
@@ -572,6 +578,20 @@ fn ImportView(base: String, token: String) -> impl IntoView {
                         }).collect_view()}
                     </tbody>
                 </table>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn DocsView() -> impl IntoView {
+    let railway_doc = include_str!("../../../docs/guides/railway-deployment.md");
+    view! {
+        <div>
+            <h2>"Documentation"</h2>
+            <div class="card">
+                <div class="stat-label">"Railway Deployment, Admin Console & Riviamigo Import"</div>
+                <pre class="doc-pre">{railway_doc}</pre>
             </div>
         </div>
     }
