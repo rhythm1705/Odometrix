@@ -28,7 +28,8 @@ Odometrix is designed to stay private. Its standard Compose origin publishes por
 3. [Configuration](./configuration.md) — understand required secrets and optional production settings.
 4. [OIDC single sign-on](./oidc-sso.md) — optionally configure SSO, account linking, and recovery.
 5. [Rivian account setup](./rivian-account.md) — connect the vehicle account and handle MFA or login repair.
-6. [Verify the installation](./verify-installation.md) — check container health, application access, ownership, and telemetry.
+6. [Connecting Tesla, Volvo & Demo Vehicles](./connecting-tesla-and-volvo.md) — connect Tesla, Volvo, Volvo Demo Car, or the local OEM Dev API emulator.
+7. [Verify the installation](./verify-installation.md) — check container health, application access, ownership, and telemetry.
 
 After verification, continue to [Using Odometrix](../using-odometrix.md) for dashboards and external services or [Operations](../operations.md) for deployment, security, updates, and recovery.
 

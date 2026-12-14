@@ -337,19 +337,21 @@ async fn require_remote_backed_vehicle(
     pool: &sqlx::PgPool,
     vehicle_id: Uuid,
 ) -> Result<String, AppError> {
-    let key = sqlx::query_scalar::<_, String>(
+    let key = sqlx::query_scalar::<_, Option<String>>(
         "SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id=$1",
     )
     .bind(vehicle_id)
     .fetch_optional(pool)
     .await?
     .ok_or(AppError::NotFound)?;
-    if is_demo_vehicle_key(&key) {
+    if key.as_deref().is_some_and(is_demo_vehicle_key) {
         return Err(AppError::Validation(
             "demo vehicles do not use Rivian credentials or remote artwork".into(),
         ));
     }
-    Ok(key)
+    key.ok_or_else(|| {
+        AppError::Validation("this vehicle does not use Rivian credentials or artwork".into())
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -462,7 +464,14 @@ struct LatestVehicleTelemetry {
 #[derive(Debug, sqlx::FromRow)]
 struct VehicleListRow {
     id: Uuid,
-    rivian_vehicle_id: String,
+    rivian_vehicle_id: Option<String>,
+    provider: String,
+    provider_vehicle_id: Option<String>,
+    vehicle_type: String,
+    powertrain: String,
+    connection_mode: String,
+    capabilities: serde_json::Value,
+    connection_status: Option<String>,
     model: String,
     trim: Option<String>,
     vin: Option<String>,
@@ -1831,13 +1840,16 @@ async fn update_vehicle_collection(
     Json(body): Json<UpdateVehicleCollectionBody>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_vehicle_role(&state.pool, auth.user_id, vid, &["owner", "manager"]).await?;
-    let rivian_vehicle_id: String =
+    let rivian_vehicle_id: Option<String> =
         sqlx::query_scalar("SELECT rivian_vehicle_id FROM odometrix.vehicles WHERE id = $1")
             .bind(vid)
             .fetch_optional(&state.pool)
             .await?
             .ok_or(AppError::NotFound)?;
-    if is_demo_vehicle_key(&rivian_vehicle_id) {
+    if rivian_vehicle_id
+        .as_deref()
+        .is_some_and(is_demo_vehicle_key)
+    {
         return Err(AppError::Validation(
             "demo vehicles have no Rivian connection to pause".into(),
         ));
@@ -2352,8 +2364,10 @@ async fn list_vehicles(
     auth: AuthUser,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let rows = sqlx::query_as::<_, VehicleListRow>(
-        "SELECT v.id, v.rivian_vehicle_id, v.model, v.trim, v.vin, v.color, \
-                COALESCE(vus.display_name, v.name) AS name, v.battery_capacity_wh, v.target_tire_pressure_psi, \
+        "SELECT v.id, v.rivian_vehicle_id, v.provider, v.provider_vehicle_id, v.vehicle_type, \
+                v.powertrain, v.connection_mode, v.capabilities, vconn.status AS connection_status, \
+                v.model, v.trim, v.vin, v.color, \
+                COALESCE(vus.display_name, v.name, v.display_name) AS name, v.battery_capacity_wh, v.target_tire_pressure_psi, \
                 v.battery_config, v.created_at, v.interior_color, v.wheel_option, v.max_vehicle_power_kw, \
                 v.charge_port_type, v.battery_cell_type, v.supported_features, \
                 v.history_backfill_status, v.history_backfilled_at, v.history_session_count, \
@@ -2366,6 +2380,7 @@ async fn list_vehicles(
          LEFT JOIN odometrix.vehicle_user_settings vus ON vus.vehicle_id = v.id AND vus.user_id = vm.user_id \
          LEFT JOIN odometrix.vehicle_runtime_state vrs ON vrs.vehicle_id = v.id \
          LEFT JOIN odometrix.vehicle_credentials vc ON vc.vehicle_id = v.id \
+         LEFT JOIN odometrix.vehicle_connections vconn ON vconn.vehicle_id = v.id \
          WHERE vm.user_id = $1
            AND ($2::uuid IS NULL OR v.id = $2)
          ORDER BY v.created_at",
@@ -2377,8 +2392,13 @@ async fn list_vehicles(
 
     let mut vehicles = Vec::with_capacity(rows.len());
     for r in rows {
-        let is_demo = is_demo_vehicle_key(&r.rivian_vehicle_id);
-        let credential_issued_at = (!is_demo).then_some(r.token_created_at).flatten();
+        let is_demo = r
+            .rivian_vehicle_id
+            .as_deref()
+            .is_some_and(is_demo_vehicle_key);
+        let credential_issued_at = (!is_demo && r.provider == "rivian")
+            .then_some(r.token_created_at)
+            .flatten();
         let expected_renewal_at =
             credential_issued_at.map(|issued| issued + RIVIAN_RENEWAL_INTERVAL);
         let renewal_state = credential_issued_at.map(|issued| {
@@ -2400,6 +2420,13 @@ async fn list_vehicles(
             "id":                       r.id,
             "user_id":                  auth.user_id,
             "rivian_vehicle_id":        r.rivian_vehicle_id,
+            "provider":                 r.provider,
+            "provider_vehicle_id":      r.provider_vehicle_id,
+            "vehicle_type":             r.vehicle_type,
+            "powertrain":               r.powertrain,
+            "connection_mode":          r.connection_mode,
+            "capabilities":             r.capabilities,
+            "connection_status":        r.connection_status,
             "is_demo":                  is_demo,
             "vin":                      r.vin,
             "model":                    canonical_vehicle_model(&r.model),
@@ -2561,14 +2588,14 @@ async fn refresh_demo_vehicle(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
     require_vehicle_access(&auth, vehicle_id)?;
-    let (demo_key, model) = sqlx::query_as::<_, (String, String)>(
+    let (demo_key, model) = sqlx::query_as::<_, (Option<String>, String)>(
         "SELECT rivian_vehicle_id, model FROM odometrix.vehicles WHERE id=$1",
     )
     .bind(vehicle_id)
     .fetch_optional(&state.pool)
     .await?
     .ok_or(AppError::NotFound)?;
-    if !is_demo_vehicle_key(&demo_key) {
+    if !demo_key.as_deref().is_some_and(is_demo_vehicle_key) {
         return Err(AppError::Validation(
             "only demo vehicles can refresh demo data".into(),
         ));

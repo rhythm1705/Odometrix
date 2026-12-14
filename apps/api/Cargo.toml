@@ -16,6 +16,10 @@ path = "src/main.rs"
 name = "odometrix-restore-agent"
 path = "src/bin/odometrix-restore-agent.rs"
 
+[[bin]]
+name = "odometrix-oem-dev-api"
+path = "src/bin/odometrix-oem-dev-api.rs"
+
 [dependencies]
 # Web framework
 axum            = { version = "0.8", features = ["macros", "ws"] }

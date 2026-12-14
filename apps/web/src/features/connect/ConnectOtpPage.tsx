@@ -50,14 +50,15 @@ export function ConnectOtpContent() {
         reportError('Choose an existing vehicle before refreshing Rivian credentials.');
         return;
       }
-      const matchingVehicle = result.vehicles.find(
-        (vehicle) => vehicle.id === refreshVehicle.rivian_vehicle_id
-      );
-      if (!matchingVehicle) {
+      const rivianVehicleId = refreshVehicle.rivian_vehicle_id;
+      const matchingVehicle = rivianVehicleId
+        ? result.vehicles.find((vehicle) => vehicle.id === rivianVehicleId)
+        : undefined;
+      if (!rivianVehicleId || !matchingVehicle) {
         reportError('That Rivian account does not include this vehicle.');
         return;
       }
-      const refreshed = await api.refreshVehicleCredentials(refreshVehicleId, refreshVehicle.rivian_vehicle_id);
+      const refreshed = await api.refreshVehicleCredentials(refreshVehicleId, rivianVehicleId);
       setDefaultVehicleId(refreshVehicleId);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all }),

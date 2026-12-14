@@ -338,11 +338,26 @@ impl TelemetryFrame {
         let mut event = TelemetryEvent::empty(self.vehicle_id, self.ts);
         event.latitude = self.lat;
         event.longitude = self.lon;
+        if self.lat.is_some() && self.lon.is_some() {
+            event.location_ts = Some(self.ts);
+        }
         event.speed_mph = self.speed_mps.map(EdgeUnitConverter::mps_to_mph);
+        if event.speed_mph.is_some() {
+            event.speed_mph_ts = Some(self.ts);
+        }
         event.battery_level = self.primary_energy_pct;
+        if event.battery_level.is_some() {
+            event.battery_level_ts = Some(self.ts);
+        }
         event.distance_to_empty_mi = self.primary_range_km.map(EdgeUnitConverter::km_to_mi);
+        if event.distance_to_empty_mi.is_some() {
+            event.distance_to_empty_mi_ts = Some(self.ts);
+        }
         event.power_kw = self.energy_rate_kw;
         event.odometer_miles = self.odometer_km.map(EdgeUnitConverter::km_to_mi);
+        if event.odometer_miles.is_some() {
+            event.odometer_miles_ts = Some(self.ts);
+        }
         event.heading_deg = self.heading_deg;
         event.outside_temp_c = self.ambient_temp_c;
         event.is_online = self.status_flags.is_online;
@@ -353,11 +368,17 @@ impl TelemetryFrame {
             .power_state
             .as_deref()
             .and_then(|s| s.parse::<PowerState>().ok());
+        if event.power_state.is_some() {
+            event.power_state_ts = Some(self.ts);
+        }
         event.charger_state = self
             .status_flags
             .charger_state
             .as_deref()
             .and_then(|s| s.parse::<ChargerState>().ok());
+        if event.charger_state.is_some() {
+            event.charger_state_ts = Some(self.ts);
+        }
         event.drive_mode = self
             .status_flags
             .drive_mode

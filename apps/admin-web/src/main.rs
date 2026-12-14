@@ -1,4 +1,5 @@
 mod api;
+mod demo_fleet;
 
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -9,6 +10,7 @@ enum AdminTab {
     Users,
     Auth,
     Import,
+    DemoFleet,
 }
 
 fn is_admin_role(role: &str) -> bool {
@@ -103,6 +105,10 @@ fn App() -> impl IntoView {
                                 class=move || if tab.get() == AdminTab::Import { "nav-btn active" } else { "nav-btn" }
                                 on:click=move |_| set_tab.set(AdminTab::Import)
                             >"Riviamigo Import"</button>
+                            <button
+                                class=move || if tab.get() == AdminTab::DemoFleet { "nav-btn active" } else { "nav-btn" }
+                                on:click=move |_| set_tab.set(AdminTab::DemoFleet)
+                            >"Demo Fleet"</button>
                             <a
                                 class="nav-btn"
                                 href=docs_url
@@ -121,6 +127,7 @@ fn App() -> impl IntoView {
                                 AdminTab::Users => view! { <UsersView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Auth => view! { <AuthSettingsView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Import => view! { <ImportView base=base.clone() token=tok.clone() /> }.into_any(),
+                                AdminTab::DemoFleet => view! { <demo_fleet::DemoFleetView base=base.clone() token=tok.clone() /> }.into_any(),
                             }}
                         </main>
                     </div>

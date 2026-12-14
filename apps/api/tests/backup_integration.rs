@@ -112,6 +112,7 @@ impl TestApp {
                     .to_string_lossy()
                     .into_owned(),
                 rate_limit: Default::default(),
+                oem_providers: Default::default(),
             },
             nominatim_cache: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
             supervisor: SupervisorHandle::noop(),

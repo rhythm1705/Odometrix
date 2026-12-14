@@ -38,7 +38,7 @@ mod state_decisions;
 
 use state_decisions::{is_synthetic_control, runtime_health_update_for_ws_control};
 
-const MIN_TRIP_DISTANCE_MILES: f64 = 0.1;
+pub(crate) const MIN_TRIP_DISTANCE_MILES: f64 = 0.1;
 const COLLECTOR_LOCK_TTL_SECS: i64 = 60;
 const COLLECTOR_LOCK_RENEW_SECS: u64 = 20;
 const WS_WATCHDOG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -1335,7 +1335,7 @@ async fn upsert_battery_cell_type(
     Ok(())
 }
 
-async fn ensure_active_charge_session(
+pub(crate) async fn ensure_active_charge_session(
     pool: &PgPool,
     vehicle_id: Uuid,
     session_id: Uuid,
@@ -1504,7 +1504,7 @@ fn should_clear_live_session(event: &parser::ChargingSessionEvent) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SeenKind {
+pub(crate) enum SeenKind {
     Payload,
     Heartbeat,
 }
@@ -2797,7 +2797,7 @@ async fn write_telemetry(
     Ok(())
 }
 
-async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Result<()> {
+pub(crate) async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Result<()> {
     sqlx::query(
         r#"INSERT INTO odometrix.vehicle_latest_status (
              vehicle_id, ts, latitude, longitude, altitude_m, speed_mph, location_ts, speed_mph_ts,
@@ -3146,7 +3146,7 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
 /// mistakenly overwriting a previously-good sensor reading with a blank value.
 /// `motion` is the full live closure-motion map, sent only when it changed so
 /// clients replace the previous map (an empty map clears it).
-fn build_snapshot(e: &TelemetryEvent, motion: Option<&ClosureMotionMap>) -> String {
+pub(crate) fn build_snapshot(e: &TelemetryEvent, motion: Option<&ClosureMotionMap>) -> String {
     use serde_json::{json, Map, Value};
 
     let mut data: Map<String, Value> = Map::new();
@@ -3418,7 +3418,7 @@ async fn last_battery_level_at(pool: &PgPool, vehicle_id: Uuid, at: DateTime<Utc
     }
 }
 
-async fn persist_trip(
+pub(crate) async fn persist_trip(
     pool: &PgPool,
     http_client: &reqwest::Client,
     trip: &crate::ingestion::trip_detector::CompletedTripData,
@@ -3629,7 +3629,7 @@ async fn charge_session_coordinates(
     }
 }
 
-async fn persist_charge_session(
+pub(crate) async fn persist_charge_session(
     pool: &PgPool,
     session: &crate::ingestion::charge_detector::CompletedChargeSession,
 ) -> anyhow::Result<()> {
@@ -4275,7 +4275,7 @@ async fn close_software_version(
     }
 }
 
-async fn upsert_health(
+pub(crate) async fn upsert_health(
     pool: &PgPool,
     vehicle_id: Uuid,
     online: bool,
@@ -4320,7 +4320,7 @@ async fn upsert_health(
     }
 }
 
-async fn upsert_seen(
+pub(crate) async fn upsert_seen(
     pool: &PgPool,
     vehicle_id: Uuid,
     online: bool,

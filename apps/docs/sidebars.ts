@@ -40,7 +40,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Connect and verify',
       collapsed: false,
-      items: ['guides/rivian-account', 'guides/verify-installation'],
+      items: ['guides/rivian-account', 'guides/connecting-tesla-and-volvo', 'guides/verify-installation'],
     },
   ],
   usingOdometrixSidebar: [

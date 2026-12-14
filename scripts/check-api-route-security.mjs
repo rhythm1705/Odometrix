@@ -22,6 +22,7 @@ const metadataModules = new Set(
 // checks stay in the Rust handlers and are protected below by the deprecated
 // helper ban.
 const authorizationMatrix = new Map([
+  ['admin_demo_fleet', 'session_admin'],
   ['app_info', 'session'],
   ['api_keys', 'session_admin_or_vehicle_manager'],
   ['auth', 'public_metadata_and_session'],
@@ -46,6 +47,7 @@ const authorizationMatrix = new Map([
   ['overview', 'vehicle_read'],
   ['parked_energy', 'vehicle_read'],
   ['places', 'session_vehicle_member'],
+  ['provider_connections', 'vehicle_read_and_session_mutation'],
   ['rivian_stewardship', 'session_vehicle_manager'],
   ['schedules', 'session_vehicle_manager'],
   ['settings', 'session_admin'],

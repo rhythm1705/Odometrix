@@ -1,10 +1,10 @@
 import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, clearVehicleArtworkCache, queryKeys, useAuth } from '@odometrix/hooks';
+import { api, clearVehicleArtworkCache, providerClient, queryKeys, useAuth } from '@odometrix/hooks';
 import type { Vehicle } from '@odometrix/types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Tooltip } from '@odometrix/ui/primitives';
-import { Car, Palette, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Star, Trash2, Users } from 'lucide-react';
+import { Car, CloudDownload, Palette, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Star, Trash2, Users } from 'lucide-react';
 import { formatRivianRenewalDate, getRivianCredentialRenewalNotice } from '../../lib/rivianCredentialRenewal';
 import { useSettingsLeaveGuard } from './drafts/SettingsDraftProvider';
 import { saveFailure } from './drafts/saveFailure';
@@ -110,6 +110,15 @@ export function VehiclesSection({
     },
   });
 
+  const syncProviderVehicle = useMutation({
+    mutationFn: (vehicleId: string) => providerClient.syncNow(vehicleId),
+    ...rowAction('Unable to sync vehicle telemetry.'),
+    onSuccess: (_res, vehicleId) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all, exact: true });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.status(vehicleId) });
+    },
+  });
+
   const setDefaultVehicle = useMutation({
     mutationFn: (vehicleId: string) => api.setDefaultVehicle(vehicleId),
     ...rowAction('Unable to set the default vehicle.'),
@@ -209,12 +218,15 @@ export function VehiclesSection({
             const canManageVehicle = membershipRole === 'owner' || membershipRole === 'manager';
             const canManageMembers = membershipRole === 'owner';
             const isDemo = v.is_demo ?? v.rivian_vehicle_id?.startsWith('demo-') ?? false;
+            const provider = v.provider ?? 'rivian';
+            const isRivian = provider === 'rivian';
+            const providerLabel = provider === 'tesla' ? 'Tesla' : provider === 'volvo' ? 'Volvo' : 'Rivian';
 
             const needsReauth = !isDemo && v.auth_state === 'needs_reauth';
-            const renewalNotice = !isDemo && !needsReauth
+            const renewalNotice = isRivian && !isDemo && !needsReauth
               ? getRivianCredentialRenewalNotice(v)
               : null;
-            const expectedRenewalDate = !isDemo
+            const expectedRenewalDate = isRivian && !isDemo
               ? formatRivianRenewalDate(v.expected_renewal_at)
               : null;
             const collectionPaused = !isDemo && v.collection_paused === true;
@@ -289,6 +301,10 @@ export function VehiclesSection({
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                       <p className="text-lg font-medium text-fg">{v.display_name}</p>
+                      <Badge variant="default" size="sm">{providerLabel}</Badge>
+                      {v.powertrain && (
+                        <Badge variant="default" size="sm">{v.powertrain.toUpperCase()}</Badge>
+                      )}
                       <Badge variant={membershipBadgeVariant(membershipRole)} size="sm">
                         {formatMembershipRole(membershipRole)}
                       </Badge>
@@ -322,9 +338,13 @@ export function VehiclesSection({
                       <span className="text-fg">{modelLine}{!isEditingBattery && batteryLabel}</span>
                       <span className="text-fg-tertiary">VIN</span>
                       <span className="break-all font-mono text-fg">{v.vin ?? 'Not reported'}</span>
-                      <span className="whitespace-nowrap text-fg-tertiary">Rivian ID</span>
-                      <span className="break-all font-mono text-fg">{v.rivian_vehicle_id}</span>
-                      {!isDemo && (
+                      <span className="whitespace-nowrap text-fg-tertiary">
+                        {isRivian ? 'Rivian ID' : 'Provider ID'}
+                      </span>
+                      <span className="break-all font-mono text-fg">
+                        {isRivian ? (v.rivian_vehicle_id ?? v.provider_vehicle_id ?? 'Not reported') : (v.provider_vehicle_id ?? 'Not reported')}
+                      </span>
+                      {isRivian && !isDemo && (
                         <>
                           <span className="whitespace-nowrap text-fg-tertiary">Rivian renewal</span>
                           <span className="text-fg">
@@ -391,10 +411,24 @@ export function VehiclesSection({
                         </Button>
                       </Tooltip>
                     )}
-                    {canManageVehicle && !isDemo && (
-                      <Tooltip content="Refresh Rivian login">
+                    {canManageVehicle && !isDemo && !isRivian && (
+                      <Tooltip content="Sync telemetry now">
                         <Button
-                          aria-label={`Refresh Rivian login for ${v.display_name}`}
+                          aria-label={`Sync telemetry now for ${v.display_name}`}
+                          variant="secondary"
+                          size="sm"
+                          className="h-8 w-8 px-0"
+                          loading={syncProviderVehicle.isPending && syncProviderVehicle.variables === v.id}
+                          onClick={() => syncProviderVehicle.mutate(v.id)}
+                        >
+                          <CloudDownload className="h-3.5 w-3.5" />
+                        </Button>
+                      </Tooltip>
+                    )}
+                    {canManageVehicle && !isDemo && (
+                      <Tooltip content={isRivian ? 'Refresh Rivian login' : `Update ${providerLabel} connection`}>
+                        <Button
+                          aria-label={`Refresh ${providerLabel} login for ${v.display_name}`}
                           variant="secondary"
                           size="sm"
                           className={[
@@ -403,13 +437,20 @@ export function VehiclesSection({
                               ? 'border-[var(--rm-status-warning)] text-[var(--rm-status-warning)] hover:border-[var(--rm-status-warning)] hover:text-[var(--rm-status-warning)]'
                               : '',
                           ].join(' ')}
-                          onClick={() => navigate({ to: '/connect', search: { mode: 'refresh', vehicle_id: v.id } })}
+                          onClick={() => navigate({
+                            to: '/connect',
+                            search: {
+                              mode: 'refresh',
+                              vehicle_id: v.id,
+                              ...(provider === 'tesla' || provider === 'volvo' ? { provider } : {}),
+                            },
+                          })}
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                         </Button>
                       </Tooltip>
                     )}
-                    {isAdmin && !isDemo && (
+                    {isAdmin && !isDemo && isRivian && (
                       <Tooltip content="Clear local artwork cache; the next artwork view restores it">
                         <Button
                           aria-label={`Clear local artwork cache for ${v.display_name}`}
@@ -423,7 +464,7 @@ export function VehiclesSection({
                         </Button>
                       </Tooltip>
                     )}
-                    {isAdmin && !isDemo && (
+                    {isAdmin && !isDemo && isRivian && (
                       <Tooltip content={collectionPaused ? 'Resume data collection to refresh artwork from Rivian' : 'Refresh vehicle artwork from Rivian'}>
                         <Button
                           aria-label={`Refresh vehicle artwork for ${v.display_name}`}

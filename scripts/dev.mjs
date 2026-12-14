@@ -40,6 +40,7 @@ const requestedPorts = {
   garageApi: parsePort(process.env.DEV_GARAGE_PORT, 3900),
   garageAdmin: parsePort(process.env.DEV_GARAGE_ADMIN_PORT, 3903),
   restoreAgent: parsePort(process.env.DEV_RESTORE_AGENT_PORT, 3002),
+  oemApi: parsePort(process.env.DEV_OEM_API_PORT, 3010),
 };
 
 let ports = { ...requestedPorts };
@@ -67,6 +68,7 @@ const urls = {
 
 const runOnce = process.argv.includes('--once');
 const stopOnly = process.argv.includes('--stop');
+const withOemApi = process.argv.includes('--with-oem-api') || process.env.DEV_OEM_API === '1';
 const launcherScript = fileURLToPath(import.meta.url);
 const children = new Set();
 let shuttingDown = false;
@@ -903,6 +905,7 @@ function apiEnv() {
     RESTORE_AGENT_PORT: String(ports.restoreAgent),
     ODOMETRIX_API_PID_FILE: devApiPidFile,
     ODOMETRIX_RESTORE_MARKER_FILE: devRestoreMarkerFile,
+    ...(withOemApi ? { OEM_DEV_API_BASE_URL: `http://127.0.0.1:${ports.oemApi}` } : {}),
   };
 }
 
@@ -972,6 +975,9 @@ async function startApi() {
   await assertPortAvailable(ports.api, 'API');
 
   const buildArgs = ['build', '--bin', 'riviamigo-api', '--bin', 'riviamigo-restore-agent'];
+  if (withOemApi) {
+    buildArgs.push('--bin', 'odometrix-oem-dev-api');
+  }
   if (cargoBuildJobs !== null) {
     buildArgs.push('--jobs', String(cargoBuildJobs));
   }
@@ -979,8 +985,29 @@ async function startApi() {
   log(`Building API targets${cargoBuildJobs !== null ? ` (maximum ${cargoBuildJobs} concurrent Cargo jobs)` : ''}...`);
   await run('cargo', buildArgs, { cwd: apiDir, env: apiEnv() });
 
+  if (withOemApi) {
+    await startOemDevApi();
+  }
   await startRestoreAgent();
   return launchApi();
+}
+
+async function startOemDevApi() {
+  await assertPortAvailable(ports.oemApi, 'OEM Dev API');
+
+  log('Starting local OEM Dev API emulator...');
+  const oemBin = resolve(apiDir, 'target/debug', isWindows ? 'odometrix-oem-dev-api.exe' : 'odometrix-oem-dev-api');
+  const oem = spawnProcess(oemBin, [], {
+    cwd: apiDir,
+    env: {
+      ...process.env,
+      DEV_OEM_API_PORT: String(ports.oemApi),
+    },
+  });
+
+  await waitForHttp(`http://127.0.0.1:${ports.oemApi}/health`, oem, 'OEM Dev API');
+  log(`OEM Dev API emulator is responding at http://127.0.0.1:${ports.oemApi}`);
+  return oem;
 }
 
 async function startRestoreAgent() {

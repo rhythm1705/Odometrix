@@ -8,12 +8,14 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 use uuid::Uuid;
 
 use crate::models::canonical::{
-    EdgeUnitConverter, ProviderKind, StatusFlags, TelemetryFrame, TpmsSnapshot,
+    ConnectionMode, EdgeUnitConverter, Powertrain, ProviderKind, StatusFlags, TelemetryFrame,
+    TpmsSnapshot, VehicleCapabilities, VehicleType,
 };
 
 use super::{
     decrypt_provider_credentials, encrypt_provider_credentials, CloudProvider,
-    DecryptedCredentials, ProviderError, ProviderVehicleContext, RefreshedCredentials,
+    DecryptedCredentials, DiscoveredProviderVehicle, ProviderError, ProviderVehicleContext,
+    RefreshedCredentials,
 };
 
 const DEFAULT_TESLA_FLEET_BASE: &str = "https://fleet-api.prd.na.vn.cloud.tesla.com";
@@ -34,7 +36,10 @@ impl Default for TeslaProvider {
 impl TeslaProvider {
     pub fn new() -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new()),
         }
     }
 
@@ -104,10 +109,22 @@ impl TeslaProvider {
         frame.status_flags.charger_state = data
             .get("ChargeState")
             .and_then(Value::as_str)
-            .map(|s| s.to_ascii_lowercase());
-        frame.status_flags.gear_status =
-            data.get("Gear").and_then(Value::as_str).map(str::to_owned);
+            .map(normalize_tesla_charger_state);
+        frame.status_flags.gear_status = data
+            .get("Gear")
+            .and_then(Value::as_str)
+            .map(normalize_tesla_gear);
         frame.status_flags.is_online = Some(true);
+        frame.status_flags.power_state = Some(derive_tesla_power_state(
+            true,
+            frame.speed_mps,
+            frame.status_flags.gear_status.as_deref(),
+            frame.status_flags.charger_state.as_deref(),
+        ));
+        frame.status_flags.ignition_on = Some(matches!(
+            frame.status_flags.power_state.as_deref(),
+            Some("drive" | "ready" | "charging")
+        ));
 
         Ok(frame)
     }
@@ -132,7 +149,9 @@ impl TeslaProvider {
             .map(EdgeUnitConverter::mi_to_km);
         frame.energy_rate_kw = charge
             .and_then(|c| c.get("charger_power"))
-            .and_then(Value::as_f64);
+            .and_then(Value::as_f64)
+            .filter(|p| *p > 0.0)
+            .or_else(|| drive.and_then(|d| d.get("power")).and_then(Value::as_f64));
         frame.odometer_km = vehicle_state
             .and_then(|v| v.get("odometer"))
             .and_then(Value::as_f64)
@@ -146,17 +165,105 @@ impl TeslaProvider {
         frame.speed_mps = drive
             .and_then(|d| d.get("speed"))
             .and_then(Value::as_f64)
-            .map(EdgeUnitConverter::mph_to_mps);
+            .map(EdgeUnitConverter::mph_to_mps)
+            .or(Some(0.0));
         frame.heading_deg = drive.and_then(|d| d.get("heading")).and_then(Value::as_f64);
         frame.ambient_temp_c = climate
             .and_then(|c| c.get("outside_temp"))
             .and_then(Value::as_f64);
-        frame.status_flags.is_online = resp
+
+        let bar_to_kpa = |bar: f64| bar * 100.0;
+        let tpms = TpmsSnapshot {
+            fl_kpa: vehicle_state
+                .and_then(|v| v.get("tpms_pressure_fl"))
+                .and_then(Value::as_f64)
+                .map(bar_to_kpa),
+            fr_kpa: vehicle_state
+                .and_then(|v| v.get("tpms_pressure_fr"))
+                .and_then(Value::as_f64)
+                .map(bar_to_kpa),
+            rl_kpa: vehicle_state
+                .and_then(|v| v.get("tpms_pressure_rl"))
+                .and_then(Value::as_f64)
+                .map(bar_to_kpa),
+            rr_kpa: vehicle_state
+                .and_then(|v| v.get("tpms_pressure_rr"))
+                .and_then(Value::as_f64)
+                .map(bar_to_kpa),
+            front_kpa: None,
+            rear_kpa: None,
+        };
+        if tpms.fl_kpa.is_some()
+            || tpms.fr_kpa.is_some()
+            || tpms.rl_kpa.is_some()
+            || tpms.rr_kpa.is_some()
+        {
+            frame.tpms = Some(tpms);
+        }
+
+        let is_online = resp
             .get("state")
             .and_then(Value::as_str)
             .map(|s| s == "online");
+        frame.status_flags.is_online = is_online;
+        frame.status_flags.charger_state = charge
+            .and_then(|c| c.get("charging_state"))
+            .and_then(Value::as_str)
+            .map(normalize_tesla_charger_state);
+        frame.status_flags.gear_status = drive
+            .and_then(|d| d.get("shift_state"))
+            .and_then(Value::as_str)
+            .map(normalize_tesla_gear);
+        frame.status_flags.power_state = Some(derive_tesla_power_state(
+            is_online.unwrap_or(true),
+            frame.speed_mps,
+            frame.status_flags.gear_status.as_deref(),
+            frame.status_flags.charger_state.as_deref(),
+        ));
+        frame.status_flags.ignition_on = Some(matches!(
+            frame.status_flags.power_state.as_deref(),
+            Some("drive" | "ready" | "charging")
+        ));
         Ok(frame)
     }
+}
+
+fn normalize_tesla_gear(raw: &str) -> String {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "D" | "DRIVE" => "drive".to_owned(),
+        "R" | "REVERSE" => "reverse".to_owned(),
+        "N" | "NEUTRAL" => "neutral".to_owned(),
+        "P" | "PARK" => "park".to_owned(),
+        other => other.to_ascii_lowercase(),
+    }
+}
+
+fn normalize_tesla_charger_state(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "charging" => "charging".to_owned(),
+        "complete" => "done".to_owned(),
+        "stopped" | "nopower" | "starting" => "connected".to_owned(),
+        "disconnected" => "disconnected".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn derive_tesla_power_state(
+    is_online: bool,
+    speed_mps: Option<f64>,
+    gear: Option<&str>,
+    charger_state: Option<&str>,
+) -> String {
+    if !is_online {
+        return "sleep".to_owned();
+    }
+    if charger_state == Some("charging") {
+        return "charging".to_owned();
+    }
+    if speed_mps.is_some_and(|s| s > 0.5) || matches!(gear, Some("drive" | "reverse")) {
+        return "drive".to_owned();
+    }
+    "ready".to_owned()
 }
 
 #[derive(Debug, Deserialize)]
@@ -174,6 +281,122 @@ impl CloudProvider for TeslaProvider {
         ProviderKind::Tesla
     }
 
+    async fn discover_vehicles(
+        &self,
+        credentials: &DecryptedCredentials,
+    ) -> Result<Vec<DiscoveredProviderVehicle>, ProviderError> {
+        let DecryptedCredentials::Tesla(creds) = credentials else {
+            return Err(ProviderError::CredentialsInvalid(
+                "expected Tesla credentials".to_owned(),
+            ));
+        };
+        let base = creds
+            .region_base_url
+            .as_deref()
+            .unwrap_or(DEFAULT_TESLA_FLEET_BASE)
+            .trim_end_matches('/');
+        let url = format!("{base}/api/1/vehicles");
+        let res = self
+            .client
+            .get(&url)
+            .bearer_auth(&creds.access_token)
+            .send()
+            .await
+            .map_err(|e| ProviderError::Transport(e.to_string()))?;
+
+        if res.status().as_u16() == 401 {
+            return Err(ProviderError::AuthFailed(
+                "Tesla Fleet API rejected access token".to_owned(),
+            ));
+        }
+        if res.status().as_u16() == 429 {
+            let retry_after = res
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(60);
+            return Err(ProviderError::RateLimited {
+                retry_after_secs: retry_after,
+                message: "Tesla Fleet API rate limited".to_owned(),
+            });
+        }
+        if !res.status().is_success() {
+            return Err(ProviderError::Transport(format!(
+                "Tesla vehicles returned {}",
+                res.status()
+            )));
+        }
+
+        let body: Value = res
+            .json()
+            .await
+            .map_err(|e| ProviderError::Payload(e.to_string()))?;
+        let items = body
+            .get("response")
+            .and_then(Value::as_array)
+            .ok_or_else(|| ProviderError::Payload("Tesla response missing array".to_owned()))?;
+
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            let vin = item.get("vin").and_then(Value::as_str).map(str::to_owned);
+            let id = item
+                .get("id")
+                .and_then(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .or_else(|| v.as_i64().map(|n| n.to_string()))
+                })
+                .or_else(|| vin.clone())
+                .ok_or_else(|| ProviderError::Payload("Tesla vehicle missing id/vin".to_owned()))?;
+            let config = item.get("vehicle_config");
+            let model = config
+                .and_then(|c| c.get("car_type"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| "Tesla".to_owned());
+            let display_name = item
+                .get("display_name")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| model.clone());
+            let trim = config
+                .and_then(|c| c.get("trim_badging"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let color = config
+                .and_then(|c| c.get("exterior_color"))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let battery_capacity_kwh = config
+                .and_then(|c| c.get("battery_capacity_kwh"))
+                .and_then(Value::as_f64);
+            let year = vin
+                .as_deref()
+                .and_then(crate::models::vehicle::model_year_from_vin);
+            let state = item.get("state").and_then(Value::as_str).map(str::to_owned);
+            out.push(DiscoveredProviderVehicle {
+                provider_vehicle_id: id,
+                vin,
+                display_name,
+                model,
+                trim,
+                color,
+                year,
+                vehicle_type: VehicleType::Car,
+                powertrain: Powertrain::Ev,
+                battery_capacity_kwh,
+                capabilities: VehicleCapabilities::default_for(
+                    VehicleType::Car,
+                    Powertrain::Ev,
+                    ConnectionMode::Cloud,
+                ),
+                state,
+            });
+        }
+        Ok(out)
+    }
+
     async fn refresh_credentials(
         &self,
         _vehicle_id: Uuid,
@@ -188,9 +411,19 @@ impl CloudProvider for TeslaProvider {
             ));
         };
 
-        let client_id = creds.client_id.as_deref().ok_or_else(|| {
-            ProviderError::CredentialsInvalid("Tesla client_id missing for refresh".to_owned())
-        })?;
+        let token_url = creds
+            .token_url
+            .as_deref()
+            .unwrap_or(DEFAULT_TESLA_TOKEN_URL);
+        let client_id = match creds.client_id.as_deref() {
+            Some(id) => id,
+            None if creds.token_url.is_some() => "odometrix-dev-client",
+            None => {
+                return Err(ProviderError::CredentialsInvalid(
+                    "Tesla client_id missing for refresh".to_owned(),
+                ))
+            }
+        };
         let mut form = vec![
             ("grant_type", "refresh_token"),
             ("client_id", client_id),
@@ -205,7 +438,7 @@ impl CloudProvider for TeslaProvider {
             .finish();
         let res = self
             .client
-            .post(DEFAULT_TESLA_TOKEN_URL)
+            .post(token_url)
             .header(
                 reqwest::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
@@ -274,6 +507,11 @@ impl CloudProvider for TeslaProvider {
             .await
             .map_err(|e| ProviderError::Transport(e.to_string()))?;
 
+        if res.status().as_u16() == 401 {
+            return Err(ProviderError::AuthFailed(
+                "Tesla vehicle_data returned 401 Unauthorized".to_owned(),
+            ));
+        }
         if res.status().as_u16() == 429 {
             let retry_after = res
                 .headers()
@@ -316,13 +554,41 @@ impl CloudProvider for TeslaProvider {
             ));
         };
 
-        let Some(ws_url) = creds.fleet_telemetry_ws_url.as_deref() else {
-            // Without a Fleet Telemetry WS endpoint configured, fetch a single snapshot
-            // and wait for shutdown rather than polling costly REST `vehicle_data`.
-            if let Some(frame) = self.fetch_snapshot(vehicle, credentials).await? {
-                let _ = tx.send(frame).await;
+        // Always fetch an initial REST snapshot so dashboards populate immediately.
+        if let Some(frame) = self.fetch_snapshot(vehicle, credentials).await? {
+            if tx.send(frame).await.is_err() {
+                return Ok(());
             }
-            let _ = shutdown.recv().await;
+        }
+
+        let Some(ws_url) = creds.fleet_telemetry_ws_url.as_deref() else {
+            // Without Fleet Telemetry WS, only poll if an explicit dev poll interval is configured.
+            let Some(poll_secs) = creds.poll_interval_secs else {
+                let _ = shutdown.recv().await;
+                return Ok(());
+            };
+            let mut interval =
+                tokio::time::interval(std::time::Duration::from_secs(poll_secs.max(2)));
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    _ = shutdown.recv() => break,
+                    _ = interval.tick() => {
+                        match self.fetch_snapshot(vehicle, credentials).await {
+                            Ok(Some(frame)) => {
+                                if tx.send(frame).await.is_err() {
+                                    break;
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(ProviderError::RateLimited { retry_after_secs, .. }) => {
+                                tokio::time::sleep(std::time::Duration::from_secs(retry_after_secs.max(2))).await;
+                            }
+                            Err(err) => return Err(err),
+                        }
+                    }
+                }
+            }
             return Ok(());
         };
 
@@ -404,7 +670,9 @@ mod tests {
             client_id: Some("cid".to_owned()),
             client_secret: None,
             region_base_url: None,
+            token_url: None,
             fleet_telemetry_ws_url: Some("wss://telemetry.example.com/ws".to_owned()),
+            poll_interval_secs: None,
             expires_at: None,
         });
         let encrypted = encrypt_provider_credentials(&creds, &identity).unwrap();

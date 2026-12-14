@@ -132,18 +132,6 @@ async fn dispatch_cloud_worker(
         return WorkerExit::NeedsAction;
     }
 
-    if row.provider == "rivian" {
-        return run_vehicle_worker(vehicle_id, pool, redis, age_key, config, shutdown).await;
-    }
-
-    let Some(provider_kind) = crate::models::canonical::ProviderKind::parse(&row.provider) else {
-        tracing::error!(vehicle_id = %vehicle_id, provider = %row.provider, "unknown vehicle provider");
-        return WorkerExit::NeedsAction;
-    };
-    let registry = crate::ingestion::providers::ProviderRegistry::with_defaults(&config);
-    let Some(provider) = registry.get(provider_kind) else {
-        return WorkerExit::NeedsAction;
-    };
     let Ok(identity) = age_key.parse::<age::x25519::Identity>() else {
         return WorkerExit::NeedsAction;
     };
@@ -155,11 +143,53 @@ async fn dispatch_cloud_worker(
     .await
     .ok()
     .flatten();
+
+    if row.provider == "rivian" {
+        let is_dev_rivian = config.effective_oem_dev_api_base_url().is_some()
+            && blob.as_deref().is_some_and(|b| {
+                matches!(
+                    crate::ingestion::providers::decrypt_provider_credentials(b, &identity),
+                    Ok(crate::ingestion::providers::DecryptedCredentials::RivianDev(_))
+                )
+            });
+        if !is_dev_rivian {
+            return run_vehicle_worker(vehicle_id, pool, redis, age_key, config, shutdown).await;
+        }
+    }
+
+    let Some(provider_kind) = crate::models::canonical::ProviderKind::parse(&row.provider) else {
+        tracing::error!(vehicle_id = %vehicle_id, provider = %row.provider, "unknown vehicle provider");
+        return WorkerExit::NeedsAction;
+    };
+    let registry = crate::ingestion::providers::ProviderRegistry::with_defaults(&config);
+    let Some(provider) = registry.get(provider_kind) else {
+        return WorkerExit::NeedsAction;
+    };
     let Some(blob) = blob else {
+        crate::ingestion::worker::upsert_health(
+            &pool,
+            vehicle_id,
+            false,
+            "needs_reauth",
+            "Missing provider credentials",
+            Some("needs_reauth"),
+            Some("credentials_missing"),
+        )
+        .await;
         return WorkerExit::NeedsAction;
     };
     let Ok(creds) = crate::ingestion::providers::decrypt_provider_credentials(&blob, &identity)
     else {
+        crate::ingestion::worker::upsert_health(
+            &pool,
+            vehicle_id,
+            false,
+            "needs_reauth",
+            "Unable to decrypt provider credentials",
+            Some("needs_reauth"),
+            Some("credentials_invalid"),
+        )
+        .await;
         return WorkerExit::NeedsAction;
     };
     let capabilities =
@@ -177,6 +207,119 @@ async fn dispatch_cloud_worker(
         vin: row.vin,
         capabilities: capabilities.clone(),
     };
+
+    crate::ingestion::worker::upsert_health(
+        &pool,
+        vehicle_id,
+        false,
+        "starting",
+        "Connecting to provider",
+        Some("authorized"),
+        None,
+    )
+    .await;
+
+    let res = run_provider_stream(
+        &*provider,
+        &ctx,
+        &creds,
+        pool.clone(),
+        redis.clone(),
+        vehicle_id,
+        capabilities.clone(),
+        shutdown.resubscribe(),
+    )
+    .await;
+
+    let final_res = match res {
+        Err(crate::ingestion::providers::ProviderError::AuthFailed(_)) => {
+            match provider
+                .refresh_credentials(vehicle_id, &blob, &identity)
+                .await
+            {
+                Ok(refreshed) => {
+                    let _ = sqlx::query(
+                        "UPDATE odometrix.vehicle_connections
+                         SET encrypted_credentials = $2,
+                             token_expires_at = $3,
+                             last_refreshed_at = now(),
+                             status = 'connected',
+                             last_error = NULL,
+                             updated_at = now()
+                         WHERE vehicle_id = $1",
+                    )
+                    .bind(vehicle_id)
+                    .bind(&refreshed.encrypted_blob)
+                    .bind(refreshed.expires_at)
+                    .execute(&pool)
+                    .await;
+
+                    run_provider_stream(
+                        &*provider,
+                        &ctx,
+                        &refreshed.credentials,
+                        pool.clone(),
+                        redis.clone(),
+                        vehicle_id,
+                        capabilities,
+                        shutdown,
+                    )
+                    .await
+                }
+                Err(refresh_err) => Err(refresh_err),
+            }
+        }
+        other => other,
+    };
+
+    match final_res {
+        Ok(()) => WorkerExit::Stopped,
+        Err(err @ crate::ingestion::providers::ProviderError::AuthFailed(_))
+        | Err(err @ crate::ingestion::providers::ProviderError::CredentialsInvalid(_)) => {
+            let msg = err.to_string();
+            let _ = sqlx::query(
+                "UPDATE odometrix.vehicle_connections
+                 SET status = 'needs_reauth', last_error = $2, updated_at = now()
+                 WHERE vehicle_id = $1",
+            )
+            .bind(vehicle_id)
+            .bind(&msg)
+            .execute(&pool)
+            .await;
+            crate::ingestion::worker::upsert_health(
+                &pool,
+                vehicle_id,
+                false,
+                "needs_reauth",
+                &msg,
+                Some("needs_reauth"),
+                Some("auth_failed"),
+            )
+            .await;
+            WorkerExit::NeedsAction
+        }
+        Err(err) => {
+            let msg = err.to_string();
+            crate::ingestion::worker::upsert_health(
+                &pool, vehicle_id, false, "degraded", &msg, None, None,
+            )
+            .await;
+            WorkerExit::Retry
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_provider_stream(
+    provider: &dyn crate::ingestion::providers::CloudProvider,
+    ctx: &crate::ingestion::providers::ProviderVehicleContext,
+    creds: &crate::ingestion::providers::DecryptedCredentials,
+    pool: sqlx::PgPool,
+    redis: redis::Client,
+    vehicle_id: Uuid,
+    capabilities: crate::models::canonical::VehicleCapabilities,
+    shutdown: broadcast::Receiver<()>,
+) -> Result<(), crate::ingestion::providers::ProviderError> {
     let (tx, mut rx) = mpsc::channel(64);
     let mut pipeline = crate::ingestion::pipeline::IngestionPipeline::new(
         pool.clone(),
@@ -184,23 +327,38 @@ async fn dispatch_cloud_worker(
         vehicle_id,
         capabilities,
     );
+    let health_pool = pool.clone();
     let ingest_task = tokio::spawn(async move {
+        let mut marked_connected = false;
         while let Some(frame) = rx.recv().await {
             if let Err(err) = pipeline.ingest_frame(&frame).await {
                 tracing::warn!(vehicle_id = %vehicle_id, error = %err, "pipeline ingest_frame failed");
+            } else if !marked_connected {
+                marked_connected = true;
+                crate::ingestion::worker::upsert_health(
+                    &health_pool,
+                    vehicle_id,
+                    true,
+                    "connected",
+                    "Receiving telemetry",
+                    Some("authorized"),
+                    None,
+                )
+                .await;
+                let _ = sqlx::query(
+                    "UPDATE odometrix.vehicle_connections
+                     SET status = 'connected', last_error = NULL, updated_at = now()
+                     WHERE vehicle_id = $1",
+                )
+                .bind(vehicle_id)
+                .execute(&health_pool)
+                .await;
             }
         }
     });
-    let res = provider.stream_telemetry(&ctx, &creds, tx, shutdown).await;
+    let res = provider.stream_telemetry(ctx, creds, tx, shutdown).await;
     let _ = ingest_task.await;
-    match res {
-        Ok(()) => WorkerExit::Stopped,
-        Err(crate::ingestion::providers::ProviderError::AuthFailed(_))
-        | Err(crate::ingestion::providers::ProviderError::CredentialsInvalid(_)) => {
-            WorkerExit::NeedsAction
-        }
-        Err(_) => WorkerExit::Retry,
-    }
+    res
 }
 
 /// Whether a manager paused collection for this vehicle. A vehicle row that no

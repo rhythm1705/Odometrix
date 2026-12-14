@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "turbo dev",
+    "dev:oem-api": "cargo run --manifest-path apps/api/Cargo.toml --bin odometrix-oem-dev-api",
     "dev:stack": "node ./scripts/dev.mjs",
     "stop": "node ./scripts/dev.mjs --stop",
     "dev:harness": "node ./scripts/dev-harness.mjs",

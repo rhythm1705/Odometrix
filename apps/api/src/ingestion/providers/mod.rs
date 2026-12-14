@@ -1,3 +1,4 @@
+pub mod endpoint_policy;
 pub mod rivian;
 pub mod tesla;
 pub mod volvo;
@@ -45,11 +46,37 @@ pub struct ProviderVehicleContext {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveredProviderVehicle {
+    pub provider_vehicle_id: String,
+    pub vin: Option<String>,
+    pub display_name: String,
+    pub model: String,
+    pub trim: Option<String>,
+    pub color: Option<String>,
+    pub year: Option<i32>,
+    pub vehicle_type: crate::models::canonical::VehicleType,
+    pub powertrain: crate::models::canonical::Powertrain,
+    pub battery_capacity_kwh: Option<f64>,
+    pub capabilities: VehicleCapabilities,
+    pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DecryptedCredentials {
     Rivian(RivianTokenBundle),
+    RivianDev(RivianDevCredentials),
     Tesla(TeslaCredentials),
     Volvo(VolvoCredentials),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RivianDevCredentials {
+    pub api_base_url: String,
+    pub ws_url: String,
+    pub access_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll_interval_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,7 +90,11 @@ pub struct TeslaCredentials {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region_base_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet_telemetry_ws_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll_interval_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<DateTime<Utc>>,
 }
@@ -80,8 +111,12 @@ pub struct VolvoCredentials {
     pub client_secret: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_url: Option<String>,
     #[serde(default)]
     pub sandbox_demo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll_interval_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<DateTime<Utc>>,
 }
@@ -111,6 +146,16 @@ pub fn decrypt_provider_credentials(
 #[async_trait]
 pub trait CloudProvider: Send + Sync {
     fn kind(&self) -> ProviderKind;
+
+    async fn discover_vehicles(
+        &self,
+        _credentials: &DecryptedCredentials,
+    ) -> Result<Vec<DiscoveredProviderVehicle>, ProviderError> {
+        Err(ProviderError::Unsupported(format!(
+            "vehicle discovery not supported for {}",
+            self.kind().as_str()
+        )))
+    }
 
     async fn refresh_credentials(
         &self,

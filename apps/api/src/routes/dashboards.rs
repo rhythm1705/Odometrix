@@ -1198,6 +1198,7 @@ mod tests {
             cookie_insecure: Some(true),
             allow_insecure_lan_http_auth: false,
             rate_limit: crate::config::RateLimitConfig::default(),
+            oem_providers: Default::default(),
         };
 
         let state = AppState {

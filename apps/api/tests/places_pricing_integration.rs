@@ -99,6 +99,7 @@ impl TestApp {
                 cookie_insecure: None,
                 allow_insecure_lan_http_auth: false,
                 rate_limit: Default::default(),
+                oem_providers: Default::default(),
                 vehicle_image_cache_dir: std::env::temp_dir()
                     .join("riviamigo-places-pricing-test-images")
                     .to_string_lossy()

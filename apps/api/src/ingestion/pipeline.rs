@@ -11,7 +11,8 @@ use crate::{
         charge_detector::{
             detect_refuel_jump, validate_peak_ge_avg, ChargeDetectorState, ChargeEvent,
         },
-        trip_detector::{TripDetectorState, TripEvent},
+        trip_detector::{compute_distance_odometer_or_gps, TripDetectorState, TripEvent},
+        worker,
     },
     models::canonical::{EdgeUnitConverter, TelemetryFrame, VehicleCapabilities},
 };
@@ -34,6 +35,7 @@ pub struct BatchIngestSummary {
 pub struct IngestionPipeline {
     pool: PgPool,
     redis: redis::Client,
+    http_client: reqwest::Client,
     vehicle_id: Uuid,
     capabilities: VehicleCapabilities,
     trip_detector: TripDetectorState,
@@ -51,6 +53,7 @@ impl IngestionPipeline {
         Self {
             pool,
             redis,
+            http_client: reqwest::Client::new(),
             vehicle_id,
             capabilities,
             trip_detector: TripDetectorState::new(vehicle_id),
@@ -148,10 +151,64 @@ impl IngestionPipeline {
         if let ChargeEvent::SessionEnded(ref session) = charge_ev {
             validate_peak_ge_avg(session.peak_charge_kw, session.avg_charge_rate_kw)?;
             self.record_charge_session(session).await?;
+            if let Err(err) = worker::persist_charge_session(&self.pool, session).await {
+                tracing::warn!(vehicle_id = %self.vehicle_id, error = %err, "failed persisting canonical charge_session");
+            }
+        }
+
+        let legacy = frame.to_legacy_event();
+
+        if let TripEvent::TripEnded { ref trip } = trip_ev {
+            let distance = compute_distance_odometer_or_gps(
+                trip.start_odometer_mi,
+                trip.end_odometer_mi,
+                &trip.points,
+            );
+            if distance >= worker::MIN_TRIP_DISTANCE_MILES {
+                if let Err(err) =
+                    worker::persist_trip(&self.pool, &self.http_client, trip, distance).await
+                {
+                    tracing::warn!(vehicle_id = %self.vehicle_id, error = %err, "failed persisting trip");
+                }
+            }
+        }
+
+        if let Some(session_id) = self.charge_detector.active_session_id() {
+            if let Err(err) = worker::ensure_active_charge_session(
+                &self.pool,
+                self.vehicle_id,
+                session_id,
+                &legacy,
+            )
+            .await
+            {
+                tracing::warn!(vehicle_id = %self.vehicle_id, error = %err, "failed materializing active charge session");
+            }
         }
 
         self.persist_telemetry_row(frame).await?;
-        self.publish_live_frame(frame).await;
+        worker::upsert_latest_status(&self.pool, &legacy).await?;
+        let now = Utc::now();
+        worker::upsert_seen(
+            &self.pool,
+            self.vehicle_id,
+            legacy.is_online.unwrap_or(true),
+            frame.ts,
+            now,
+            worker::SeenKind::Payload,
+        )
+        .await;
+        let _ = sqlx::query(
+            "UPDATE odometrix.vehicles
+             SET last_seen_at = GREATEST(COALESCE(last_seen_at, $2), $2)
+             WHERE id = $1",
+        )
+        .bind(self.vehicle_id)
+        .bind(frame.ts)
+        .execute(&self.pool)
+        .await;
+
+        self.publish_live_frame(&legacy).await;
 
         Ok(FrameOutcome {
             trip_started: matches!(trip_ev, TripEvent::TripStarted { .. }),
@@ -343,14 +400,13 @@ impl IngestionPipeline {
         Ok(())
     }
 
-    async fn publish_live_frame(&self, frame: &TelemetryFrame) {
+    async fn publish_live_frame(&self, legacy: &crate::models::telemetry::TelemetryEvent) {
         let Ok(mut conn) = self.redis.get_multiplexed_async_connection().await else {
             return;
         };
-        if let Ok(payload) = serde_json::to_string(frame) {
-            let channel = format!("odometrix:live:{}", self.vehicle_id);
-            let _: Result<(), _> = conn.publish(channel, payload).await;
-        }
+        let payload = worker::build_snapshot(legacy, None);
+        let channel = format!("vehicle:{}:status", self.vehicle_id);
+        let _: Result<(), _> = conn.publish(channel, payload).await;
     }
 }
 
