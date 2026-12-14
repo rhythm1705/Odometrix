@@ -203,7 +203,7 @@ pub struct Config {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct OemProvidersConfig {
     pub oem_dev_api_base_url: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_from_str")]
     pub oem_dev_api_autostart: bool,
     pub tesla_oauth_client_id: Option<String>,
     pub tesla_oauth_client_secret: Option<String>,
@@ -1463,5 +1463,29 @@ mod tests {
 
         validate_setup_token_value("f9cb612e4ab64c67bbf6eab1d9ab75ec")
             .expect("a unique 32-byte setup token is valid");
+    }
+
+    #[test]
+    fn oem_dev_api_autostart_parses_from_string_via_envy() {
+        let config = envy::from_iter::<_, Config>([
+            (
+                "DATABASE_URL".to_owned(),
+                "postgresql://odometrix:devpassword@localhost:5432/odometrix".to_owned(),
+            ),
+            ("REDIS_URL".to_owned(), "redis://localhost:6379".to_owned()),
+            ("ODOMETRIX_ENV".to_owned(), "staging".to_owned()),
+            (
+                "OEM_DEV_API_BASE_URL".to_owned(),
+                "http://127.0.0.1:3010".to_owned(),
+            ),
+            ("OEM_DEV_API_AUTOSTART".to_owned(), "true".to_owned()),
+        ])
+        .expect("envy should parse flattened OEM_DEV_API_AUTOSTART=true");
+
+        assert!(config.oem_providers.oem_dev_api_autostart);
+        assert_eq!(
+            config.effective_oem_dev_api_base_url(),
+            Some("http://127.0.0.1:3010")
+        );
     }
 }
