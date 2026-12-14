@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Odometrix</string>
     <string name="widget_vehicle_status_label">Vehicle Status (2×2)</string>
     <string name="widget_vehicle_status_description">Live vehicle energy percentage, range, lock state, and charging status.</string>
     <string name="widget_battery_activity_label">Battery &amp; Activity (4×2)</string>

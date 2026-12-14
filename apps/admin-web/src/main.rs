@@ -87,7 +87,16 @@ fn App() -> impl IntoView {
                 view! {
                     <div class="shell">
                         <aside class="sidebar">
-                            <div class="brand">"Odometrix Admin"</div>
+                            <div class="brand">
+                                <div>"Odometrix Admin"</div>
+                                {move || {
+                                    let current_base = api_base.get();
+                                    let (label, cls) = api::environment_badge(&current_base);
+                                    view! {
+                                        <span class=cls style="margin-top: 6px;">{label}</span>
+                                    }
+                                }}
+                            </div>
                             <button
                                 class=move || if tab.get() == AdminTab::Overview { "nav-btn active" } else { "nav-btn" }
                                 on:click=move |_| set_tab.set(AdminTab::Overview)
@@ -172,7 +181,14 @@ fn LoginView(
         <div class="login-wrap">
             <form class="login-card" on:submit=on_submit>
                 <h2 style="margin-top: 0;">"Odometrix Admin Console"</h2>
-                <p class="stat-label">"Administrator sign-in only (Leptos + WebAssembly)"</p>
+                <div class="row-inline" style="margin-bottom: 12px;">
+                    {move || {
+                        let current_base = api_base.get();
+                        let (label, cls) = api::environment_badge(&current_base);
+                        view! { <span class=cls>{label}</span> }
+                    }}
+                    <span class="stat-label" style="margin: 0;">"Administrator sign-in only (Leptos + WebAssembly)"</span>
+                </div>
                 {move || auth_error.get().map(|e| view! { <div class="alert err">{e}</div> })}
                 <label>"Backend API URL"</label>
                 <input

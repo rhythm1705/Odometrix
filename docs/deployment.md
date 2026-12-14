@@ -15,7 +15,7 @@ Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Rail
      - `PR Backend` (`.github/workflows/backend.yml`): migration integrity, whitespace, `cargo fmt --all --check`, `cargo sqlx migrate run`, `cargo sqlx prepare --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all --all-features`.
      - `PR Frontend` (`.github/workflows/frontend.yml`): `pnpm turbo typecheck` and `pnpm test`.
      - `PR Quality` (`.github/workflows/quality.yml`): hygiene, dependency policy, lint, color tokens, logging, docs contract (`pnpm docs:check`), and Compose checks.
-     - `Android PR Checks` (`.github/workflows/android-pr.yml`): path-filtered to `apps/android/**`, running `./gradlew testDebugUnitTest assembleDebug`.
+     - `Android PR Checks` (`.github/workflows/android-pr.yml`): path-filtered to `apps/android/**`, running `./gradlew testStagingDebugUnitTest testProductionDebugUnitTest assembleStagingDebug assembleProductionDebug`.
 2. **Merge to `main` -> `staging` (Automatic)**
    - `.github/workflows/deploy-staging.yml` triggers on pushes to `main` touching `apps/api/**`, `apps/web/**`, `packages/**`, `railway.toml`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, or the workflow itself.
    - It deploys the `Odometrix` service to the Railway `staging` environment using `RAILWAY_STAGING_TOKEN` and polls `STAGING_HEALTHCHECK_URL` (defaulting to `https://odometrix-staging.up.railway.app/health`) until `GET /health` returns `200 OK`.
@@ -52,6 +52,14 @@ Environment variables on `Odometrix`:
 - `ALLOWED_ORIGINS=https://${{RAILWAY_PUBLIC_DOMAIN}}`
 - `ODOMETRIX_ENV=staging` (for `staging`) or `production` (for `production`)
 - `TZ=America/Los_Angeles`
+
+### Client Environment Binding
+
+- **Android (`apps/android`)**: Uses the `environment` Gradle product flavor dimension (`staging` and `production`) in `apps/android/app/build.gradle.kts`.
+  - `staging` (`app.odometrix.android.staging`, app name **Odometrix Staging**) defaults to `https://odometrix-staging.up.railway.app` and can be installed side-by-side with production.
+  - `production` (`app.odometrix.android`, app name **Odometrix**) defaults to `https://odometrix-production.up.railway.app`.
+  - On startup, `OdometrixSessionRepository` reconciles the built-in `odometrix-default` profile to the build's flavor URL and clears stale tokens if the default server URL changed.
+- **Admin Console (`apps/admin-web`)**: Served from `/admin/` by the Railway API container. On non-localhost origins, it binds directly to `window.location.origin` (ignoring stale `localStorage` overrides) and displays a `STAGING` / `PRODUCTION` badge in the login card and sidebar. On `localhost`/`127.0.0.1`, it defaults to `https://odometrix-staging.up.railway.app`.
 
 ## 3. Running Migrations & Maintenance Binaries Safely
 

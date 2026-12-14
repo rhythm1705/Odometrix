@@ -244,6 +244,11 @@ th {
   border-color: rgba(34, 197, 94, 0.4);
 }
 
+.badge.warn {
+  color: var(--accent);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
 .badge.err {
   color: var(--red);
   border-color: rgba(239, 68, 68, 0.4);

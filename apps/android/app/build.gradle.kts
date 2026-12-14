@@ -34,6 +34,26 @@ android {
         }
     }
 
+    flavorDimensions += "environment"
+    productFlavors {
+        create("staging") {
+            dimension = "environment"
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            resValue("string", "app_name", "Odometrix Staging")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"staging\"")
+            buildConfigField("String", "DEFAULT_API_BASE_URL", "\"https://odometrix-staging.up.railway.app\"")
+            buildConfigField("String", "DEFAULT_SERVER_LABEL", "\"Odometrix (Staging)\"")
+        }
+        create("production") {
+            dimension = "environment"
+            resValue("string", "app_name", "Odometrix")
+            buildConfigField("String", "ENVIRONMENT_NAME", "\"production\"")
+            buildConfigField("String", "DEFAULT_API_BASE_URL", "\"https://odometrix-production.up.railway.app\"")
+            buildConfigField("String", "DEFAULT_SERVER_LABEL", "\"Odometrix\"")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -42,6 +62,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 }
 
