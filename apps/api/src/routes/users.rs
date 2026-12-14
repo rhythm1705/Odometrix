@@ -35,6 +35,11 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users/{id}", patch(update_user).delete(delete_user))
         .route("/admin/users/{id}/detail", get(get_user_detail))
         .route(
+            "/admin/users/{id}/import-riviamigo",
+            post(import_riviamigo_for_user),
+        )
+        .route("/admin/imports", get(list_user_imports))
+        .route(
             "/admin/users/{id}/vehicles",
             get(list_user_vehicle_memberships),
         )
@@ -935,6 +940,111 @@ async fn admin_overview(
         "saas_open_signup": saas_open_signup,
         "recent_audit_events": recent_audit_events,
     })))
+}
+
+async fn import_riviamigo_for_user(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(target_user_id): Path<Uuid>,
+    Json(bundle): Json<crate::services::riviamigo_user_import::RiviamigoUserBundle>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+
+    let job_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO odometrix.user_import_jobs (target_user_id, requested_by, source_type, status)
+         VALUES ($1, $2, 'riviamigo_bundle', 'running')
+         RETURNING id",
+    )
+    .bind(target_user_id)
+    .bind(auth.user_id)
+    .fetch_one(&state.pool)
+    .await?;
+
+    match crate::services::riviamigo_user_import::import_bundle_for_user(
+        &state.pool,
+        target_user_id,
+        bundle,
+    )
+    .await
+    {
+        Ok(summary) => {
+            let summary_json = serde_json::to_value(&summary)
+                .map_err(|e| AppError::Internal(anyhow::anyhow!(e)))?;
+            sqlx::query(
+                "UPDATE odometrix.user_import_jobs
+                 SET status = 'completed', summary_json = $2, completed_at = now()
+                 WHERE id = $1",
+            )
+            .bind(job_id)
+            .bind(&summary_json)
+            .execute(&state.pool)
+            .await?;
+
+            support_audit(
+                state.pool.clone(),
+                "riviamigo_user_import_completed",
+                Some(auth.user_id),
+                format!("user:{target_user_id}"),
+            );
+
+            Ok(Json(serde_json::json!({
+                "job_id": job_id,
+                "status": "completed",
+                "target_user_id": target_user_id,
+                "summary": summary,
+            })))
+        }
+        Err(error) => {
+            let _ = sqlx::query(
+                "UPDATE odometrix.user_import_jobs
+                 SET status = 'failed', error_message = $2, completed_at = now()
+                 WHERE id = $1",
+            )
+            .bind(job_id)
+            .bind(error.to_string())
+            .execute(&state.pool)
+            .await;
+            Err(error)
+        }
+    }
+}
+
+async fn list_user_imports(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+
+    let rows = sqlx::query(
+        "SELECT j.id, j.target_user_id, u.email AS target_email,
+                j.source_type, j.status, j.summary_json, j.error_message,
+                j.created_at, j.completed_at
+         FROM odometrix.user_import_jobs j
+         JOIN odometrix.users u ON u.id = j.target_user_id
+         ORDER BY j.created_at DESC
+         LIMIT 50",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let jobs: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "id": row.get::<Uuid, _>("id"),
+                "target_user_id": row.get::<Uuid, _>("target_user_id"),
+                "target_email": row.get::<String, _>("target_email"),
+                "source_type": row.get::<String, _>("source_type"),
+                "status": row.get::<String, _>("status"),
+                "summary": row.get::<serde_json::Value, _>("summary_json"),
+                "error_message": row.get::<Option<String>, _>("error_message"),
+                "created_at": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
+                "completed_at": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("completed_at"),
+            })
+        })
+        .collect();
+
+    Ok(Json(serde_json::json!({ "jobs": jobs })))
 }
 
 #[cfg(test)]

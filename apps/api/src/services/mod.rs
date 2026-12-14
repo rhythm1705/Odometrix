@@ -37,6 +37,7 @@ mod restore_dump_inspection;
 pub mod restore_history;
 pub mod restore_jobs;
 pub mod restore_policy;
+pub mod riviamigo_user_import;
 pub mod s3_backups;
 pub mod s3_transport;
 pub mod security_audit;
