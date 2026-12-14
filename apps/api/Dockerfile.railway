@@ -48,7 +48,7 @@ COPY packages/ui/ packages/ui/
 ARG VITE_PWA_DISABLED=false
 ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
 RUN pnpm --filter @odometrix/web build \
-    && ODOMETRIX_DOCS_BASE_URL=/docs/ ODOMETRIX_DOCS_ROUTE_BASE_PATH=/ pnpm --filter @odometrix/docs build
+    && pnpm --filter @odometrix/docs build
 
 FROM debian:trixie-slim AS runtime
 RUN apt-get update \
@@ -63,7 +63,7 @@ WORKDIR /app
 COPY --chown=1001:1001 --from=builder /build/apps/api/target/container/odometrix-api /usr/local/bin/odometrix-api
 COPY --chown=1001:1001 --from=builder /build/apps/api/migrations ./migrations
 COPY --chown=1001:1001 --from=web-builder /build/apps/web/dist ./dist
-COPY --chown=1001:1001 --from=web-builder /build/apps/docs/build ./docs-dist
+COPY --chown=1001:1001 --from=web-builder /build/apps/docs/build/docs ./docs-dist
 
 ENV TZ=UTC \
     PORT=3001 \
