@@ -88,4 +88,3 @@ object TripMetricsResolver {
         return whPerMile.takeIf { it.isFinite() && it in 50.0..2500.0 }
     }
 }
-

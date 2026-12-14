@@ -56,4 +56,3 @@ class TripMetricsResolverTest {
         assertEquals(540.0, eff!!, 0.5)
     }
 }
-

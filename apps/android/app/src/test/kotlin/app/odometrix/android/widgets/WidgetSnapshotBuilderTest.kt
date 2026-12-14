@@ -52,4 +52,3 @@ class WidgetSnapshotBuilderTest {
         assertTrue(snap.openClosuresAlert.contains("Frunk"))
     }
 }
-
