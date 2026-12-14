@@ -3,7 +3,7 @@
 //! Every runtime component writes one line per event in the shape
 //!
 //! ```text
-//! [riviamigo][LEVEL] module::path:span{span fields}: message key=value key=value
+//! [odometrix][LEVEL] module::path:span{span fields}: message key=value key=value
 //! ```
 //!
 //! The level semantics, field names, and message style are defined in
@@ -33,9 +33,9 @@ pub const DEFAULT_FILTER: &str = "info,tower_http=warn";
 
 const FIRST_PARTY_PREFIX: &str = "odometrix_api::";
 
-struct RiviamigoLogFormat;
+struct OdometrixLogFormat;
 
-impl<S, N> FormatEvent<S, N> for RiviamigoLogFormat
+impl<S, N> FormatEvent<S, N> for OdometrixLogFormat
 where
     S: Subscriber + for<'span> LookupSpan<'span>,
     N: for<'writer> FormatFields<'writer> + 'static,
@@ -55,7 +55,7 @@ where
         // Render to a buffer first so every line passes through the same
         // safety net: secrets are masked and the line cannot be split.
         let mut line = String::new();
-        write!(line, "[riviamigo][{}] {target}", metadata.level())?;
+        write!(line, "[odometrix][{}] {target}", metadata.level())?;
 
         // Outermost span first, so request/job context reads left to right.
         if let Some(scope) = ctx.event_scope() {
@@ -231,7 +231,7 @@ pub fn init() {
         .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| DEFAULT_FILTER.into()))
         .with(
             tracing_subscriber::fmt::layer()
-                .event_format(RiviamigoLogFormat)
+                .event_format(OdometrixLogFormat)
                 .with_ansi(false)
                 .with_writer(std::io::stdout),
         )
@@ -335,7 +335,7 @@ mod tests {
             .with(EnvFilter::new(filter))
             .with(
                 tracing_subscriber::fmt::layer()
-                    .event_format(RiviamigoLogFormat)
+                    .event_format(OdometrixLogFormat)
                     .with_ansi(false)
                     .with_writer(buffer.clone()),
             );
@@ -350,7 +350,7 @@ mod tests {
             tracing::info!(vehicle_id = 7, "worker started");
         });
         assert!(
-            output.starts_with("[riviamigo][INFO] "),
+            output.starts_with("[odometrix][INFO] "),
             "unexpected prefix: {output}"
         );
         assert!(output.contains(": worker started vehicle_id=7"), "{output}");
@@ -435,8 +435,8 @@ mod tests {
             "a | Caused by: | 0: b"
         );
         assert_eq!(
-            single_line("fake\r\n[riviamigo][INFO] x"),
-            "fake | [riviamigo][INFO] x"
+            single_line("fake\r\n[odometrix][INFO] x"),
+            "fake | [odometrix][INFO] x"
         );
     }
 

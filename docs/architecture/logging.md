@@ -24,11 +24,11 @@ machine; `TRACE` may be a firehose and is never the default anywhere.
 
 ## Output shape
 
-Every line follows `[riviamigo][LEVEL] module::path:span{fields}: message key=value`.
+Every line follows `[odometrix][LEVEL] module::path:span{fields}: message key=value`.
 `logging.rs` owns the format. The module path is the Rust target with the
 crate prefix removed, so `ingestion::worker` identifies the source without a
 file name. Docker adds the outer timestamp. Nginx failure lines are normalized
-by the production wrapper into the same `[riviamigo][LEVEL]` prefix.
+by the production wrapper into the same `[odometrix][LEVEL]` prefix.
 
 `logging.rs` also guarantees two properties for every line, whatever the call
 site logged:
@@ -256,8 +256,8 @@ Fields on an enclosing span must not be repeated on events inside it.
 and line shape as the server:
 
 ```text
-[riviamigo][INFO] auth: signed in user_id=123e4567…
-[riviamigo][DEBUG] api: request completed method=GET path=/v1/vehicles/<id> status=200 latency_ms=41 request_id=…
+[odometrix][INFO] auth: signed in user_id=123e4567…
+[odometrix][DEBUG] api: request completed method=GET path=/v1/vehicles/<id> status=200 latency_ms=41 request_id=…
 ```
 
 ```ts
