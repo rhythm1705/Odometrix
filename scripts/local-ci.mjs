@@ -120,7 +120,6 @@ function commonChecks({ includeInstall = false, includeBuild = false, apiTests =
   run('pnpm', ['typecheck'], { label: 'Typecheck' });
   run('pnpm', ['docs:check'], { label: 'Documentation check' });
   run('pnpm', ['compose:check'], { label: 'Compose contract' });
-  run('pnpm', ['release-workflows:check'], { label: 'Release workflow contract' });
   run('pnpm', ['compose:render-check'], { label: 'Compose render check' });
   run('pnpm', ['architecture:check'], { label: 'Architecture guards' });
   run('pnpm', ['logging:check'], { label: 'Logging conventions' });

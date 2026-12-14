@@ -25,7 +25,7 @@ Most installations need only `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `ALLOWED
 | Variable | Default | Purpose |
 |---|---|---|
 | `ODOMETRIX_IMAGE` | Unset | Complete image reference override, including an optional `@sha256:` digest. When set, it takes precedence over `ODOMETRIX_IMAGE_REGISTRY` and `IMAGE_TAG`. |
-| `ODOMETRIX_IMAGE_REGISTRY` | `ghcr.io/bballdavis` | Registry namespace containing the unified `riviamigo` image. |
+| `ODOMETRIX_IMAGE_REGISTRY` | `ghcr.io/rhythm1705` | Registry namespace containing the unified `odometrix` image. |
 | `IMAGE_TAG` | `latest` | Image tag; use a Calendar Version for repeatable deployments. |
 | `ODOMETRIX_ORIGIN_PORT` | `8080` | Host port mapped to the unified app container. Protect it with host firewall rules when using a remote gateway. |
 | `ODOMETRIX_HOST_BIND_ADDRESS` | `127.0.0.1` | Docker host-side address for the published origin port. Prefer the loopback default or remove host publication when the gateway shares the Docker network. A non-loopback override needs an explicit firewall boundary. |

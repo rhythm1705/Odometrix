@@ -64,3 +64,21 @@ On your Raspberry Pi 5 (with `compose-riviamigo-1` stopped so it does not double
 ```
 
 Then open the **Riviamigo Import** tab in the Admin Dashboard, choose the target SaaS user, paste the generated JSON bundle, and run the import. All vehicle, trip, charge session, and telemetry IDs are remapped cleanly into that user's account.
+
+## 5. Full TimescaleDB-to-PostgreSQL Migration
+
+If you are migrating an entire self-hosted TimescaleDB instance (all users, vehicles, trips, charge sessions, dashboards, and `timeseries.telemetry`) into a fresh Railway plain-PostgreSQL database rather than importing a single-user bundle:
+
+1. Deploy the Odometrix API once against the target Railway PostgreSQL database so migrations create the `odometrix` and `timeseries` schemas, then pause/stop the target API during the copy.
+2. Stop the source self-hosted API container so no new telemetry or sessions are written while exporting.
+3. Run `scripts/migrate-timescaledb-to-postgres.sh`:
+
+```bash
+./scripts/migrate-timescaledb-to-postgres.sh \
+  --source-container compose-timescaledb-1 \
+  --source-user riviamigo \
+  --source-db riviamigo \
+  --target-url "$RAILWAY_DATABASE_URL"
+```
+
+The script copies matching base tables in binary format, resets `odometrix` sequences, and prints source vs. target row-count comparisons.

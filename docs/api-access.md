@@ -153,7 +153,7 @@ Signed-in browser sessions can read `GET /v1/app/version`, which returns the
 running build's version:
 
 - Release images report the exact release, for example `2026.10.1`.
-- `riviamigo:dev` candidate images report the latest release plus the commits
+- `odometrix:dev` candidate images report the latest release plus the commits
   since it, for example `2026.10.1+dev.7`.
 - The local `pnpm run dev:stack` reports the latest release tag with `+dev`.
 

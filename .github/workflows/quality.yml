@@ -63,7 +63,7 @@ jobs:
             packages/ui/src/tokens README.md AGENTS.md CLAUDE.md \
             package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json \
             scripts/check-docs.mjs compose \
-            .github/workflows/publish-docs.yml .github/workflows/quality.yml; then
+            .github/workflows/quality.yml; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"

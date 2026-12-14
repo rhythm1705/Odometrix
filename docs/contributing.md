@@ -145,29 +145,13 @@ must never repair migration bookkeeping automatically. Packages from the old
 five-migration chain are unsupported after cutover and require their matching
 rollback release.
 
-CI is organized into independently visible workflows so contributors can rerun
-the evidence closest to their change:
+CI is organized into independently visible workflows under `.github/workflows/` so contributors can rerun the evidence closest to their change:
 
-The fast validation gate runs on pull requests targeting `dev` or `main`, not
-on every push to either protected branch. Candidate image builds are manual;
-run **Candidate image** from Actions with the desired source ref when a dev or
-release-candidate image is needed. It builds AMD64 and ARM64 by default. Versioned container images are
-published only by intentional release workflows: stable images from a
-validated `main` tag and pre-release images from an approved `dev` candidate.
+- **Pull-request validation (`quality.yml`, `frontend.yml`, `backend.yml`, `android-pr.yml`):** Run repository hygiene, dependency policy, lint, color tokens, logging, docs checks, Compose checks, TypeScript typechecks, Vitest tests, Rust formatting/Clippy/SQLx/API tests, migration integrity, and Android checks on pull requests targeting `main`.
+- **Targeted PR & scheduled/manual checks:** `restore-compatibility.yml` and `vehicle-artwork-build.yml` validate backup-restore compatibility and fallback vehicle artwork on matching PRs; `browser-e2e.yml`, `fresh-install.yml`, `backup-restore-s3.yml`, `runtime.yml`, and `security.yml` run on schedule or manual `workflow_dispatch`.
+- **No automated image-publishing workflows:** `.github/workflows/` does not run automated release-promotion or Raspberry Pi `linux/arm64` image publishing workflows. Use `pnpm verify:image` locally to verify `compose/Dockerfile`.
 
-PRs run deterministic quality, typecheck, unit-test, SQLx, route-security, and
-source-scan checks. Coverage and Storybook run from the scheduled/manual
-frontend workflow. Browser E2E is manual-only; it is not a required
-PR gate. Runtime migration/health, populated-upgrade, commit-candidate, and
-full dependency/image security audits are scheduled/manual release evidence.
-Restore and vehicle-artwork contracts remain path-targeted PR checks, while
-fresh-install acceptance remains manual-only. Use the documented coverage and
-E2E commands when reproducing the longer-running checks locally.
-
-The runtime workflow proves fresh migration, idempotency, health, the exact
-commit-candidate contract, and the populated charge-identity upgrade. The populated gate
-creates its disposable database through migration 0006, seeds synthetic data,
-and proves health-first startup plus resumable, idempotent background completion.
+The `runtime.yml` workflow proves fresh migration, idempotency, health, the commit-candidate contract, and the populated charge-identity upgrade. The populated gate creates its disposable database through migration 0006, seeds synthetic data, and proves health-first startup plus resumable, idempotent background completion.
 Release workflows repeat that gate against the promoted AMD64 digest. Releases
 publish AMD64 and ARM64 together; each platform's image passes the smoke test on
 its own native runner, and only the AMD64 image runs the populated-upgrade gate.
