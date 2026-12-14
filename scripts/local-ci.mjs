@@ -10,14 +10,16 @@ process.env.CARGO_TARGET_DIR ??= join(root, 'apps/api/target-ci-local');
 const hookPath = join(root, '.githooks');
 const ciProject = 'riviamigo-ci-local';
 const ciCompose = ['-p', ciProject, '-f', 'compose/docker-compose.dev.yml'];
+const ciPostgresPort = process.env.CI_POSTGRES_PORT ?? '55432';
+const ciRedisPort = process.env.CI_REDIS_PORT ?? '56379';
 const ciEnv = {
-  DEV_POSTGRES_PORT: '55432',
-  DEV_REDIS_PORT: '56379',
-  DATABASE_URL: 'postgresql://riviamigo:devpassword@127.0.0.1:55432/riviamigo',
-  REDIS_URL: 'redis://127.0.0.1:56379',
+  DEV_POSTGRES_PORT: ciPostgresPort,
+  DEV_REDIS_PORT: ciRedisPort,
+  DATABASE_URL: `postgresql://riviamigo:devpassword@127.0.0.1:${ciPostgresPort}/riviamigo`,
+  REDIS_URL: `redis://127.0.0.1:${ciRedisPort}`,
   // The API integration tests read this, not REDIS_URL. Without it they reach
   // for the development stack's Redis on 6379 and fail when it is not running.
-  ODOMETRIX_TEST_REDIS_URL: 'redis://127.0.0.1:56379/',
+  ODOMETRIX_TEST_REDIS_URL: `redis://127.0.0.1:${ciRedisPort}/`,
   ODOMETRIX_ENV: 'development',
 };
 
