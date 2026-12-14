@@ -4,6 +4,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -36,22 +40,66 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Dependency policy
-        run: pnpm deps:check
-      - name: Peer dependencies
-        run: pnpm peers check
+      - name: Cache Turborepo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo
+          key: turbo-quality-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-quality-${{ runner.os }}-
+            turbo-
       - name: Lint
         run: pnpm turbo lint
-      - name: Color-token guard
-        run: pnpm colors:check
-      - name: Logging conventions
-        run: pnpm logging:check
-      - name: Docs check
-        run: pnpm docs:check
-      - name: Compose deployment contracts
-        run: pnpm compose:check
-      - name: Render standard and Synology Compose files
-        run: pnpm compose:render-check
+      - name: Run quality script checks in parallel
+        shell: bash
+        run: |
+          set -uo pipefail
+          log_dir="$RUNNER_TEMP/quality-logs"
+          mkdir -p "$log_dir"
+
+          names=(
+            "Dependency policy"
+            "Peer dependencies"
+            "Color-token guard"
+            "Logging conventions"
+            "Docs check"
+            "Compose deployment contracts"
+            "Render standard and Synology Compose files"
+            "Dashboard default drift check"
+            "Chart default drift check"
+          )
+          cmds=(
+            "pnpm deps:check"
+            "pnpm peers check"
+            "pnpm colors:check"
+            "pnpm logging:check"
+            "pnpm docs:check"
+            "pnpm compose:check"
+            "pnpm compose:render-check"
+            "pnpm dashboards:sync-defaults --check"
+            "pnpm charts:sync-defaults --check"
+          )
+
+          pids=()
+          for i in "${!cmds[@]}"; do
+            bash -c "${cmds[$i]}" >"$log_dir/$i.log" 2>&1 &
+            pids+=($!)
+          done
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            if wait "${pids[$i]}"; then
+              echo "::group::${names[$i]} (passed)"
+            else
+              echo "::group::${names[$i]} (FAILED)"
+              echo "::error::${names[$i]} failed"
+              failed=1
+            fi
+            cat "$log_dir/$i.log"
+            echo "::endgroup::"
+          done
+
+          exit "$failed"
       - name: Detect documentation-site changes
         id: docs-changes
         shell: bash
@@ -71,7 +119,3 @@ jobs:
       - name: Build documentation site
         if: steps.docs-changes.outputs.changed == 'true'
         run: pnpm docs:build
-      - name: Dashboard default drift check
-        run: pnpm dashboards:sync-defaults --check
-      - name: Chart default drift check
-        run: pnpm charts:sync-defaults --check

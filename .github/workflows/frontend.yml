@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: '0 6 * * 1'
 
+concurrency:
+  group: frontend-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -19,24 +23,61 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Detect frontend changes
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" != "pull_request" ]] || ! git diff --quiet "$BASE_SHA" HEAD -- \
+            apps/web \
+            packages \
+            scripts \
+            package.json \
+            pnpm-lock.yaml \
+            pnpm-workspace.yaml \
+            turbo.json \
+            .github/workflows/frontend.yml; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No frontend inputs changed; reporting a successful no-op."
+          fi
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        if: steps.changes.outputs.run == 'true'
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.changes.outputs.run == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: steps.changes.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Cache Turborepo
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo
+          key: turbo-frontend-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-frontend-${{ runner.os }}-
+            turbo-
       - name: Typecheck
+        if: steps.changes.outputs.run == 'true'
         run: pnpm turbo typecheck
       - name: Run repository test contract
+        if: steps.changes.outputs.run == 'true'
         run: pnpm test
       - name: Enforce frontend coverage floor
-        if: github.event_name != 'pull_request'
+        if: steps.changes.outputs.run == 'true' && github.event_name != 'pull_request'
         run: pnpm test:coverage
       - name: Build Storybook
-        if: github.event_name != 'pull_request'
+        if: steps.changes.outputs.run == 'true' && github.event_name != 'pull_request'
         run: pnpm turbo build-storybook
       - name: Upload Storybook build
-        if: always() && github.event_name != 'pull_request'
+        if: always() && steps.changes.outputs.run == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: storybook-static
