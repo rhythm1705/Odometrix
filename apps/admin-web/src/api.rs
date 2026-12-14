@@ -1,0 +1,321 @@
+use gloo_net::http::Request;
+use serde::{Deserialize, Serialize};
+
+const DEFAULT_RAILWAY_URL: &str = "https://odometrix-production.up.railway.app";
+const STORAGE_API_BASE: &str = "odometrix_admin_api_base";
+const STORAGE_TOKEN: &str = "odometrix_admin_access_token";
+
+pub fn default_api_base() -> String {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            if let Ok(Some(saved)) = storage.get_item(STORAGE_API_BASE) {
+                let trimmed = saved.trim().trim_end_matches('/').to_owned();
+                if !trimmed.is_empty() {
+                    return trimmed;
+                }
+            }
+        }
+        if let Ok(hostname) = window.location().hostname() {
+            if hostname == "127.0.0.1" || hostname == "localhost" {
+                return DEFAULT_RAILWAY_URL.to_owned();
+            }
+        }
+        if let Ok(origin) = window.location().origin() {
+            return origin.trim_end_matches('/').to_owned();
+        }
+    }
+    DEFAULT_RAILWAY_URL.to_owned()
+}
+
+pub fn save_api_base(base: &str) {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            let _ = storage.set_item(STORAGE_API_BASE, base.trim().trim_end_matches('/'));
+        }
+    }
+}
+
+pub fn load_saved_token() -> Option<String> {
+    let window = web_sys::window()?;
+    let storage = window.local_storage().ok()??;
+    storage
+        .get_item(STORAGE_TOKEN)
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty())
+}
+
+pub fn save_token(token: Option<&str>) {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            match token {
+                Some(t) => {
+                    let _ = storage.set_item(STORAGE_TOKEN, t);
+                }
+                None => {
+                    let _ = storage.remove_item(STORAGE_TOKEN);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LoginResponse {
+    pub access_token: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct MeResponse {
+    pub id: String,
+    pub email: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProviderCount {
+    pub provider: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AuditEventItem {
+    pub event: String,
+    pub target: Option<String>,
+    pub outcome: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct AdminOverviewResponse {
+    pub total_users: i64,
+    pub active_users: i64,
+    pub disabled_users: i64,
+    pub total_vehicles: i64,
+    pub vehicles_by_provider: Vec<ProviderCount>,
+    pub saas_open_signup: bool,
+    pub google_enabled: bool,
+    pub recent_audit_events: Vec<AuditEventItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct AdminUserItem {
+    pub id: String,
+    pub email: String,
+    pub role: String,
+    pub is_disabled: bool,
+    #[serde(default)]
+    pub plan_tier: Option<String>,
+    #[serde(default)]
+    pub max_vehicles: Option<i32>,
+    #[serde(default)]
+    pub signup_source: Option<String>,
+    pub vehicle_count: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AdminUsersResponse {
+    pub users: Vec<AdminUserItem>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateUserRequest {
+    pub is_disabled: Option<bool>,
+    pub plan_tier: Option<String>,
+    pub max_vehicles: Option<i32>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SaasAuthSettings {
+    pub saas_open_signup: bool,
+    pub email_verification_required: bool,
+    pub google_enabled: bool,
+    pub google_client_id: Option<String>,
+    pub google_native_client_ids: Vec<String>,
+    pub google_client_secret_configured: bool,
+    pub google_auto_signup: bool,
+    pub google_auto_link_verified_email: bool,
+    pub smtp_configured: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateSaasAuthRequest {
+    pub saas_open_signup: bool,
+    pub email_verification_required: bool,
+    pub google_enabled: bool,
+    pub google_client_id: Option<String>,
+    pub google_native_client_ids: Vec<String>,
+    pub google_auto_signup: bool,
+    pub google_auto_link_verified_email: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct ImportJobItem {
+    pub id: String,
+    pub target_email: String,
+    pub status: String,
+    pub summary: serde_json::Value,
+    pub error_message: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportJobsResponse {
+    pub jobs: Vec<ImportJobItem>,
+}
+
+pub async fn login(base: &str, email: &str, password: &str) -> Result<String, String> {
+    let url = format!("{base}/v1/auth/login");
+    let body = serde_json::json!({ "email": email, "password": password });
+    let resp = Request::post(&url)
+        .header("x-odometrix-auth-mode", "native-token")
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Login failed (HTTP {})", resp.status()));
+    }
+    let data: LoginResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.access_token)
+}
+
+pub async fn fetch_me(base: &str, token: &str) -> Result<MeResponse, String> {
+    let url = format!("{base}/v1/auth/me");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Session check failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn fetch_overview(base: &str, token: &str) -> Result<AdminOverviewResponse, String> {
+    let url = format!("{base}/v1/admin/overview");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Overview failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn fetch_users(
+    base: &str,
+    token: &str,
+    search: &str,
+) -> Result<Vec<AdminUserItem>, String> {
+    let url = format!("{base}/v1/admin/users?search={search}");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Users failed (HTTP {})", resp.status()));
+    }
+    let data: AdminUsersResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.users)
+}
+
+pub async fn update_user(
+    base: &str,
+    token: &str,
+    user_id: &str,
+    req: &UpdateUserRequest,
+) -> Result<(), String> {
+    let url = format!("{base}/v1/admin/users/{user_id}");
+    let resp = Request::patch(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(req)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Update failed (HTTP {})", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn fetch_saas_auth(base: &str, token: &str) -> Result<SaasAuthSettings, String> {
+    let url = format!("{base}/v1/admin/auth/saas");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Auth settings failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn save_saas_auth(
+    base: &str,
+    token: &str,
+    req: &UpdateSaasAuthRequest,
+) -> Result<SaasAuthSettings, String> {
+    let url = format!("{base}/v1/admin/auth/saas");
+    let resp = Request::put(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(req)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!(
+            "Save auth settings failed (HTTP {})",
+            resp.status()
+        ));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn run_riviamigo_import(
+    base: &str,
+    token: &str,
+    user_id: &str,
+    bundle_json: &str,
+) -> Result<serde_json::Value, String> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(bundle_json).map_err(|e| format!("Invalid JSON bundle: {e}"))?;
+    let url = format!("{base}/v1/admin/users/{user_id}/import-riviamigo");
+    let resp = Request::post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(&parsed)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Import failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn fetch_import_jobs(base: &str, token: &str) -> Result<Vec<ImportJobItem>, String> {
+    let url = format!("{base}/v1/admin/imports");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Fetch imports failed (HTTP {})", resp.status()));
+    }
+    let data: ImportJobsResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.jobs)
+}
