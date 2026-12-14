@@ -15,7 +15,7 @@ const ciRedisPort = process.env.CI_REDIS_PORT ?? '56379';
 const ciEnv = {
   DEV_POSTGRES_PORT: ciPostgresPort,
   DEV_REDIS_PORT: ciRedisPort,
-  DATABASE_URL: `postgresql://riviamigo:devpassword@127.0.0.1:${ciPostgresPort}/riviamigo`,
+  DATABASE_URL: `postgresql://odometrix:devpassword@127.0.0.1:${ciPostgresPort}/odometrix`,
   REDIS_URL: `redis://127.0.0.1:${ciRedisPort}`,
   // The API integration tests read this, not REDIS_URL. Without it they reach
   // for the development stack's Redis on 6379 and fail when it is not running.
