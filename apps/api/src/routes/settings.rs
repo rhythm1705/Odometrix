@@ -10,7 +10,7 @@ use crate::{
     services::authentication_settings::{
         self, AuthenticationSettingsResponse, AuthenticationSettingsUpdate,
     },
-    services::{app_settings, email, google_auth, security_audit::SecurityAuditEvent},
+    services::{app_settings, email, security_audit::SecurityAuditEvent},
 };
 
 pub fn router() -> Router<AppState> {
@@ -266,12 +266,6 @@ fn role_can_manage_installation(role: Option<&str>) -> bool {
 struct SaasAuthSettingsResponse {
     saas_open_signup: bool,
     email_verification_required: bool,
-    google_enabled: bool,
-    google_client_id: Option<String>,
-    google_native_client_ids: Vec<String>,
-    google_client_secret_configured: bool,
-    google_auto_signup: bool,
-    google_auto_link_verified_email: bool,
     smtp_configured: bool,
 }
 
@@ -279,12 +273,6 @@ struct SaasAuthSettingsResponse {
 struct UpdateSaasAuthSettingsBody {
     saas_open_signup: Option<bool>,
     email_verification_required: Option<bool>,
-    google_enabled: Option<bool>,
-    google_client_id: Option<Option<String>>,
-    google_native_client_ids: Option<Vec<String>>,
-    google_client_secret: Option<Option<String>>,
-    google_auto_signup: Option<bool>,
-    google_auto_link_verified_email: Option<bool>,
 }
 
 async fn load_saas_auth_settings_response(
@@ -299,16 +287,9 @@ async fn load_saas_auth_settings_response(
     .await?
     .unwrap_or((false, false));
 
-    let google = google_auth::load_google_settings(&state.pool, &state.age_key).await?;
     Ok(SaasAuthSettingsResponse {
         saas_open_signup,
         email_verification_required,
-        google_enabled: google.enabled,
-        google_client_id: google.client_id,
-        google_native_client_ids: google.native_client_ids,
-        google_client_secret_configured: google.client_secret_configured,
-        google_auto_signup: google.auto_signup,
-        google_auto_link_verified_email: google.auto_link_verified_email,
         smtp_configured: email::smtp_configured(),
     })
 }
@@ -351,29 +332,6 @@ async fn update_saas_auth_settings(
         .bind(body.email_verification_required.unwrap_or(cur_verify))
         .bind(auth.user_id)
         .execute(&state.pool)
-        .await?;
-    }
-
-    if body.google_enabled.is_some()
-        || body.google_client_id.is_some()
-        || body.google_native_client_ids.is_some()
-        || body.google_client_secret.is_some()
-        || body.google_auto_signup.is_some()
-        || body.google_auto_link_verified_email.is_some()
-    {
-        google_auth::save_google_settings(
-            &state.pool,
-            &state.age_key,
-            auth.user_id,
-            google_auth::GoogleProviderUpdate {
-                enabled: body.google_enabled,
-                client_id: body.google_client_id,
-                native_client_ids: body.google_native_client_ids,
-                client_secret: body.google_client_secret,
-                auto_signup: body.google_auto_signup,
-                auto_link_verified_email: body.google_auto_link_verified_email,
-            },
-        )
         .await?;
     }
 

@@ -16,7 +16,7 @@ use crate::{
     middleware::auth::{issue_session_access_token, AppState, AuthUser},
     routes::users_support::hash_password,
     services::security_audit::SecurityAuditEvent,
-    services::{authentication_settings, email, google_auth, oidc},
+    services::{authentication_settings, email, oidc},
 };
 
 const MIN_PASSWORD_LEN: usize = 12;
@@ -86,7 +86,6 @@ pub fn router() -> Router<AppState> {
         .route("/auth/verify-email", post(verify_email))
         .route("/auth/password-reset/request", post(request_password_reset))
         .route("/auth/password-reset/confirm", post(confirm_password_reset))
-        .route("/auth/oauth/google/native", post(google_native_auth))
 }
 
 pub fn metadata_router() -> Router<AppState> {
@@ -256,8 +255,6 @@ async fn auth_config(State(state): State<AppState>) -> Result<Json<serde_json::V
     let s = authentication_settings::load_effective(&state.pool, &state.age_key).await?;
     let oidc_ready = s.oidc_enabled && oidc::provider_configuration_ready(&s);
     let open_signup = is_saas_open_signup_enabled(&state.pool).await?;
-    let google = google_auth::load_google_settings(&state.pool, &state.age_key).await?;
-    let google_enabled = google.enabled && !google.all_audiences().is_empty();
     Ok(Json(serde_json::json!({
         "oidc_enabled": oidc_ready,
         "password_login_enabled": s.password_login_enabled,
@@ -265,8 +262,6 @@ async fn auth_config(State(state): State<AppState>) -> Result<Json<serde_json::V
         "oidc_auto_login": s.oidc_auto_login,
         "button_label": s.button_label,
         "open_signup": open_signup,
-        "google_enabled": google_enabled,
-        "google_client_id": google_enabled.then_some(google.client_id).flatten(),
     })))
 }
 async fn oidc_start(
@@ -2635,11 +2630,6 @@ struct PasswordResetConfirmBody {
     new_password: String,
 }
 
-#[derive(Deserialize)]
-struct GoogleNativeAuthBody {
-    id_token: String,
-}
-
 fn generate_random_token_hex() -> String {
     let mut bytes = [0u8; 32];
     rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut bytes);
@@ -2838,135 +2828,6 @@ async fn confirm_password_reset(
 
     tx.commit().await?;
     Ok(Json(serde_json::json!({ "ok": true })))
-}
-
-async fn google_native_auth(
-    State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-    Json(body): Json<GoogleNativeAuthBody>,
-) -> Result<Response, AppError> {
-    let settings = google_auth::load_google_settings(&state.pool, &state.age_key).await?;
-    let audiences = settings.all_audiences();
-    if !settings.enabled || audiences.is_empty() {
-        return Err(AppError::NotFound);
-    }
-
-    let verified = google_auth::verify_google_id_token(body.id_token.trim(), &audiences).await?;
-
-    let mut tx = state.pool.begin().await?;
-    let existing_user: Option<(Uuid, bool)> = sqlx::query_as(
-        "SELECT u.id, u.is_disabled
-         FROM odometrix.user_oidc_identities i
-         JOIN odometrix.users u ON u.id = i.user_id
-         WHERE i.issuer = $1 AND i.subject = $2",
-    )
-    .bind(google_auth::GOOGLE_ISSUER)
-    .bind(&verified.sub)
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    let user_id = if let Some((user_id, is_disabled)) = existing_user {
-        if is_disabled {
-            return Err(AppError::Forbidden);
-        }
-        sqlx::query(
-            "UPDATE odometrix.user_oidc_identities
-             SET email = $1, last_login_at = now()
-             WHERE issuer = $2 AND subject = $3",
-        )
-        .bind(&verified.email)
-        .bind(google_auth::GOOGLE_ISSUER)
-        .bind(&verified.sub)
-        .execute(&mut *tx)
-        .await?;
-        user_id
-    } else {
-        let existing_by_email: Option<(Uuid, bool)> = sqlx::query_as(
-            "SELECT id, is_disabled FROM odometrix.users WHERE lower(email) = lower($1)",
-        )
-        .bind(&verified.email)
-        .fetch_optional(&mut *tx)
-        .await?;
-
-        let user_id = match existing_by_email {
-            Some((user_id, is_disabled)) if settings.auto_link_verified_email => {
-                if is_disabled {
-                    return Err(AppError::Forbidden);
-                }
-                sqlx::query(
-                    "UPDATE odometrix.users
-                     SET email_verified_at = COALESCE(email_verified_at, now()),
-                         updated_at = now()
-                     WHERE id = $1",
-                )
-                .bind(user_id)
-                .execute(&mut *tx)
-                .await?;
-                user_id
-            }
-            Some(_) => return Err(AppError::Forbidden),
-            None if settings.auto_signup => {
-                let user_id: Uuid = sqlx::query_scalar(
-                    "INSERT INTO odometrix.users (email, password_hash, role, email_verified_at, signup_source)
-                     VALUES ($1, NULL, 'user', now(), 'google')
-                     RETURNING id",
-                )
-                .bind(&verified.email)
-                .fetch_one(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "INSERT INTO odometrix.user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
-                )
-                .bind(user_id)
-                .execute(&mut *tx)
-                .await?;
-                user_id
-            }
-            None => return Err(AppError::Forbidden),
-        };
-
-        sqlx::query(
-            "INSERT INTO odometrix.user_oidc_identities (user_id, issuer, subject, email, last_login_at)
-             VALUES ($1, $2, $3, $4, now())",
-        )
-        .bind(user_id)
-        .bind(google_auth::GOOGLE_ISSUER)
-        .bind(&verified.sub)
-        .bind(&verified.email)
-        .execute(&mut *tx)
-        .await?;
-        user_id
-    };
-
-    SecurityAuditEvent::success("login_google_native", Some(user_id))
-        .target(format!("user:{user_id}"))
-        .request_id_from_headers(&headers)
-        .record_tx(&mut tx)
-        .await?;
-    tx.commit().await?;
-
-    let default_vehicle_id = get_default_vehicle_id(&state.pool, user_id).await?;
-    let (refresh, sid) = issue_new_session(&state.pool, user_id).await?;
-    let access_token =
-        issue_session_access_token(user_id, default_vehicle_id, Some(sid), &state.jwt_keys)?;
-    let cookie = refresh_cookie(
-        &refresh,
-        2_592_000,
-        state.config.allows_insecure_refresh_cookies(),
-    );
-    let body_refresh = is_native_token_mode(&headers).then_some(refresh);
-
-    Ok((
-        StatusCode::OK,
-        [(SET_COOKIE, cookie)],
-        Json(AccessTokenResponse {
-            access_token,
-            expires_in: 900,
-            default_vehicle_id,
-            refresh_token: body_refresh,
-        }),
-    )
-        .into_response())
 }
 
 #[cfg(test)]

@@ -20,7 +20,6 @@ pub mod demo_seed;
 pub mod email;
 pub mod external_connections;
 pub mod geofences;
-pub mod google_auth;
 pub mod ingestion_capture;
 pub mod live_navigation;
 pub mod maintenance_jobs;
