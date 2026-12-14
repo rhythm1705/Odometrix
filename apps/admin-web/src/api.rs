@@ -123,9 +123,126 @@ pub struct AdminUsersResponse {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateUserRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub is_disabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub plan_tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_vehicles: Option<i32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct AccountInvitationItem {
+    pub id: String,
+    pub invitee_email: String,
+    pub auth_methods: Option<String>,
+    pub expires_at: String,
+    pub accepted_at: Option<String>,
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AccountInvitationsResponse {
+    pub invitations: Vec<AccountInvitationItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct SecurityStatusResponse {
+    pub cryptographic_key_source: String,
+    pub database_key_shared_fate: bool,
+    pub setup_proof_available: bool,
+    pub security_event_retention_days: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TimezoneResponse {
+    pub timezone: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct UpdateCheckSettings {
+    pub enabled: bool,
+    pub frequency: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EffectiveBool {
+    pub value: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EffectiveOptString {
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EffectiveString {
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SecretStatus {
+    pub configured: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OidcSettingsResponse {
+    pub oidc_enabled: EffectiveBool,
+    pub password_login_enabled: EffectiveBool,
+    pub issuer_url: EffectiveOptString,
+    pub public_base_url: EffectiveOptString,
+    pub client_id: EffectiveOptString,
+    pub client_secret: SecretStatus,
+    pub button_label: EffectiveString,
+    pub auto_signup: EffectiveBool,
+    pub auto_link_verified_email: EffectiveBool,
+    pub callback_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateOidcSettingsRequest {
+    pub oidc_enabled: bool,
+    pub password_login_enabled: bool,
+    pub issuer_url: Option<String>,
+    pub public_base_url: Option<String>,
+    pub client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    pub button_label: String,
+    pub auto_signup: bool,
+    pub auto_link_verified_email: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct ExternalConnectionItem {
+    pub id: String,
+    pub name: String,
+    pub purpose: String,
+    pub editable: bool,
+    pub enabled: bool,
+    pub mode: String,
+    pub endpoint: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExternalConnectionsResponse {
+    pub connections: Vec<ExternalConnectionItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct MaintenanceJobItem {
+    pub kind: String,
+    pub title: String,
+    pub status: String,
+    pub detail: Option<String>,
+    pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -319,6 +436,298 @@ pub async fn init_docs_session(base: &str, token: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if !resp.ok() {
         return Err(format!("Docs auth failed (HTTP {})", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn delete_user(base: &str, token: &str, user_id: &str) -> Result<(), String> {
+    let url = format!("{base}/v1/admin/users/{user_id}");
+    let resp = Request::delete(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Delete user failed (HTTP {})", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn fetch_invitations(
+    base: &str,
+    token: &str,
+) -> Result<Vec<AccountInvitationItem>, String> {
+    let url = format!("{base}/v1/admin/account-invitations");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Invitations failed (HTTP {})", resp.status()));
+    }
+    let data: AccountInvitationsResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.invitations)
+}
+
+pub async fn create_invitation(
+    base: &str,
+    token: &str,
+    email: &str,
+) -> Result<serde_json::Value, String> {
+    let url = format!("{base}/v1/admin/account-invitations");
+    let body = serde_json::json!({ "email": email });
+    let resp = Request::post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Create invitation failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn revoke_invitation(base: &str, token: &str, invite_id: &str) -> Result<(), String> {
+    let url = format!("{base}/v1/admin/account-invitations/{invite_id}");
+    let resp = Request::delete(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Revoke invitation failed (HTTP {})", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn fetch_security_status(
+    base: &str,
+    token: &str,
+) -> Result<SecurityStatusResponse, String> {
+    let url = format!("{base}/v1/admin/security/status");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Security status failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn fetch_stewardship(base: &str, token: &str) -> Result<serde_json::Value, String> {
+    let url = format!("{base}/v1/admin/rivian/stewardship");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Stewardship failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn fetch_oidc_settings(base: &str, token: &str) -> Result<OidcSettingsResponse, String> {
+    let url = format!("{base}/v1/settings/authentication");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("OIDC settings failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn save_oidc_settings(
+    base: &str,
+    token: &str,
+    req: &UpdateOidcSettingsRequest,
+) -> Result<OidcSettingsResponse, String> {
+    let url = format!("{base}/v1/settings/authentication");
+    let resp = Request::put(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(req)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Save OIDC failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn test_oidc_settings(base: &str, token: &str) -> Result<serde_json::Value, String> {
+    let url = format!("{base}/v1/settings/authentication/test");
+    let resp = Request::post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("OIDC test failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn fetch_timezone(base: &str, token: &str) -> Result<String, String> {
+    let url = format!("{base}/v1/settings/timezone");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Timezone failed (HTTP {})", resp.status()));
+    }
+    let data: TimezoneResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.timezone)
+}
+
+pub async fn save_timezone(base: &str, token: &str, timezone: &str) -> Result<String, String> {
+    let url = format!("{base}/v1/settings/timezone");
+    let body = serde_json::json!({ "timezone": timezone });
+    let resp = Request::put(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Save timezone failed (HTTP {})", resp.status()));
+    }
+    let data: TimezoneResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.timezone)
+}
+
+pub async fn fetch_update_check(base: &str, token: &str) -> Result<UpdateCheckSettings, String> {
+    let url = format!("{base}/v1/settings/update-check");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Update check failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn save_update_check(
+    base: &str,
+    token: &str,
+    req: &UpdateCheckSettings,
+) -> Result<UpdateCheckSettings, String> {
+    let url = format!("{base}/v1/settings/update-check");
+    let resp = Request::put(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(req)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Save update check failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn fetch_external_connections(
+    base: &str,
+    token: &str,
+) -> Result<Vec<ExternalConnectionItem>, String> {
+    let url = format!("{base}/v1/settings/external-connections");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!(
+            "External connections failed (HTTP {})",
+            resp.status()
+        ));
+    }
+    let data: ExternalConnectionsResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.connections)
+}
+
+pub async fn external_connection_action(
+    base: &str,
+    token: &str,
+    path_suffix: &str,
+) -> Result<String, String> {
+    let url = format!("{base}/v1/settings/external-connections{path_suffix}");
+    let resp = Request::post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Connection action failed (HTTP {})", resp.status()));
+    }
+    Ok(resp.text().await.unwrap_or_else(|_| "OK".into()))
+}
+
+pub async fn fetch_maintenance_jobs(
+    base: &str,
+    token: &str,
+) -> Result<Vec<MaintenanceJobItem>, String> {
+    let url = format!("{base}/v1/maintenance-jobs");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Maintenance jobs failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn run_maintenance_job(base: &str, token: &str, kind: &str) -> Result<(), String> {
+    let url = format!("{base}/v1/maintenance-jobs/{kind}");
+    let resp = Request::post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Run job failed (HTTP {})", resp.status()));
+    }
+    Ok(())
+}
+
+pub async fn fetch_backups_overview(base: &str, token: &str) -> Result<serde_json::Value, String> {
+    let url = format!("{base}/v1/admin/backups");
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Backups overview failed (HTTP {})", resp.status()));
+    }
+    resp.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn run_backup_now(base: &str, token: &str) -> Result<(), String> {
+    let url = format!("{base}/v1/admin/backups/run");
+    let resp = Request::post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(format!("Run backup failed (HTTP {})", resp.status()));
     }
     Ok(())
 }
