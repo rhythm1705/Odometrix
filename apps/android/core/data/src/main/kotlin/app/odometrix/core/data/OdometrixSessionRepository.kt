@@ -8,6 +8,7 @@ import app.odometrix.core.network.AuthSessionStore
 import app.odometrix.core.network.LiveTelemetryClient
 import app.odometrix.core.network.OdometrixApiClient
 import app.odometrix.core.network.OdometrixHttpClientFactory
+import app.odometrix.core.network.StoredAuthState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,6 +67,7 @@ class OdometrixSessionRepository(
     private val liveClient: LiveTelemetryClient,
     private val snapshotDao: OfflineSnapshotDao,
     private val appPrefs: AppPreferencesRepository,
+    private val envConfig: AppEnvironmentConfig,
     private val json: Json,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -77,27 +79,59 @@ class OdometrixSessionRepository(
 
     companion object {
         const val DEFAULT_SERVER_ID = "odometrix-default"
-        const val DEFAULT_SERVER_URL = "https://odometrix-staging.up.railway.app"
-        const val DEFAULT_SERVER_LABEL = "Odometrix"
+
+        internal fun reconcileDefaultServerState(
+            stored: StoredAuthState,
+            envConfig: AppEnvironmentConfig,
+            nowEpochMs: Long = System.currentTimeMillis(),
+        ): StoredAuthState {
+            val normalizedTargetUrl = envConfig.defaultServerUrl.trimEnd('/')
+            val active = stored.activeServer
+            if (active == null) {
+                val defaultProfile = ServerProfile(
+                    id = DEFAULT_SERVER_ID,
+                    label = envConfig.defaultServerLabel,
+                    baseUrl = normalizedTargetUrl,
+                    lastUsedEpochMs = nowEpochMs,
+                )
+                val others = stored.servers.filterNot {
+                    it.id == defaultProfile.id || it.baseUrl.trimEnd('/') == normalizedTargetUrl
+                }
+                return stored.copy(
+                    activeServerId = defaultProfile.id,
+                    servers = listOf(defaultProfile) + others,
+                )
+            }
+
+            if (active.id == DEFAULT_SERVER_ID && active.baseUrl.trimEnd('/') != normalizedTargetUrl) {
+                val updatedDefault = active.copy(
+                    label = envConfig.defaultServerLabel,
+                    baseUrl = normalizedTargetUrl,
+                )
+                val updatedServers = stored.servers.map {
+                    if (it.id == DEFAULT_SERVER_ID) updatedDefault else it
+                }
+                return stored.copy(
+                    servers = updatedServers,
+                    accessToken = null,
+                    accessTokenExpiresAtMs = 0L,
+                    refreshToken = null,
+                    cookieRefreshToken = null,
+                    userId = null,
+                    explicitLogout = false,
+                )
+            }
+
+            return stored
+        }
     }
 
     suspend fun hydrateAndBootstrap() {
         sessionStore.hydrate()
         var stored = sessionStore.state.value
-        if (stored.activeServer == null) {
-            val defaultProfile = ServerProfile(
-                id = DEFAULT_SERVER_ID,
-                label = DEFAULT_SERVER_LABEL,
-                baseUrl = DEFAULT_SERVER_URL,
-                lastUsedEpochMs = System.currentTimeMillis(),
-            )
-            sessionStore.update { cur ->
-                val others = cur.servers.filterNot { it.id == defaultProfile.id || it.baseUrl == defaultProfile.baseUrl }
-                cur.copy(
-                    activeServerId = defaultProfile.id,
-                    servers = listOf(defaultProfile) + others,
-                )
-            }
+        val reconciled = reconcileDefaultServerState(stored, envConfig)
+        if (reconciled != stored) {
+            sessionStore.update { cur -> reconcileDefaultServerState(cur, envConfig) }
             stored = sessionStore.state.value
         }
         val hasToken = !stored.accessToken.isNullOrBlank() ||

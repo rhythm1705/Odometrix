@@ -1,12 +1,22 @@
 use gloo_net::http::Request;
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_RAILWAY_URL: &str = "https://odometrix-production.up.railway.app";
+const DEFAULT_STAGING_URL: &str = "https://odometrix-staging.up.railway.app";
 const STORAGE_API_BASE: &str = "odometrix_admin_api_base";
 const STORAGE_TOKEN: &str = "odometrix_admin_access_token";
 
 pub fn default_api_base() -> String {
     if let Some(window) = web_sys::window() {
+        let is_local = window
+            .location()
+            .hostname()
+            .map(|h| h == "127.0.0.1" || h == "localhost")
+            .unwrap_or(false);
+        if !is_local {
+            if let Ok(origin) = window.location().origin() {
+                return origin.trim_end_matches('/').to_owned();
+            }
+        }
         if let Ok(Some(storage)) = window.local_storage() {
             if let Ok(Some(saved)) = storage.get_item(STORAGE_API_BASE) {
                 let trimmed = saved.trim().trim_end_matches('/').to_owned();
@@ -15,16 +25,19 @@ pub fn default_api_base() -> String {
                 }
             }
         }
-        if let Ok(hostname) = window.location().hostname() {
-            if hostname == "127.0.0.1" || hostname == "localhost" {
-                return DEFAULT_RAILWAY_URL.to_owned();
-            }
-        }
-        if let Ok(origin) = window.location().origin() {
-            return origin.trim_end_matches('/').to_owned();
-        }
     }
-    DEFAULT_RAILWAY_URL.to_owned()
+    DEFAULT_STAGING_URL.to_owned()
+}
+
+pub fn environment_badge(base: &str) -> (&'static str, &'static str) {
+    let lower = base.to_ascii_lowercase();
+    if lower.contains("odometrix-staging") || lower.contains("staging") {
+        ("STAGING", "badge warn")
+    } else if lower.contains("odometrix-production") {
+        ("PRODUCTION", "badge ok")
+    } else {
+        ("CUSTOM / LOCAL", "badge")
+    }
 }
 
 pub fn save_api_base(base: &str) {

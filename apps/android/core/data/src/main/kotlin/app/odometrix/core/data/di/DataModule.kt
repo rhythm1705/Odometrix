@@ -7,6 +7,7 @@ import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.data.TelemetryRepository
 import app.odometrix.core.data.cache.OfflineSnapshotDao
 import app.odometrix.core.data.cache.RiviamigoOfflineDatabase
+import app.odometrix.core.model.AppEnvironmentConfig
 import app.odometrix.core.network.AuthSessionStore
 import app.odometrix.core.network.LiveTelemetryClient
 import app.odometrix.core.network.OdometrixApiClient
@@ -50,6 +51,7 @@ object DataModule {
         liveClient: LiveTelemetryClient,
         snapshotDao: OfflineSnapshotDao,
         appPrefs: AppPreferencesRepository,
+        envConfig: AppEnvironmentConfig,
         json: Json,
     ): OdometrixSessionRepository = OdometrixSessionRepository(
         api = api,
@@ -58,6 +60,7 @@ object DataModule {
         liveClient = liveClient,
         snapshotDao = snapshotDao,
         appPrefs = appPrefs,
+        envConfig = envConfig,
         json = json,
     )
 
