@@ -3,8 +3,9 @@ builder = "DOCKERFILE"
 dockerfilePath = "apps/api/Dockerfile.railway"
 watchPatterns = [
   "apps/api/**",
-  "apps/web/**",
-  "packages/**",
+  "apps/admin-web/**",
+  "apps/docs/**",
+  "docs/**",
   "railway.toml",
   "package.json",
   "pnpm-lock.yaml",

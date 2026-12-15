@@ -92,9 +92,7 @@ See [External connections](./external-connections.md).
 
 ## Customize the Vehicle Overview
 
-[Enter edit mode](./dashboard-editing.md#turn-on-edit-mode) and click the
-Vehicle Overview's pencil. Besides the title and visibility, it has two
-sections of its own.
+The Vehicle Overview panel is configured via the dashboard API and rendered in the [Android app](./android-app.md). Besides the title and visibility, it supports two customization areas:
 
 ![The Vehicle Overview settings: Stat rows and Location map](../assets/guides/dashboards/drawer-vehicle-overview.webp)
 
@@ -133,6 +131,3 @@ cabin temperature, speed, and software update status.
 - **Map type** uses the map style from **Settings > Appearance** by default
   (**App setting**). You can pick a specific style for this panel instead:
   Positron, Bright, Liberty, Dark, Fiord, or 3D (Liberty).
-
-Press **Save** in the drawer's top bar to keep your changes. See
-[Save or discard](./dashboard-editing.md#save-or-discard).

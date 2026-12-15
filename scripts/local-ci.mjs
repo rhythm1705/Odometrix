@@ -2,7 +2,6 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { colorTokenViolations } from './check-color-tokens.mjs';
 import { ghPrCreateArgs, selectHookGate, selectPushBase } from './local-ci-policy.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -70,15 +69,6 @@ function git(args) {
   return result.status === 0 ? result.stdout.trim() : '';
 }
 
-function colorTokenGuard() {
-  const violations = colorTokenViolations(root);
-  if (violations.length) {
-    console.error('Color-token violations found:');
-    for (const violation of violations) console.error(violation);
-    throw new Error('Use design tokens instead of raw colors.');
-  }
-}
-
 function hygiene() {
   const forbidden = git(['ls-files']).split(/\r?\n/).filter(Boolean).filter((path) =>
     /(^|\/)(\.codex|\.claude|node_modules|target|dist|coverage|\.turbo|\.playwright-cli)(\/|$)|(^|\/)(package-lock\.json|test_output\.txt)$|(^|\/)[^/]+\.tmp$/.test(path));
@@ -116,19 +106,17 @@ function commonChecks({ includeInstall = false, includeBuild = false, apiTests =
   secretScan({ required: true });
   run('node', ['tools/migration-integrity.mjs'], { label: 'Migration integrity' });
   run('pnpm', ['deps:check'], { label: 'Dependency policy' });
-  run('pnpm', ['peers', 'check'], { label: 'Peer dependencies' });
   run('pnpm', ['turbo', 'lint'], { label: 'Lint' });
-  colorTokenGuard();
   run('pnpm', ['typecheck'], { label: 'Typecheck' });
   run('pnpm', ['docs:check'], { label: 'Documentation check' });
   run('pnpm', ['compose:check'], { label: 'Compose contract' });
   run('pnpm', ['compose:render-check'], { label: 'Compose render check' });
-  run('pnpm', ['architecture:check'], { label: 'Architecture guards' });
   run('pnpm', ['logging:check'], { label: 'Logging conventions' });
   run('pnpm', ['security:routes'], { label: 'Route security inventory' });
-  run('pnpm', ['dashboards:sync-defaults', '--check'], { label: 'Dashboard default drift' });
-  run('pnpm', ['charts:sync-defaults', '--check'], { label: 'Chart default drift' });
   run('pnpm', ['test'], { label: 'Workspace tests' });
+  run('cargo', ['fmt', '--all', '--check'], { cwd: join(root, 'apps/admin-web'), env, label: 'Admin Web format check' });
+  run('cargo', ['check', '--target', 'wasm32-unknown-unknown'], { cwd: join(root, 'apps/admin-web'), env, label: 'Admin Web WASM check' });
+  run('cargo', ['clippy', '--target', 'wasm32-unknown-unknown', '--', '-D', 'warnings'], { cwd: join(root, 'apps/admin-web'), env, label: 'Admin Web Clippy' });
   if (apiTests === 'all') run('pnpm', ['test:api'], { cwd: root, env, label: 'API tests' });
   if (apiTests === 'lib') run('cargo', ['test', '--manifest-path', 'apps/api/Cargo.toml', '--lib', '--all-features'], { cwd: root, env, label: 'API library tests' });
   run('cargo', ['fmt', '--all', '--check'], { cwd: join(root, 'apps/api'), env, label: 'Rust format check' });

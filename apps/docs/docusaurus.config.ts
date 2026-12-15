@@ -26,7 +26,7 @@ const config: Config = {
     defaultLocale: 'en',
     locales: ['en'],
   },
-  staticDirectories: ['static', '../../docs/assets/readme', '../../apps/web/public'],
+  staticDirectories: ['static', '../../docs/assets/readme'],
   presets: [
     [
       'classic',
@@ -149,7 +149,7 @@ const config: Config = {
           title: 'Development',
           items: [
             {label: 'Architecture', to: '/docs/architecture/overview/'},
-            {label: 'Dashboard authoring', to: '/docs/frontend/dashboard-authoring/'},
+            {label: 'Admin Console', to: '/docs/guides/admin-console/'},
             {label: 'Reference', to: '/docs/reference/'},
           ],
         },

@@ -18,13 +18,7 @@ const BANNED_FIELD_ALIASES = new Map([
 ]);
 // The browser diagnostics seam is the only place allowed to write to the console.
 const CONSOLE_ALLOWLIST = new Set(['packages/ui/src/lib/clientDiagnostics.ts']);
-const WEB_ROOTS = [
-  'apps/web/src',
-  'packages/ui/src',
-  'packages/hooks/src',
-  'packages/dashboards/src',
-  'packages/types/src',
-];
+const WEB_ROOTS = ['apps/docs/src'];
 
 function walk(directory, accept) {
   if (!existsSync(directory)) return [];

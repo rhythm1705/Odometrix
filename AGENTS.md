@@ -4,15 +4,12 @@ This is the primary bootstrap for Codex and other repo-aware agents working in O
 
 ## What Odometrix Is
 
-Odometrix is a self-hosted multi-vehicle telemetry dashboard:
+Odometrix is a self-hosted multi-vehicle telemetry platform with two front ends and one Rust backend:
 
-- `apps/api`: Rust + Axum API, ingestion, auth, TimescaleDB access, operational routes
-- `apps/web`: React + TanStack app
-- `apps/android`: Native Kotlin + Jetpack Compose (Material 3 Expressive) Android app
-- `packages/dashboards`: dashboard schema, widget registry, renderer, defaults
-- `packages/ui`: shared primitives, charts, tables, tokens
-- `packages/hooks`: API client, auth state, React Query hooks
-- `packages/types`: shared TypeScript contracts
+- `apps/api`: Rust + Axum API, ingestion, auth, PostgreSQL/TimescaleDB access, operational routes
+- `apps/android`: Native Kotlin + Jetpack Compose (Material 3 Expressive) Android app for end users
+- `apps/admin-web`: Rust + Leptos WebAssembly Admin Console for operators and administrators
+- `apps/docs`: Docusaurus documentation site built directly from `docs/`
 
 ## Canonical Document Hierarchy
 
@@ -31,19 +28,18 @@ Use these entrypoints in this order:
 
 ### Shared seams first
 
-- Preserve shared page and dashboard behavior by changing the shared seam before patching route-local code.
-- For dashboard pages, audit `DashboardPageShell`, `DashboardRenderer`, `WidgetHost`, sensor widgets, shared tables, and hooks before adding one-off behavior.
-- The legacy dashboard chart renderer is the canonical visual contract for every known bundled chart slug. Chart-editor work may change chart sources, definitions, or dashboard assignments, but must not route bundled charts through the generic definition renderer unless the user explicitly requests a renderer migration. Treat the pre-migration renderer at `dbd7ae58` as the compatibility source and maintain the hand-authored oracle and shared dashboard/editor preview parity checks described in `docs/frontend/chart-compatibility-testing.md`.
-- Route files stay thin. Put reusable or page-specific composition in components, hooks, definitions, or widgets rather than route conditionals.
+- Preserve shared behavior by changing the shared seam before patching route-local or screen-local code.
+- In `apps/admin-web`, keep pages thin under `src/pages/`, route HTTP calls through `src/api/`, and reuse shared components in `src/components/`.
+- In `apps/android`, keep feature screens aligned with shared state, theme tokens, and repository seams.
+- In `apps/api`, keep route handlers thin and place business logic in `src/services/` and database queries in `src/db/`.
 
 ### Visual consistency is not optional
 
 - `docs/branding.md` is the canonical visual system reference.
-- Reuse existing primitives before inventing route-local UI chrome.
-- Preserve icon family, spacing rhythm, empty/loading/error treatments, control ordering, and copy tone.
-- Do not add raw colors. Use design tokens only.
+- Reuse existing primitives and design tokens before inventing local UI chrome.
+- Do not add raw scattered colors. Use design tokens / CSS variables only.
 - If a UI change alters a reusable pattern, update `docs/branding.md` in the same change.
-- New or changed shared UI/app surfaces must be mobile-friendly by default and validated at small-screen breakpoints in the same change.
+- New or changed UI surfaces must be mobile-friendly by default and validated at small-screen breakpoints in the same change.
 
 ### Backend and API discipline
 
@@ -55,16 +51,10 @@ Use these entrypoints in this order:
 
 - **Mandatory local compile & test before `git push`:** Never push code to a remote branch without first compiling and running tests locally for every modified subsystem:
   - **Backend (`apps/api`):** Run `SQLX_OFFLINE=true cargo fmt --all --check`, `SQLX_OFFLINE=true cargo clippy --all-targets --all-features -- -D warnings`, and `SQLX_OFFLINE=true cargo test --lib`.
+  - **Admin Console (`apps/admin-web`):** Run `cargo fmt --all --check`, `cargo check --target wasm32-unknown-unknown`, `cargo clippy --target wasm32-unknown-unknown -- -D warnings`, and `trunk build --release`.
   - **Android (`apps/android`):** Run `./gradlew testStagingDebugUnitTest testProductionDebugUnitTest assembleStagingDebug assembleProductionDebug` locally.
-  - **Web / Packages (`apps/web`, `packages/*`):** Run `pnpm typecheck` and focused `vitest` tests locally.
-  - **Admin Web (`apps/admin-web`):** Run `cargo check --target wasm32-unknown-unknown` and `trunk build` locally.
-- Prefer targeted verification close to the changed seam.
-- Frontend: use `pnpm -C apps/web exec vitest run ...` for focused tests.
-- Backend: use focused `cargo test` when full workspace validation is noisy.
-- If you touch shared seams, ingestion, routing, or any other significant runtime path, run the relevant build check before handing off. In practice that means `pnpm build` for workspace-wide TypeScript/Vite changes and the relevant backend build/test command for Rust changes.
-- If a behavior change affects shared UX or repo workflow, add or update verification where practical.
-- For shared UI changes, include mobile breakpoint verification alongside desktop behavior instead of leaving responsive follow-up work for later.
-- Open pull requests with `pnpm pr:create -- <gh pr create args>`, not `gh pr create` directly. It runs `pnpm verify:ci` first, the local CI-parity gate that includes the database-backed API tests against an isolated `odometrix-ci-local` database, and only opens the PR when that passes. A red check that already exists on the base branch is still a failure to fix or report, not something to merge past.
+  - **Docs (`apps/docs` & `docs/`):** Run `pnpm docs:check` and `pnpm docs:build`.
+- Open pull requests with `pnpm pr:create -- <gh pr create args>`, not `gh pr create` directly. It runs `pnpm verify:ci` first, the local CI-parity gate that includes the database-backed API tests against an isolated `odometrix-ci-local` database, and only opens the PR when that passes.
 - Install the repository hooks once per clone with `pnpm hooks:install`. Commits run the fast hygiene gate; a push whose branch changes `apps/api` also runs Rust format, SQLx metadata, Clippy, and the database-backed API tests. `SKIP_LOCAL_CI=1` is an emergency bypass only.
 
 ## Documentation System
@@ -73,93 +63,39 @@ Repo docs are canonical. The [Odometrix documentation site](https://odometrix.ap
 
 ### Doc ownership
 
-- `README.md`
-  Audience: new contributors, evaluators, self-hosters landing in the repo.
-- `AGENTS.md`
-  Audience: Codex and other agents.
-- `CLAUDE.md`
-  Audience: Claude and human contributors who need command and architecture detail.
-- `docs/index.md`
-  Audience: anyone routing into deeper docs.
-- `docs/branding.md`
-  Audience: frontend contributors and reviewers.
-- `docs/architecture/*`
-  Audience: engineering contributors making structural changes.
-- `docs/runbooks/*`
-  Audience: maintainers troubleshooting or updating operations/process.
-- `docs/guides/*`
-  Audience: self-hosters and end users. These pages are authored in-repo and published directly through Docusaurus.
+- `README.md`: overview, quick start, links out
+- `AGENTS.md`: agent operating model and repo workflow
+- `CLAUDE.md`: companion execution guide, commands, conventions
+- `docs/index.md`: routing hub into deeper docs
+- `docs/branding.md`: canonical visual language and UI rules
+- `docs/architecture/*`: stable architecture and data-flow guidance
+- `docs/runbooks/*`: operational playbooks and recurring maintenance
+- `docs/guides/*`: curated user-facing and operator-facing material
 
 ### When docs must be updated
 
 Update docs in the same change when you modify:
 
-- shared UI patterns, page shell behavior, spacing/icon/copy conventions
+- shared UI patterns, Admin Console workflows, or Android UX
 - routes, endpoints, auth flows, config, env vars, migrations, or publishing workflow
-- dashboard architecture, widget authoring, or package boundaries
 - troubleshooting steps, deployment behavior, backup behavior, or operational expectations
-
-### Acceptable scope by document
-
-- `README.md`: overview, quick start, links out
-- `AGENTS.md`: agent operating model and repo workflow
-- `CLAUDE.md`: companion execution guide, commands, conventions
-- `docs/branding.md`: canonical visual language and UI rules
-- `docs/architecture/*`: stable architecture and data-flow guidance
-- `docs/runbooks/*`: operational playbooks and recurring maintenance
-- `docs/guides/*`: curated user-facing material only
-
-## Living Docs Workflow
-
-Documentation updates are part of feature work, not cleanup.
-
-### Documentation impact classification
-
-Every non-trivial change should classify itself as one of:
-
-- `No doc impact`
-- `Internal doc update required`
-- `Documentation site update required`
-- `Both internal and user-facing docs required`
-
-This classification belongs in the PR template and should be reflected in the changed files.
-
-### Doc debt rule
-
-If implementation must land before final docs:
-
-- leave a tracked follow-up in-repo
-- name the missing docs explicitly
-- do not rely on chat history or implied future cleanup
 
 ### Publishing model
 
-- Author all documentation in `docs/`; keep user installation and operation pages in `docs/guides/`.
+- Author all documentation in `docs/`; keep user and operator guides in `docs/guides/`.
 - Run `pnpm docs:check` and `pnpm docs:build` before merging documentation-site changes.
 - Relevant commits to `main` are built and published automatically to GitHub Pages.
-- Do not maintain a separate hosted or generated documentation copy.
 
 ## Useful Commands
 
 ```bash
 pnpm run dev:stack
 pnpm stop
-pnpm typecheck
-pnpm lint
-pnpm test
+pnpm admin:check
+pnpm admin:build
 pnpm docs:check
 pnpm docs:build
 pnpm verify:ci
 pnpm hooks:install
 pnpm pr:create -- --base dev --title "..." --body-file <file>
-pnpm -C apps/web exec vitest run src/test/<file>.test.tsx
 ```
-
-## Key Links
-
-- Contributor quick start: `README.md`
-- Companion execution guide: `CLAUDE.md`
-- Docs hub: `docs/index.md`
-- Visual system: `docs/branding.md`
-- Dashboard docs: `docs/frontend/dashboard-architecture.md`, `docs/frontend/dashboard-authoring.md`
-- User-facing docs source: `docs/guides/README.md`

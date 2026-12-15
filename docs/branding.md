@@ -11,7 +11,7 @@ This document is the canonical visual system reference for Odometrix. Update it 
 ## Adjacent Docs
 
 - [`./index.md`](./index.md)
-- [`./frontend/dashboard-architecture.md`](./frontend/dashboard-architecture.md)
+- [`./guides/admin-console.md`](./guides/admin-console.md)
 - [`./contributing.md`](./contributing.md)
 
 ## Identity

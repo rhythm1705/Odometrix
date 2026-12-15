@@ -16,7 +16,6 @@
     "@docusaurus/core": "3.10.2",
     "@docusaurus/preset-classic": "3.10.2",
     "@mdx-js/react": "^3.1.1",
-    "@odometrix/ui": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

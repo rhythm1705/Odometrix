@@ -22,6 +22,7 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/overview", get(admin_overview))
+        .route("/admin/audit-events", get(list_audit_events))
         .route(
             "/admin/docs-session",
             post(create_admin_docs_session).delete(clear_admin_docs_session),
@@ -171,9 +172,19 @@ async fn list_admin_vehicle_options(
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
 
     let rows = sqlx::query(
-        "SELECT id, COALESCE(name, model) AS display_name, model
-         FROM odometrix.vehicles
-         ORDER BY created_at DESC",
+        "SELECT v.id,
+                COALESCE(v.name, v.model) AS display_name,
+                v.model,
+                v.provider,
+                v.collection_paused,
+                u.email AS owner_email,
+                r.worker_health,
+                r.last_seen_at,
+                r.last_persisted_at
+         FROM odometrix.vehicles v
+         LEFT JOIN odometrix.users u ON u.id = v.user_id
+         LEFT JOIN odometrix.vehicle_runtime_state r ON r.vehicle_id = v.id
+         ORDER BY v.created_at DESC",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -185,6 +196,12 @@ async fn list_admin_vehicle_options(
                 "id": row.get::<Uuid, _>("id"),
                 "display_name": row.get::<String, _>("display_name"),
                 "model": row.get::<String, _>("model"),
+                "provider": row.get::<String, _>("provider"),
+                "collection_paused": row.get::<bool, _>("collection_paused"),
+                "owner_email": row.get::<Option<String>, _>("owner_email"),
+                "worker_health": row.get::<Option<String>, _>("worker_health"),
+                "last_seen_at": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("last_seen_at"),
+                "last_persisted_at": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("last_persisted_at"),
             })
         })
         .collect();
@@ -947,6 +964,83 @@ async fn admin_overview(
         "vehicles_by_provider": vehicles_by_provider,
         "saas_open_signup": saas_open_signup,
         "recent_audit_events": recent_audit_events,
+    })))
+}
+
+#[derive(Deserialize)]
+struct ListAuditEventsQuery {
+    event: Option<String>,
+    target: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+async fn list_audit_events(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(query): Query<ListAuditEventsQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_admin_or_super_user(&state.pool, auth.user_id).await?;
+
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0).max(0);
+    let event_filter = query
+        .event
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let target_filter = query
+        .target
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT
+         FROM odometrix.security_events
+         WHERE ($1::text IS NULL OR event_type ILIKE '%' || $1 || '%')
+           AND ($2::text IS NULL OR COALESCE(detail, '') ILIKE '%' || $2 || '%')",
+    )
+    .bind(event_filter.as_deref())
+    .bind(target_filter.as_deref())
+    .fetch_one(&state.pool)
+    .await?;
+
+    let rows = sqlx::query(
+        "SELECT event_type, user_id, detail, created_at
+         FROM odometrix.security_events
+         WHERE ($1::text IS NULL OR event_type ILIKE '%' || $1 || '%')
+           AND ($2::text IS NULL OR COALESCE(detail, '') ILIKE '%' || $2 || '%')
+         ORDER BY created_at DESC
+         LIMIT $3 OFFSET $4",
+    )
+    .bind(event_filter.as_deref())
+    .bind(target_filter.as_deref())
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let events: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "event": row.get::<String, _>("event_type"),
+                "actor_user_id": row.get::<Option<Uuid>, _>("user_id"),
+                "target": row.get::<Option<String>, _>("detail"),
+                "outcome": "recorded",
+                "created_at": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
+            })
+        })
+        .collect();
+
+    Ok(Json(serde_json::json!({
+        "events": events,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
     })))
 }
 

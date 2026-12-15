@@ -15,26 +15,26 @@
     "stop": "node ./scripts/dev.mjs --stop",
     "dev:harness": "node ./scripts/dev-harness.mjs",
     "dev:harness:procedure": "node ./scripts/dev-harness-procedure.mjs",
+    "admin:dev": "cd apps/admin-web && trunk serve",
+    "admin:build": "cd apps/admin-web && trunk build --release",
+    "admin:check": "cargo fmt --manifest-path apps/admin-web/Cargo.toml --all --check && cargo check --manifest-path apps/admin-web/Cargo.toml --target wasm32-unknown-unknown && cargo clippy --manifest-path apps/admin-web/Cargo.toml --target wasm32-unknown-unknown -- -D warnings",
     "build": "turbo build",
     "test": "pnpm test:packages && pnpm test:scripts",
     "test:packages": "turbo test",
     "test:scripts": "node --test scripts/*.test.mjs",
     "test:api": "cargo test --manifest-path apps/api/Cargo.toml --all --all-features",
-    "test:e2e": "pnpm --filter @odometrix/web test:e2e",
-    "test:coverage": "pnpm --filter @odometrix/web test:coverage",
     "verify:local": "node ./scripts/local-ci.mjs local",
     "verify:ci": "node ./scripts/local-ci.mjs ci",
     "hooks:install": "node ./scripts/local-ci.mjs install-hooks",
     "hooks:uninstall": "node ./scripts/local-ci.mjs uninstall-hooks",
     "pr:create": "node ./scripts/local-ci.mjs create-pr",
-    "verify": "pnpm lint && pnpm typecheck && pnpm docs:check && pnpm deps:check && pnpm architecture:check && pnpm logging:check && pnpm test && pnpm test:api",
+    "verify": "pnpm lint && pnpm typecheck && pnpm docs:check && pnpm deps:check && pnpm logging:check && pnpm test && pnpm test:api",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "docs:dev": "pnpm --filter @odometrix/docs start",
     "docs:build": "pnpm --filter @odometrix/docs build",
     "docs:serve": "pnpm --filter @odometrix/docs serve",
     "docs:check": "node ./scripts/check-docs.mjs",
-    "architecture:check": "node ./scripts/check-architecture-guards.mjs",
     "logging:check": "node ./scripts/check-logging.mjs",
     "security:routes": "node ./scripts/check-api-route-security.mjs",
     "deps:check": "node ./scripts/check-dependency-policy.mjs && knip --dependencies",
@@ -48,12 +48,6 @@
     "verify:release-image": "node ./scripts/verify-release-image.mjs",
     "compose:check": "node ./scripts/check-compose-contracts.mjs",
     "compose:render-check": "node ./scripts/validate-compose.mjs",
-    "dashboards:sync-defaults": "node ./scripts/sync-dashboard-defaults.mjs",
-    "charts:sync-defaults": "node ./scripts/sync-chart-defaults.mjs",
-    "themes:generate": "pnpm --filter @odometrix/themes generate",
-    "themes:check": "pnpm --filter @odometrix/themes check",
-    "colors:check": "node ./scripts/check-color-tokens.mjs",
-    "storybook": "turbo storybook",
     "clean": "turbo clean && rm -rf node_modules",
     "db:migrate": "node ./scripts/database.mjs migrate",
     "db:reset": "node ./scripts/database.mjs reset",
@@ -61,13 +55,6 @@
     "db:rebaseline": "cd apps/api && cargo run --bin rebaseline_db --"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@eslint-react/eslint-plugin": "^5.17.2",
-    "@typescript-eslint/eslint-plugin": "^8.64.0",
-    "@typescript-eslint/parser": "^8.64.0",
-    "eslint": "^10.7.0",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17.7.0",
     "knip": "^6.27.0",
     "prettier": "^3.9.5",
     "yaml": "^2.9.0",
@@ -76,13 +63,12 @@
   "knip": {
     "ignoreBinaries": [
       "gitleaks",
-      "pg_dump"
+      "pg_dump",
+      "trunk"
     ],
     "ignoreDependencies": [
       "@cmfcmf/docusaurus-search-local",
       "@cmfcmf/docusaurus-plugin-docusaurus-search-local",
-      "@odometrix/config",
-      "@odometrix/ui",
       "prettier"
     ]
   }
