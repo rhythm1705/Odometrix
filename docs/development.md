@@ -218,13 +218,13 @@ Catch CI failures before they reach GitHub:
 
 ## Architecture
 
-- [Backend data flow](./architecture/backend-data-flow.md) follows Rivian connectivity, ingestion, storage, and API delivery.
-- [Dashboard architecture](./frontend/dashboard-architecture.md) explains shared page shells, renderers, widgets, and editor ownership.
+- [Architecture overview](./architecture/overview.md) covers the monorepo layout (`apps/api`, `apps/android`, `apps/admin-web`, `apps/docs`).
+- [Backend data flow](./architecture/backend-data-flow.md) follows vehicle connectivity, ingestion, storage, and API delivery.
 - [Rivian authentication](./rivian-auth.md) documents connection and upstream-auth behavior.
 
 ## Implementation guidance
 
-- [Dashboard authoring](./frontend/dashboard-authoring.md)
+- [Admin Console guide](./guides/admin-console.md)
 - [Brand and visual system](./branding.md)
 - [Security](./security.md)
 

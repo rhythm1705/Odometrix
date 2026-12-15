@@ -34,21 +34,15 @@ RUN apt-get update \
 COPY apps/admin-web/ ./
 RUN trunk build --release --public-url /admin/
 
-FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-builder
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS docs-builder
 RUN npm install --global pnpm@12.26.0
 WORKDIR /build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/web/package.json apps/web/
 COPY apps/docs/package.json apps/docs/
-COPY packages/config/package.json packages/config/
-COPY packages/dashboards/package.json packages/dashboards/
-COPY packages/hooks/package.json packages/hooks/
-COPY packages/themes/package.json packages/themes/
-COPY packages/types/package.json packages/types/
-COPY packages/ui/package.json packages/ui/
 RUN pnpm config set allowUnusedPatches true --location project \
     && pnpm install --frozen-lockfile
-COPY . .
+COPY apps/docs/ apps/docs/
+COPY docs/ docs/
 RUN pnpm --filter @odometrix/docs build
 
 FROM debian:trixie-slim AS runtime
@@ -64,7 +58,7 @@ WORKDIR /app
 COPY --chown=1001:1001 --from=builder /build/apps/api/target/container/odometrix-api /usr/local/bin/odometrix-api
 COPY --chown=1001:1001 --from=builder /build/apps/api/migrations ./migrations
 COPY --chown=1001:1001 --from=admin-web-builder /build/apps/admin-web/dist ./admin-dist
-COPY --chown=1001:1001 --from=web-builder /build/apps/docs/build ./docs-dist
+COPY --chown=1001:1001 --from=docs-builder /build/apps/docs/build ./docs-dist
 
 ENV TZ=UTC \
     PORT=3001 \
