@@ -41,8 +41,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/docs/package.json apps/docs/
 RUN pnpm config set allowUnusedPatches true --location project \
     && pnpm install --frozen-lockfile
-COPY apps/docs/ apps/docs/
-COPY docs/ docs/
+COPY . .
 RUN pnpm --filter @odometrix/docs build
 
 FROM debian:trixie-slim AS runtime
