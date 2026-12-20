@@ -1,14 +1,14 @@
 ---
 title: Railway Deployment Pipeline & Rollback Runbook
-description: Manage the PR -> main -> staging -> production Railway deployment pipeline, database migrations, maintenance binaries, and rollbacks.
+description: Manage the PR -> main -> Raspberry Pi staging -> Railway production deployment pipeline, database migrations, maintenance binaries, and rollbacks.
 sidebar_label: Railway Deployment Pipeline
 ---
 
 # Railway Deployment Pipeline & Rollback Runbook
 
-Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Railway** through an isolated `PR -> main -> staging -> production` pipeline.
+Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Railway** (`production` only) after verification on **Raspberry Pi staging** through a `PR -> main -> Raspberry Pi staging -> Railway production` pipeline.
 
-## 1. Promotion Flow (`PR -> main -> staging -> production`)
+## 1. Promotion Flow (`PR -> main -> Raspberry Pi staging -> Railway production`)
 
 1. **Pull Request -> `main`**
    - Every PR targeting `main` runs the repository CI checks:
@@ -16,28 +16,27 @@ Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Rail
      - `PR Frontend` (`.github/workflows/frontend.yml`): `pnpm turbo typecheck` and `pnpm test`.
      - `PR Quality` (`.github/workflows/quality.yml`): hygiene, dependency policy, lint, color tokens, logging, docs contract (`pnpm docs:check`), and Compose checks.
      - `Android PR Checks` (`.github/workflows/android-pr.yml`): path-filtered to `apps/android/**`, running `./gradlew testStagingDebugUnitTest testProductionDebugUnitTest assembleStagingDebug assembleProductionDebug`.
-2. **Merge to `main` -> `staging` (Automatic)**
-   - `.github/workflows/deploy-staging.yml` triggers on pushes to `main` touching `apps/api/**`, `apps/web/**`, `packages/**`, `railway.toml`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, or the workflow itself.
-   - It deploys the `Odometrix` service to the Railway `staging` environment using `RAILWAY_STAGING_TOKEN` and polls `STAGING_HEALTHCHECK_URL` (defaulting to `https://odometrix-staging.up.railway.app/health`) until `GET /health` returns `200 OK`.
-3. **Promote `staging` -> `production` (Manual Gate)**
+2. **Merge to `main` -> Raspberry Pi Staging (GHCR ARM64 Image)**
+   - `.github/workflows/build-staging-image.yml` builds `apps/api/Dockerfile.railway` on a native `linux/arm64` runner and publishes `ghcr.io/rhythm1705/odometrix-staging:latest` and `ghcr.io/rhythm1705/odometrix-staging:sha-<sha>`.
+   - On the Raspberry Pi, pull and restart the isolated `odometrix-staging` Compose stack (plain PostgreSQL 18 + Redis, matching Railway `production` without incurring Railway staging costs): `docker compose -f docker-compose.staging.yml --env-file .env.staging pull && docker compose -f docker-compose.staging.yml --env-file .env.staging up -d`.
+   - Verify the change against demo/emulated vehicles (`OEM_DEV_API_AUTOSTART=true`) and `GET http://<pi-host>:8081/health` before promoting.
+3. **Promote `main` -> Railway `production` (Manual Gate)**
    - `.github/workflows/promote-production.yml` triggers only via `workflow_dispatch` with a `git_ref` input (commit SHA, tag, or `main`).
    - The job targets the GitHub `Odometrix / production` environment so required reviewers / deployment protection rules gate every production rollout.
    - It deploys the verified `git_ref` to Railway `production` using `RAILWAY_PRODUCTION_TOKEN` and polls `PRODUCTION_HEALTHCHECK_URL` (defaulting to `https://odometrix-production.up.railway.app/health`) until `200 OK`.
 
 ### Required GitHub Configuration
 
-- **GitHub Environments**: Ensure `Odometrix / staging` and `Odometrix / production` environments exist in **Settings -> Environments**. Add required reviewers to `Odometrix / production`.
+- **GitHub Environments**: Ensure the `Odometrix / production` environment exists in **Settings -> Environments**. Add required reviewers to `Odometrix / production`.
 - **GitHub Secrets** (environment-scoped):
-  - `RAILWAY_STAGING_TOKEN` in `Odometrix / staging` (project token scoped to Railway `staging`)
   - `RAILWAY_PRODUCTION_TOKEN` in `Odometrix / production` (project token scoped to Railway `production`)
 - **GitHub Variables** (optional environment-scoped):
-  - `STAGING_HEALTHCHECK_URL` (defaults to `https://odometrix-staging.up.railway.app/health`)
   - `PRODUCTION_HEALTHCHECK_URL` (defaults to `https://odometrix-production.up.railway.app/health`)
 - **Railway Auto-Deploy**: Once `RAILWAY_PRODUCTION_TOKEN` is configured in GitHub Actions, disconnect automatic branch deploys on the `production` `Odometrix` service in Railway so only `promote-production.yml` deploys to `production`.
 
-## 2. Railway Environment Topology & Isolation
+## 2. Environment Topology & Isolation
 
-Each Railway environment (`staging` and `production`) runs its own isolated stack:
+Railway runs **`production` only** to minimize cloud cost, while **`staging`** runs as an isolated Docker Compose stack on a Raspberry Pi (or local desktop):
 
 | Service | Role | Networking / Config |
 |---|---|---|
@@ -50,7 +49,7 @@ Environment variables on `Odometrix`:
 - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
 - `REDIS_URL=${{Redis.REDIS_URL}}`
 - `ALLOWED_ORIGINS=https://${{RAILWAY_PUBLIC_DOMAIN}}`
-- `ODOMETRIX_ENV=staging` (for `staging`) or `production` (for `production`)
+- `ODOMETRIX_ENV=production` (on Railway) or `staging` (on Raspberry Pi staging)
 - `TZ=America/Los_Angeles`
 
 ### Client Environment Binding
