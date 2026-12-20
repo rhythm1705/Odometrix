@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Odometrix icon</title>
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="#0F172A"/>
+  <g transform="scale(1.0)">
+    <path d="M 14.5 46.5 A 22 22 0 1 1 49.5 46.5" stroke="#10B981" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M 21 41.5 A 14 14 0 1 1 43 41.5" stroke="#06B6D4" stroke-opacity="0.45" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 4"/>
+    <path d="M 30.8 32.8 L 42.8 18.8 L 45.2 21.2 L 33.2 35.2 Z" fill="#F8FAFC"/>
+    <path d="M 32 34 m -4.2 0 a 4.2 4.2 0 1 0 8.4 0 a 4.2 4.2 0 1 0 -8.4 0" fill="#06B6D4"/>
+  </g>
+</svg>

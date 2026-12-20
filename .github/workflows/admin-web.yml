@@ -1,0 +1,48 @@
+name: Admin Web Checks
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'apps/admin-web/**'
+      - '.github/workflows/admin-web.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'apps/admin-web/**'
+      - '.github/workflows/admin-web.yml'
+
+jobs:
+  admin-web:
+    name: Format, Clippy & Trunk Build (WASM)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/admin-web
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
+        with:
+          workspaces: apps/admin-web
+
+      - name: Format check
+        run: cargo fmt --all --check
+
+      - name: Clippy (wasm32)
+        run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Install Trunk
+        run: |
+          curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C /usr/local/bin
+
+      - name: Build release bundle
+        run: trunk build --release --public-url /admin/
