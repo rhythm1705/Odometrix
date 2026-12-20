@@ -1,29 +1,27 @@
 ---
 title: Using Odometrix
-description: Customize dashboards and control the optional services an installation uses.
+description: Use the Android app, operate the Admin Console, and control optional external services.
 slug: /using-odometrix/
 sidebar_label: Using Odometrix
 pagination_prev: null
-pagination_next: guides/dashboard-editing
+pagination_next: guides/android-app
 ---
 
 # Using Odometrix
 
-Use this section after the installation is healthy and receiving vehicle data. It explains the product surfaces owners and everyday users are most likely to change.
+Use this section after the installation is healthy and receiving vehicle data. It explains the two front-end surfaces — the native Android app for vehicle owners and the WebAssembly Admin Console for operators — along with optional external integrations.
 
 ## Common tasks
 
 | Goal | Start here |
 |---|---|
-| Move, resize, add, and remove widgets, or show them only when plugged in | [Edit a dashboard](./guides/dashboard-editing.md) |
-| Choose the Vehicle Overview's stat rows and location map | [Vehicle Overview](./guides/vehicle-overview.md) |
-| Build or change a sensor chip, including formulas and graphs | [Sensor chips](./guides/sensor-chips.md) |
-| Understand built-in dashboards and personal copies, or reset one | [Manage dashboards](./guides/dashboard-customization.md) |
-| Choose Classic/RAD or build a private theme | [Appearance and custom themes](./guides/themes.md) |
+| Set up and use the native Android client | [Android App](./guides/android-app.md) |
+| Manage fleet, users, backups, audit logs, and auth in `/admin/` | [Admin Console](./guides/admin-console.md) |
+| Understand Vehicle Overview metrics and location data | [Vehicle Overview](./guides/vehicle-overview.md) |
 | Review weather, map, geocoding, or proxy access | [External connections](./guides/external-connections.md) |
 | Explore development-only Rivian-reported parked energy and extended readings | [Extended Vehicle Telemetry](./guides/extended-vehicle-telemetry.md) |
 | Minimize optional external requests | [External connections](./guides/external-connections.md) and [Privacy](./privacy.md) |
-| See what your Rivian costs to own next to other vehicles (preview, off by default) | [Ownership costs](./guides/features.md#ownership-costs) |
+| See what your vehicle costs to own next to other vehicles (preview, off by default) | [Ownership costs](./guides/features.md#ownership-costs) |
 | Pause Rivian collection for one vehicle | [Pausing data collection](./guides/rivian-account.md#pausing-data-collection) |
 | Run repair jobs without a terminal | [Maintenance jobs](./guides/features.md#maintenance-jobs) |
 
@@ -31,4 +29,4 @@ Use this section after the installation is healthy and receiving vehicle data. I
 
 - Installation, remote access, updates, backups, and troubleshooting belong in [Operations](./operations.md).
 - API keys, metrics, and dashboard data contracts belong in [Reference](./reference.md).
-- Widget implementation and shared dashboard architecture belong in [Development](./development.md).
+- Architecture, backend data flow, and contributor conventions belong in [Development](./development.md).

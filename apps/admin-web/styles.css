@@ -292,10 +292,111 @@ th {
   height: 18px;
 }
 
+.btn-sm {
+  margin-top: 0;
+  padding: 5px 10px;
+  font-size: 0.8rem;
+}
+
+.drawer {
+  border-color: var(--accent);
+}
+
+.filter-bar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.toast-stack {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 380px;
+  width: calc(100% - 32px);
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.toast.ok {
+  border-color: rgba(34, 197, 94, 0.55);
+  color: #86efac;
+}
+
+.toast.err {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}
+
+.toast.info {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: var(--text);
+}
+
+.toast-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+}
+
+.modal {
+  width: 100%;
+  max-width: 460px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+.mobile-topbar {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .shell {
     flex-direction: column;
     padding-bottom: 72px;
+  }
+
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 25;
   }
 
   .sidebar {
@@ -306,7 +407,7 @@ th {
     right: 0;
     z-index: 20;
     flex-direction: row;
-    justify-content: space-around;
+    justify-content: flex-start;
     border-right: none;
     border-top: 1px solid var(--border);
     padding: 8px;

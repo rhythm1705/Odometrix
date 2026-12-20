@@ -17,7 +17,7 @@ Odometrix's repository documentation is the source of truth for the application,
 |---|---|
 | Understand the project, privacy model, security posture, or roadmap | **Overview** — continue through this section |
 | Prepare, install, connect, and verify a new installation | [Getting Started](./guides/README.md) |
-| Customize dashboards or control optional external services | [Using Odometrix](./using-odometrix.md) |
+| Use the Android app, Admin Console, or control optional external services | [Using Odometrix](./using-odometrix.md) |
 | Update, secure, back up, recover, or troubleshoot an installation | [Operations](./operations.md) |
 | Understand architecture or contribute code and documentation | [Development](./development.md) |
 | Look up APIs, metrics, or dashboard data contracts | [Reference](./reference.md) |
@@ -26,22 +26,16 @@ Odometrix's repository documentation is the source of truth for the application,
 
 | Need | Start here |
 |---|---|
-| Deploy Odometrix to Railway & use the Admin Dashboard | [Railway & Admin Console](./guides/railway-deployment.md) |
+| Deploy Odometrix to Railway & use the Admin Console | [Railway & Admin Console](./guides/railway-deployment.md) |
+| Operate users, fleet, backups, and security in `/admin/` | [Admin Console](./guides/admin-console.md) |
+| Use the native Android app | [Android App](./guides/android-app.md) |
 | See what Odometrix currently supports | [Features](./guides/features.md) |
 | Understand privacy and external requests | [Privacy](./privacy.md) |
 | Review deployment security | [Security](./security.md) |
-| Customize an installed dashboard | [Using Odometrix](./using-odometrix.md) |
-| Choose or create an account theme | [Appearance and custom themes](./guides/themes.md) |
-| Install Odometrix on a phone or computer | [Install Odometrix as an app](./guides/install-app.md) |
 | Update or recover an installation | [Operations](./operations.md) |
 | Understand the repository structure | [Architecture overview](./architecture/overview.md) |
-| Build or change dashboards | [Dashboard architecture](./frontend/dashboard-architecture.md) |
-| Trace frontend request, map, and render failures | [Frontend error observability](./architecture/frontend-error-observability.md) |
 | Choose a log level, add logging, or turn log detail up | [Logging conventions](./architecture/logging.md) |
-| Build or manage charts | [Chart architecture](./frontend/chart-architecture.md) |
-| Change the installable app, service worker, or offline browsing | [Installable app and offline browsing](./frontend/pwa.md) |
 | Extend app themes or color authoring | [Theme architecture](./architecture/theming.md) |
-| Verify chart migration and editor preview compatibility | [Chart compatibility testing](./frontend/chart-compatibility-testing.md) |
 | Look up APIs, metrics, or dashboard data | [Reference](./reference.md) |
 
 ## Canonical entry points

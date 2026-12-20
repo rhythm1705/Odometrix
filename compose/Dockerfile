@@ -78,33 +78,16 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && if [ "$TARGETARCH" = "arm64" ] && [ "$BUILDARCH" != "arm64" ]; then rebaseline_binary_path=target/aarch64-unknown-linux-gnu/container/rebaseline_db; fi \
     && cp "$rebaseline_binary_path" /build/apps/api/rebaseline_db
 
-FROM --platform=$BUILDPLATFORM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-builder
-# Node 25+ no longer bundles corepack; install the baseline pnpm directly.
-RUN npm install --global pnpm@12.26.0
-WORKDIR /build
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/web/package.json apps/web/
-COPY packages/config/package.json packages/config/
-COPY packages/dashboards/package.json packages/dashboards/
-COPY packages/hooks/package.json packages/hooks/
-COPY packages/themes/package.json packages/themes/
-COPY packages/types/package.json packages/types/
-COPY packages/ui/package.json packages/ui/
-RUN --mount=type=cache,id=odometrix-pnpm-store,target=/root/.local/share/pnpm/store \
-    pnpm config set allowUnusedPatches true --location project \
-    && pnpm install --frozen-lockfile
-COPY apps/web/ apps/web/
-COPY packages/config/ packages/config/
-COPY packages/dashboards/ packages/dashboards/
-COPY packages/hooks/ packages/hooks/
-COPY packages/themes/ packages/themes/
-COPY packages/types/ packages/types/
-COPY packages/ui/ packages/ui/
-# Release escape hatch: --build-arg VITE_PWA_DISABLED=true ships a web build
-# that unregisters the installed-app service worker (docs/frontend/pwa.md).
-ARG VITE_PWA_DISABLED=false
-ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
-RUN pnpm --filter @odometrix/web build
+FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS admin-web-builder
+WORKDIR /build/apps/admin-web
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates tar gzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown \
+    && curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz \
+       | tar -xz -C /usr/local/bin
+COPY apps/admin-web/ ./
+RUN trunk build --release --public-url /admin/
 
 FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS runtime
 ARG ODOMETRIX_BUILD_VERSION=unknown
@@ -125,7 +108,7 @@ COPY --chown=1001:1001 --from=api-builder /build/apps/api/odometrix-api ./odomet
 COPY --chown=1001:1001 --from=api-builder /build/apps/api/odometrix-restore-agent ./odometrix-restore-agent
 COPY --chown=1001:1001 --from=api-builder /build/apps/api/rebaseline_db ./rebaseline_db
 COPY --chown=1001:1001 --from=api-builder /build/apps/api/migrations ./migrations
-COPY --chown=1001:1001 --from=web-builder /build/apps/web/dist ./dist
+COPY --chown=1001:1001 --from=admin-web-builder /build/apps/admin-web/dist ./admin-dist
 COPY compose/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY --chown=1001:1001 compose/production-services.sh compose/production-healthcheck.sh ./
 RUN sed -i 's/\r$//' /app/production-services.sh /app/production-healthcheck.sh \
