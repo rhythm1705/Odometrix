@@ -15,7 +15,6 @@ Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Rail
      - `PR Backend` (`.github/workflows/backend.yml`): migration integrity, whitespace, `cargo fmt --all --check`, `cargo sqlx migrate run`, `cargo sqlx prepare --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all --all-features`.
      - `PR Frontend` (`.github/workflows/frontend.yml`): `pnpm turbo typecheck` and `pnpm test`.
      - `PR Quality` (`.github/workflows/quality.yml`): hygiene, dependency policy, lint, color tokens, logging, docs contract (`pnpm docs:check`), and Compose checks.
-     - `Android PR Checks` (`.github/workflows/android-pr.yml`): path-filtered to `apps/android/**`, running `./gradlew testStagingDebugUnitTest testProductionDebugUnitTest assembleStagingDebug assembleProductionDebug`.
 2. **Merge to `main` -> Raspberry Pi Staging (GHCR ARM64 Image)**
    - `.github/workflows/build-staging-image.yml` builds `apps/api/Dockerfile.railway` on a native `linux/arm64` runner and publishes `ghcr.io/rhythm1705/odometrix-staging:latest` and `ghcr.io/rhythm1705/odometrix-staging:sha-<sha>`.
    - On the Raspberry Pi, pull and restart the isolated `odometrix-staging` Compose stack (plain PostgreSQL 18 + Redis, matching Railway `production` without incurring Railway staging costs): `docker compose -f docker-compose.staging.yml --env-file .env.staging pull && docker compose -f docker-compose.staging.yml --env-file .env.staging up -d`.

@@ -147,22 +147,16 @@ rollback release.
 
 CI is organized into independently visible workflows under `.github/workflows/` so contributors can rerun the evidence closest to their change:
 
-- **Pull-request validation (`quality.yml`, `frontend.yml`, `backend.yml`, `android-pr.yml`):** Run repository hygiene, dependency policy, lint, color tokens, logging, docs checks, Compose checks, TypeScript typechecks, Vitest tests, Rust formatting/Clippy/SQLx/API tests, migration integrity, and Android checks on pull requests targeting `main`.
-- **Targeted PR & scheduled/manual checks:** `restore-compatibility.yml` and `vehicle-artwork-build.yml` validate backup-restore compatibility and fallback vehicle artwork on matching PRs; `browser-e2e.yml`, `fresh-install.yml`, `backup-restore-s3.yml`, `runtime.yml`, and `security.yml` run on schedule or manual `workflow_dispatch`.
+- **Pull-request validation (`quality.yml`, `frontend.yml`, `backend.yml`):** Run repository hygiene, dependency policy, lint, color tokens, logging, docs checks, Compose checks, TypeScript typechecks, Vitest tests, Rust formatting/Clippy/SQLx/API tests, and migration integrity on pull requests targeting `main`.
+- **Self-hosted image, security & production checks:** `fresh-install.yml` verifies the Docker Compose / self-hosted image build on push to `main` or manual dispatch; `security.yml` runs on PRs, schedule, and manual dispatch (including Trivy scanning of `compose/Dockerfile`); `promote-production.yml` deploys to Railway production via manual `workflow_dispatch`.
 - **No automated image-publishing workflows:** `.github/workflows/` does not run automated release-promotion or Raspberry Pi `linux/arm64` image publishing workflows. Use `pnpm verify:image` locally to verify `compose/Dockerfile`.
 
-The `runtime.yml` workflow proves fresh migration, idempotency, health, the commit-candidate contract, and the populated charge-identity upgrade. The populated gate creates its disposable database through migration 0006, seeds synthetic data, and proves health-first startup plus resumable, idempotent background completion.
-Release workflows repeat that gate against the promoted AMD64 digest. Releases
-publish AMD64 and ARM64 together; each platform's image passes the smoke test on
-its own native runner, and only the AMD64 image runs the populated-upgrade gate.
-
-| Area        | Current checks                                                                                                                                         |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PR Quality  | Repository hygiene, linting, design-token guard, docs check, and dashboard-default drift                                                               |
-| PR Frontend | Typecheck and repository test contract; coverage and Storybook are scheduled/manual                                                                    |
-| PR Backend  | `cargo fmt --check`, SQLx metadata, Clippy with warnings denied, and Rust tests                                                                        |
-| Runtime     | Scheduled/manual fresh TimescaleDB migration, migration-ledger inspection, API health, populated upgrade, Compose validation, and candidate inspection |
-| PR Security | Route authorization inventory, Gitleaks, and Semgrep; dependency audits and Trivy run scheduled/manual                                                 |
+| Area        | Current checks                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| PR Quality  | Repository hygiene, linting, design-token guard, docs check, and dashboard-default drift                           |
+| PR Frontend | Typecheck and repository test contract; coverage and Storybook are scheduled/manual                                |
+| PR Backend  | `cargo fmt --check`, SQLx metadata, Clippy with warnings denied, and Rust tests                                    |
+| PR Security | Route authorization inventory, Gitleaks, and Semgrep; dependency audits and Trivy run scheduled/manual             |
 
 Dependency and secret failures are release blockers. High-risk Semgrep
 findings and fixable critical/high Trivy findings are also blocking. Unfixed
