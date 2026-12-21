@@ -6,8 +6,6 @@ watchPatterns = [
   "apps/admin-web/**",
   "apps/docs/**",
   "docs/**",
-  "apps/web/**",
-  "packages/**",
   "railway.toml",
   "package.json",
   "pnpm-lock.yaml",

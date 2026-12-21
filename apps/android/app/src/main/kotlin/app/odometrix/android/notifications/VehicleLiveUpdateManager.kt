@@ -18,7 +18,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.odometrix.android.MainActivity
 import app.odometrix.android.R
+import app.odometrix.android.wear.WearAuthSyncManager
 import app.odometrix.core.model.LiveNavigationState
+import app.odometrix.core.model.WearLiveActivityPayload
 import app.odometrix.core.model.TelemetryLabelFormatter
 import app.odometrix.core.model.UnitConverter
 import app.odometrix.core.model.UnitPreferences
@@ -40,6 +42,7 @@ import kotlin.math.roundToInt
 @Singleton
 class VehicleLiveUpdateManager @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val wearAuthSyncManager: WearAuthSyncManager,
 ) {
     private val notificationManager: NotificationManager =
         context.getSystemService(NotificationManager::class.java)
@@ -164,6 +167,23 @@ class VehicleLiveUpdateManager @Inject constructor(
         }
 
         notificationManager.notify(LIVE_NOTIFICATION_ID, notification)
+
+        // Sync native watch Live Activity so tapping it on Pixel Watch opens the watch app directly.
+        val socPct = status.batteryLevel?.roundToInt()?.coerceIn(0, 100)
+        wearAuthSyncManager.pushLiveActivity(
+            WearLiveActivityPayload(
+                active = true,
+                mode = if (isCharging) "charging" else "driving",
+                title = if (isCharging) "Charging ${vehicle.effectiveName}" else "Driving ${vehicle.effectiveName}",
+                subtitle = buildList {
+                    socPct?.let { add("$it%") }
+                    status.effectiveRangeMiles?.let { add(UnitConverter.formatDistance(it, units, 0)) }
+                    if (isCharging) status.chargePowerKw?.takeIf { it > 0.1 }?.let { add("${"%.1f".format(it)} kW") }
+                }.joinToString(" · "),
+                progressPct = if (isCharging) socPct else null,
+                vehicleId = vehicle.id,
+            ),
+        )
     }
 
     fun cancelLiveUpdate() {
@@ -171,6 +191,7 @@ class VehicleLiveUpdateManager @Inject constructor(
             coalescer.reset()
         }
         notificationManager.cancel(LIVE_NOTIFICATION_ID)
+        wearAuthSyncManager.pushLiveActivity(WearLiveActivityPayload(active = false))
     }
 
     private fun buildChargingNotification(
@@ -237,9 +258,11 @@ class VehicleLiveUpdateManager @Inject constructor(
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setColor(COLOR_CHARGE_ACTIVE)
                 .setStyle(style)
                 .setShortCriticalText(shortChip)
                 .setRequestPromotedOngoing(true)
+                .setLocalOnly(true)
 
             if (etaMillis != null) {
                 builder
@@ -256,8 +279,10 @@ class VehicleLiveUpdateManager @Inject constructor(
             .setSmallIcon(R.drawable.ic_stat_odometrix_bolt)
             .setContentTitle(title)
             .setContentText(body)
+            .setColor(COLOR_CHARGE_ACTIVE)
             .setContentIntent(contentIntent)
             .setDeleteIntent(dismissIntent)
+            .setLocalOnly(true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, socInt, false)
@@ -320,9 +345,11 @@ class VehicleLiveUpdateManager @Inject constructor(
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_NAVIGATION)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setColor(COLOR_CHARGE_ACTIVE)
                 .setStyle(style)
                 .setShortCriticalText(shortChip)
                 .setRequestPromotedOngoing(true)
+                .setLocalOnly(true)
 
             if (etaMillis != null && etaMillis > System.currentTimeMillis()) {
                 builder
@@ -338,6 +365,8 @@ class VehicleLiveUpdateManager @Inject constructor(
             .setSmallIcon(R.drawable.ic_stat_odometrix_drive)
             .setContentTitle(title)
             .setContentText(body)
+            .setColor(COLOR_DRIVE_ACTIVE)
+            .setProgress(100, socInt, false)
             .setContentIntent(contentIntent)
             .setDeleteIntent(dismissIntent)
             .setOngoing(true)
@@ -381,10 +410,10 @@ class VehicleLiveUpdateManager @Inject constructor(
         private const val REQUEST_CODE_DRIVE = 4203
         private const val REQUEST_CODE_DISMISS = 4204
 
-        private val COLOR_CHARGE_ACTIVE = Color.parseColor("#2D8A68")
+        private val COLOR_CHARGE_ACTIVE = Color.parseColor("#22C55E")
         private val COLOR_CHARGE_RESERVE = Color.parseColor("#54625D")
         private val COLOR_TARGET_LIMIT = Color.parseColor("#E8A317")
-        private val COLOR_DRIVE_ACTIVE = Color.parseColor("#1D7A8A")
+        private val COLOR_DRIVE_ACTIVE = Color.parseColor("#EAB308")
     }
 }
 

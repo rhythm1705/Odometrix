@@ -127,12 +127,13 @@ private fun formatEpochMsForSpan(epochMs: Long, spanMs: Double): String {
     val instant = runCatching { java.time.Instant.ofEpochMilli(epochMs) }.getOrNull() ?: return ""
     val zoned = instant.atZone(java.time.ZoneId.systemDefault())
     val pattern = when {
-        spanMs <= 24.0 * 3_600_000.0 -> "h:mm a"
-        spanMs <= 7.0 * 86_400_000.0 -> "MMM d · h:mm a"
+        spanMs <= 24.0 * 3_600_000.0 -> "h:mma"
+        spanMs <= 7.0 * 86_400_000.0 -> "MMM d"
         else -> "MMM d"
     }
     return java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault())
         .format(zoned)
+        .lowercase(java.util.Locale.getDefault())
 }
 
 @Composable
@@ -148,6 +149,8 @@ fun RichTimeSeriesChart(
     y2Bounds: AxisManualBounds = AxisManualBounds(),
     syncState: ChartCursorSyncState = rememberChartCursorSyncState(),
     xLabelFormatter: ((Double) -> String)? = null,
+    xAxisLabel: String? = null,
+    yAxisLabel: String? = null,
     onBarTap: ((Int, ChartSample) -> Unit)? = null,
 ) {
     val tokens = OdometrixTheme.tokens
@@ -243,12 +246,86 @@ fun RichTimeSeriesChart(
         smoothedSeries.firstOrNull { s -> s.samples.any { it.y != null && it.y.isFinite() } }?.samples.orEmpty()
     }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Fixed-height chart container — scrub readout floats as an overlay inside this Box
-        // so dragging NEVER shifts vertical layout height or causes screen flicker.
-        Box(modifier = Modifier
-            .fillMaxWidth()
-            .height(height)) {
+    val resolvedLeftUnit = remember(smoothedSeries) {
+        smoothedSeries.firstOrNull { !it.rightAxis }?.unit.orEmpty()
+    }
+    val resolvedYAxisLabel = remember(yAxisLabel, resolvedLeftUnit, smoothedSeries) {
+        yAxisLabel?.takeIf { it.isNotBlank() }
+            ?: resolvedLeftUnit.takeIf { it.isNotBlank() }
+            ?: smoothedSeries.firstOrNull { !it.rightAxis }?.label
+    }
+    val resolvedRightUnit = remember(smoothedSeries) {
+        smoothedSeries.firstOrNull { it.rightAxis }?.unit.orEmpty()
+    }
+    val resolvedXAxisLabel = remember(xAxisLabel, xMin, xMax) {
+        xAxisLabel?.takeIf { it.isNotBlank() } ?: "Time"
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (hasValidData && !resolvedYAxisLabel.isNullOrBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = resolvedYAxisLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                )
+                if (hasRightAxis && resolvedRightUnit.isNotBlank()) {
+                    Text(
+                        text = resolvedRightUnit,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.statusInfo,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        // Fixed-height chart container — scrub readout floats as an overlay inside the inner plot Box
+        // so dragging NEVER shifts vertical layout height or affects mapX touch coordinates.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasValidData) {
+                val leftMid = (leftMin + leftMax) / 2.0
+                Column(
+                    modifier = Modifier
+                        .height(height)
+                        .padding(end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Text(
+                        text = "%.0f".format(leftMax),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.textTertiary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "%.0f".format(leftMid),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.textTertiary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "%.0f".format(leftMin),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.textTertiary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(height),
+            ) {
             if (!hasValidData) {
                 Column(
                     modifier = Modifier
@@ -700,13 +777,100 @@ fun RichTimeSeriesChart(
                     .align(Alignment.TopStart)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             )
+            }
+            if (hasValidData && hasRightAxis) {
+                val rightMid = (rightMin + rightMax) / 2.0
+                Column(
+                    modifier = Modifier
+                        .height(height)
+                        .padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    Text(
+                        text = "%.0f".format(rightMax),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.statusInfo,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "%.0f".format(rightMid),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.statusInfo,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "%.0f".format(rightMin),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.statusInfo,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
-        // Compact legend + explicit axis bounds with units
+        val xFirstLabel = remember(primarySeriesSamples, xMin, xLabelFormatter) {
+            xLabelFormatter?.invoke(xMin)
+                ?: formatSampleLabel(primarySeriesSamples.firstOrNull { !it.label.isNullOrBlank() }?.label)
+                ?: if (xMin > 1_000_000_000_000.0) formatEpochMsForSpan(xMin.toLong(), xMax - xMin) else ""
+        }
+        val xMidLabel = remember(primarySeriesSamples, xMin, xMax, xLabelFormatter) {
+            val midX = (xMin + xMax) / 2.0
+            xLabelFormatter?.invoke(midX)
+                ?: formatSampleLabel(primarySeriesSamples.getOrNull(primarySeriesSamples.size / 2)?.label)
+                ?: if (midX > 1_000_000_000_000.0) formatEpochMsForSpan(midX.toLong(), xMax - xMin) else ""
+        }
+        val xLastLabel = remember(primarySeriesSamples, xMax, xLabelFormatter) {
+            xLabelFormatter?.invoke(xMax)
+                ?: formatSampleLabel(primarySeriesSamples.lastOrNull { !it.label.isNullOrBlank() }?.label)
+                ?: if (xMax > 1_000_000_000_000.0) formatEpochMsForSpan(xMax.toLong(), xMax - xMin) else ""
+        }
+        if (hasValidData && (xFirstLabel.isNotBlank() || xLastLabel.isNotBlank())) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 28.dp, end = if (hasRightAxis) 28.dp else 0.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = xFirstLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = tokens.textTertiary,
+                    maxLines = 1,
+                )
+                if (xMidLabel.isNotBlank() && xMidLabel != xFirstLabel && xMidLabel != xLastLabel) {
+                    Text(
+                        text = xMidLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.textTertiary,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = xLastLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = tokens.textTertiary,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (hasValidData) {
+            Text(
+                text = resolvedXAxisLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 1,
+            )
+        }
+
+        // Compact legend BELOW axis labels for visual clarity
         if (readoutSeries.size > 1) {
             androidx.compose.foundation.layout.ExperimentalLayoutApi::class.let {
                 androidx.compose.foundation.layout.FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -729,58 +893,10 @@ fun RichTimeSeriesChart(
                 }
             }
         }
-
-        val xRangeLabel = remember(primarySeriesSamples, xMin, xMax, xLabelFormatter) {
-            val firstLabel = xLabelFormatter?.invoke(xMin)
-                ?: formatSampleLabel(primarySeriesSamples.firstOrNull { !it.label.isNullOrBlank() }?.label)
-            val lastLabel = xLabelFormatter?.invoke(xMax)
-                ?: formatSampleLabel(primarySeriesSamples.lastOrNull { !it.label.isNullOrBlank() }?.label)
-            if (!firstLabel.isNullOrBlank() && !lastLabel.isNullOrBlank() && firstLabel != lastLabel) {
-                "$firstLabel – $lastLabel"
-            } else {
-                null
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val leftUnit = smoothedSeries.firstOrNull { !it.rightAxis }?.unit.orEmpty()
-            Text(
-                text = "${"%.0f".format(leftMin)} – ${"%.0f".format(leftMax)} $leftUnit".trim(),
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = tokens.textTertiary,
-            )
-            if (hasRightAxis) {
-                val rightUnit = smoothedSeries.firstOrNull { it.rightAxis }?.unit.orEmpty()
-                Text(
-                    text = "${"%.0f".format(rightMin)} – ${"%.0f".format(rightMax)} $rightUnit".trim(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = tokens.statusInfo,
-                )
-            } else if (xRangeLabel != null) {
-                Text(
-                    text = xRangeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (hasRightAxis && xRangeLabel != null) {
-            Text(
-                text = "Time: $xRangeLabel",
-                style = MaterialTheme.typography.labelSmall,
-                color = tokens.textTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ChartScrubReadoutPill(
     syncState: ChartCursorSyncState,
@@ -798,16 +914,19 @@ private fun ChartScrubReadoutPill(
         visible = inspectedX != null && readoutSeries.isNotEmpty(),
         enter = fadeIn(tween(120)),
         exit = fadeOut(tween(120)),
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
     ) {
         if (inspectedX != null && readoutSeries.isNotEmpty()) {
             val nearestTimeline = timelineSamples.minByOrNull { abs(it.x - inspectedX) }
-            val xHeader = xLabelFormatter?.invoke(inspectedX)
+            // Never show raw datapoint index numbers (e.g. "0", "14", "23").
+            val rawHeader = xLabelFormatter?.invoke(inspectedX)
                 ?: (if (inspectedX > 1_000_000_000_000.0) {
                     formatEpochMsForSpan(inspectedX.toLong(), xMax - xMin).ifBlank { null }
                 } else null)
                 ?: formatSampleLabel(nearestTimeline?.label)
-                ?: "%.0f".format(inspectedX)
+            val xHeader = rawHeader?.trim()?.takeIf { header ->
+                header.isNotEmpty() && !header.all { it.isDigit() }
+            }
 
             val evaluatedEntries = readoutSeries.take(4).mapIndexedNotNull { idx, s ->
                 val eval = readoutEvaluators.getOrNull(idx)
@@ -817,23 +936,26 @@ private fun ChartScrubReadoutPill(
             }
 
             Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 2.dp,
+                shadowElevation = 3.dp,
+                modifier = Modifier.padding(end = 6.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(
-                        text = xHeader,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (xHeader != null) {
+                        Text(
+                            text = xHeader,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     evaluatedEntries.forEach { (s, eval) ->
                         val valText = buildString {
                             if (evaluatedEntries.size > 1) {
@@ -846,9 +968,11 @@ private fun ChartScrubReadoutPill(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Box(Modifier
-                                .size(8.dp)
-                                .padding(1.dp)) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .padding(1.dp),
+                            ) {
                                 Canvas(Modifier.fillMaxSize()) { drawCircle(s.color) }
                             }
                             Text(

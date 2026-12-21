@@ -47,6 +47,8 @@ pub mod live;
 pub mod locations;
 pub mod maintenance_jobs;
 pub mod metrics;
+pub mod mileage_goals;
+pub mod notifications;
 pub mod odometrix_api;
 pub mod overview;
 pub mod ownership;
@@ -54,17 +56,21 @@ pub mod parked_energy;
 pub mod places;
 pub mod provider_connections;
 pub mod range_normalization;
+pub mod records;
 pub mod rivian_stewardship;
+pub mod road_trips;
 pub mod schedules;
 pub mod settings;
 pub mod state_timeline;
 pub mod telemetry_ingest;
 pub mod themes;
+pub mod tires;
 pub mod trip_tag_filter;
 pub mod trip_tags;
 pub mod trips;
 pub mod users;
 pub mod users_support;
+pub mod vehicle_actions;
 pub mod vehicles;
 
 async fn log_server_errors(
@@ -268,6 +274,12 @@ pub fn build_router(state: AppState) -> Router {
         .merge(backfill::router())
         .merge(maintenance_jobs::router())
         .merge(vehicles::router())
+        .merge(vehicle_actions::router())
+        .merge(records::router())
+        .merge(road_trips::router())
+        .merge(tires::router())
+        .merge(mileage_goals::router())
+        .merge(notifications::router())
         .merge(battery::router())
         .merge(trips::router())
         .merge(trip_tags::router())

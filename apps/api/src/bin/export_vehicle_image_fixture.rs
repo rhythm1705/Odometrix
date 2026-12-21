@@ -85,7 +85,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let output_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../web/public/vehicle-images/fixtures")
+        .join("../../data/vehicle-image-fixtures")
         .join(model.to_lowercase());
     std::fs::create_dir_all(&output_dir)?;
 

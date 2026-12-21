@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -284,6 +285,19 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    fun switchToSavedAccount(accountId: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(loading = true, error = null) }
+            val ok = sessionRepo.switchAccount(accountId)
+            _ui.update {
+                it.copy(
+                    loading = false,
+                    error = if (ok) null else "Saved account session is no longer available",
+                )
+            }
+        }
+    }
+
     fun previewInvitation(token: String) {
         viewModelScope.launch {
             _ui.update { it.copy(loading = true, error = null) }
@@ -429,6 +443,7 @@ fun ServerSetupScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -698,6 +713,7 @@ fun LoginScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -730,6 +746,44 @@ fun LoginScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            if (onChangeServer != null) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Staging Backend",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = serverUrl.ifBlank { "Not configured" },
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                            )
+                        }
+                        TextButton(onClick = onChangeServer) {
+                            Text("Change")
+                        }
+                    }
+                }
             }
 
             if (ui.setupStatus?.secureSessionCookies == true && serverUrl.startsWith("http://")) {
@@ -898,6 +952,35 @@ fun LoginScreen(
                 }
             }
 
+            if (session.savedAccounts.isNotEmpty() && !setupRequired) {
+                Text(
+                    text = "Saved Accounts",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                session.savedAccounts.forEach { acct ->
+                    ExpressiveCard(
+                        onClick = {
+                            if (!ui.loading) viewModel.switchToSavedAccount(acct.id)
+                        },
+                    ) {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            headlineContent = { Text(acct.email) },
+                            supportingContent = { Text(acct.role.replace('_', ' ')) },
+                            leadingContent = {
+                                ExpressiveIconBadge(
+                                    icon = Icons.Rounded.Key,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            },
+                            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                        )
+                    }
+                }
+            }
+
             if (!setupRequired) {
                 TextButton(
                     onClick = onOpenActivate,
@@ -987,6 +1070,7 @@ fun ActivateAccountScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {

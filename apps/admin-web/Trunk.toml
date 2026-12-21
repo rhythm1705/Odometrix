@@ -3,6 +3,15 @@ target = "index.html"
 dist = "dist"
 
 [serve]
-address = "127.0.0.1"
+addresses = ["127.0.0.1"]
 port = 8081
 open = false
+
+[[proxy]]
+backend = "https://odometrix-staging.up.railway.app/v1"
+
+[[proxy]]
+backend = "https://odometrix-staging.up.railway.app/health"
+
+[[proxy]]
+backend = "https://odometrix-staging.up.railway.app/docs"

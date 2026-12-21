@@ -3860,6 +3860,20 @@ async fn reverse_geocode_and_store(pool: &PgPool, lat: f64, lon: f64) -> Option<
     let osm_id = raw.get("osm_id").and_then(|v| v.as_i64());
     let addr = raw.get("address").and_then(|v| v.as_object());
 
+    let raw_name: Option<&str> = raw
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty());
+    let landmark: Option<&str> = raw_name.or_else(|| {
+        addr.and_then(|a| {
+            a.get("tourism")
+                .or_else(|| a.get("amenity"))
+                .or_else(|| a.get("leisure"))
+                .or_else(|| a.get("natural"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+        })
+    });
     let road: Option<String> = addr
         .and_then(|a| {
             a.get("road")
@@ -3867,15 +3881,24 @@ async fn reverse_geocode_and_store(pool: &PgPool, lat: f64, lon: f64) -> Option<
                 .or_else(|| a.get("footway"))
         })
         .and_then(|v| v.as_str())
-        .map(str::to_string);
+        .map(str::to_string)
+        .or_else(|| landmark.map(str::to_string));
     let city: Option<String> = addr
         .and_then(|a| {
             a.get("city")
                 .or_else(|| a.get("town"))
                 .or_else(|| a.get("village"))
+                .or_else(|| a.get("hamlet"))
+                .or_else(|| a.get("locality"))
+                .or_else(|| a.get("tourism"))
+                .or_else(|| a.get("natural"))
         })
         .and_then(|v| v.as_str())
-        .map(str::to_string);
+        .map(str::to_string)
+        .or_else(|| {
+            // Avoid losing named mountain passes / parks when Nominatim omits city.
+            landmark.map(str::to_string)
+        });
     let state: Option<String> = addr
         .and_then(|a| a.get("state"))
         .and_then(|v| v.as_str())
@@ -3989,12 +4012,79 @@ fn lifecycle_updates(
 
 /// Infer a coarse VehicleState from the latest telemetry event.
 fn infer_vehicle_state(e: &TelemetryEvent) -> VehicleState {
-    infer_vehicle_state_values(
+    let precon_active = e
+        .cabin_precon_status
+        .as_deref()
+        .is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "on" | "active" | "running"));
+    let gear_guard_active = e.gear_guard_video_status.as_deref().is_some_and(|s| {
+        matches!(
+            s.to_ascii_lowercase().as_str(),
+            "on" | "active" | "recording"
+        )
+    });
+    infer_vehicle_state_full(
         e.power_state.as_ref(),
         e.charger_state.as_ref(),
         e.ota_status.as_deref(),
         e.ota_current_status.as_deref(),
+        e.service_mode,
+        e.camping_active,
+        e.pet_mode_active,
+        precon_active,
+        gear_guard_active,
         e.is_online,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn infer_vehicle_state_full(
+    power_state: Option<&PowerState>,
+    charger_state: Option<&ChargerState>,
+    ota_status: Option<&str>,
+    ota_current_status: Option<&str>,
+    service_mode: Option<bool>,
+    camping_active: Option<bool>,
+    pet_mode_active: Option<bool>,
+    preconditioning_active: bool,
+    gear_guard_active: bool,
+    is_online: Option<bool>,
+) -> VehicleState {
+    // 1. Driving / Charging take highest priority
+    if matches!(power_state, Some(PowerState::Drive | PowerState::Go)) {
+        return VehicleState::Drive;
+    }
+    if matches!(charger_state, Some(ChargerState::Charging))
+        || matches!(power_state, Some(PowerState::Charging))
+    {
+        return VehicleState::Charging;
+    }
+    // 2. Software update / Service Mode
+    if ota_status == Some("installing") || ota_current_status == Some("installing") {
+        return VehicleState::Updating;
+    }
+    if service_mode == Some(true) {
+        return VehicleState::ServiceMode;
+    }
+    // 3. Parked active modes
+    if camping_active == Some(true) {
+        return VehicleState::Camping;
+    }
+    if pet_mode_active == Some(true) {
+        return VehicleState::PetMode;
+    }
+    if preconditioning_active {
+        return VehicleState::Preconditioning;
+    }
+    if gear_guard_active {
+        return VehicleState::GearGuard;
+    }
+    // 4. Coarse power/sleep fallback
+    infer_vehicle_state_values(
+        power_state,
+        charger_state,
+        ota_status,
+        ota_current_status,
+        is_online,
     )
 }
 

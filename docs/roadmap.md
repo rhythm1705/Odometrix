@@ -67,17 +67,9 @@ Every command must have capability discovery, permission checks, explicit confir
 - Multi-vehicle views with per-vehicle permissions, retention, and export controls.
 - A guided diagnostics page that exposes field coverage, last-seen timestamps, upstream errors, and safe recovery actions.
 
-### Installable app and offline browsing
+### Mobile & Admin Console
 
-Implemented. Odometrix installs as a progressive web app on Android, iOS/iPadOS,
-and desktop Chromium and Safari, with a standalone safe-area layout, an update
-prompt, and read-only browsing of the last 24 hours of saved pages when the
-server is unreachable. Scope, caching policy, security boundaries, and test
-evidence are in [Installable app and offline browsing](./frontend/pwa.md); the
-user guide is [Install Odometrix as an app](./guides/install-app.md). The
-service worker never caches API responses, and offline browsing reuses the
-existing per-user, 24-hour device cache rather than storing more data.
-Notifications remain a later item.
+Odometrix focuses on two dedicated front ends: the native Kotlin/Compose Android app (`apps/android`) for vehicle owners and the Rust/Leptos WebAssembly [Admin Console](./guides/admin-console.md) (`apps/admin-web`) for installation operators. Notifications and iOS client support remain future items.
 
 ## Later: ecosystem and automation
 

@@ -47,22 +47,9 @@ const sidebars: SidebarsConfig = {
     'using-odometrix',
     {
       type: 'category',
-      label: 'Customize your dashboards',
+      label: 'Clients & interfaces',
       collapsed: false,
-      items: [
-        'guides/dashboard-editing',
-        'guides/vehicle-overview',
-        'guides/sensor-chips',
-        'guides/chart-customization',
-        'guides/dashboard-customization',
-        'guides/themes',
-      ],
-    },
-    {
-      type: 'category',
-      label: 'On your devices',
-      collapsed: false,
-      items: ['guides/install-app', 'guides/android-app'],
+      items: ['guides/android-app', 'guides/admin-console', 'guides/vehicle-overview'],
     },
     {
       type: 'category',
@@ -110,15 +97,13 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Architecture',
       collapsed: false,
-      items: ['architecture/backend-data-flow', 'architecture/unification-baseline', 'architecture/theming', 'architecture/frontend-error-observability', 'architecture/logging', 'frontend/dashboard-architecture', 'frontend/chart-architecture', 'frontend/pwa', 'rivian-auth'],
+      items: ['architecture/backend-data-flow', 'architecture/unification-baseline', 'architecture/theming', 'architecture/frontend-error-observability', 'architecture/logging', 'architecture/rivian-vehicle-actions', 'rivian-auth'],
     },
     {
       type: 'category',
       label: 'Implementation guidance',
       collapsed: false,
       items: [
-        'frontend/dashboard-authoring',
-        'frontend/chart-compatibility-testing',
         'branding',
         { type: 'link', label: 'Security implementation', href: '/docs/security/' },
       ],

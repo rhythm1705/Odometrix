@@ -24,6 +24,21 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
+data class SavedAccountSession(
+    val id: String,
+    val serverId: String,
+    val userId: String,
+    val email: String,
+    val role: String = "user",
+    val accessToken: String? = null,
+    val accessTokenExpiresAtMs: Long = 0L,
+    val refreshToken: String? = null,
+    val cookieRefreshToken: String? = null,
+    val defaultVehicleId: String? = null,
+    val lastUsedEpochMs: Long = 0L,
+)
+
+@Serializable
 data class StoredAuthState(
     val activeServerId: String? = null,
     val servers: List<ServerProfile> = emptyList(),
@@ -34,6 +49,8 @@ data class StoredAuthState(
     val userId: String? = null,
     val defaultVehicleId: String? = null,
     val explicitLogout: Boolean = false,
+    val activeAccountId: String? = null,
+    val accounts: List<SavedAccountSession> = emptyList(),
 ) {
     val activeServer: ServerProfile?
         get() = servers.firstOrNull { it.id == activeServerId } ?: servers.firstOrNull()

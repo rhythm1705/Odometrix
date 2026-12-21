@@ -61,7 +61,7 @@ android {
             versionNameSuffix = "-staging"
             resValue("string", "app_name", "Odometrix Staging")
             buildConfigField("String", "ENVIRONMENT_NAME", "\"staging\"")
-            buildConfigField("String", "DEFAULT_API_BASE_URL", "\"https://odometrix-staging.up.railway.app\"")
+            buildConfigField("String", "DEFAULT_API_BASE_URL", "\"https://pi5.tailfb40bd.ts.net:8443\"")
             buildConfigField("String", "DEFAULT_SERVER_LABEL", "\"Odometrix (Staging)\"")
         }
         create("production") {
@@ -132,6 +132,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.svg)
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

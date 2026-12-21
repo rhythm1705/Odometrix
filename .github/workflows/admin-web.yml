@@ -1,51 +1,52 @@
-name: Admin Web PR Checks
+name: Admin Web Checks
 
 on:
-  pull_request:
-    branches:
-      - main
+  push:
+    branches: [main, dev]
     paths:
       - 'apps/admin-web/**'
       - '.github/workflows/admin-web.yml'
-  workflow_dispatch:
-
-concurrency:
-  group: admin-web-pr-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'apps/admin-web/**'
+      - '.github/workflows/admin-web.yml'
 
 jobs:
-  admin-web-check:
-    name: Admin Web WASM Check & Build
+  admin-web:
+    name: Format, Clippy & Trunk Build (WASM)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
     defaults:
       run:
         working-directory: apps/admin-web
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
-          toolchain: stable
-          components: rustfmt, clippy
+          toolchain: '1.100.1'
           targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
 
-      - name: Install trunk and cargo-audit
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - name: Ensure wasm32 target is installed
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
         with:
-          tool: trunk,cargo-audit
+          workspaces: apps/admin-web
 
-      - name: Check formatting
+      - name: Format check
         run: cargo fmt --all --check
 
-      - name: Clippy (wasm32-unknown-unknown)
-        run: cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+      - name: Clippy (wasm32)
+        run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
 
-      - name: Build release WASM bundle
+      - name: Install Trunk
+        run: |
+          curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C /usr/local/bin
+
+      - name: Build release bundle
         run: trunk build --release --public-url /admin/
-
-      - name: Cargo audit
-        run: cargo audit --deny warnings

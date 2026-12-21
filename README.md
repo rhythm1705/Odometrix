@@ -16,9 +16,9 @@ Odometrix is a self-hosted telemetry, trip, energy-session, and custom dashboard
 - **Battery, fuel, and health:** Monitor high-voltage battery SoC, fuel tank level, range, charging limits, phantom drain, and vehicle health signals.
 - **Energy sessions:** Review both EV/PHEV charging sessions (`kWh`, `peak_kw`, `avg_kw`) and ICE/hybrid refueling logs (`gallons`/`liters`, cost, location).
 - **Trips and efficiency:** Browse trip history, route context, odometer mileage, driving efficiency (mi/kWh or MPG), and longer-term trends.
-- **Custom dashboards:** Use the built-in dashboards, edit installation-wide defaults, or make personal copies with the widgets and charts you care about.
+- **Custom dashboards:** Built-in vehicle dashboards and widget layouts served to the Android client via the API.
 - **Sharing & roles:** Invite other people to your installation with owner, manager, and viewer roles scoped per vehicle.
-- **Desktop, Admin Console, and Mobile:** Native Android app (with future iOS support) for end users, paired with a responsive **Rust/Leptos WebAssembly Admin Dashboard** (`apps/admin-web`) that works on both desktop and phone browsers.
+- **Android App & Admin Console:** Native Android app (`apps/android`) for vehicle owners and end users, paired with a responsive **Rust/Leptos WebAssembly Admin Console** (`apps/admin-web`) served at `/admin/` for operators and administrators.
 
 ## Quick deploy (Railway)
 

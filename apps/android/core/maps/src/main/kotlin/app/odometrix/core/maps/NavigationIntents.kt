@@ -21,8 +21,12 @@ object NavigationIntents {
         val hasCoords = latitude != null && longitude != null &&
             (latitude != 0.0 || longitude != 0.0) &&
             latitude.isFinite() && longitude.isFinite()
-        val cleanLabel = label?.trim()?.takeIf { it.isNotEmpty() && !it.equals("Unknown location", ignoreCase = true) }
-        val cleanQuery = query?.trim()?.takeIf { it.isNotEmpty() && !it.equals("Unknown location", ignoreCase = true) }
+        val cleanLabel = label?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("Unknown location", ignoreCase = true) }
+            ?.let { app.odometrix.core.model.TelemetryLabelFormatter.compactLocationLabel(it, it) }
+        val cleanQuery = query?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("Unknown location", ignoreCase = true) }
+            ?.let { app.odometrix.core.model.TelemetryLabelFormatter.compactLocationLabel(it, it) }
 
         val geoUri = when {
             hasCoords && cleanLabel != null ->

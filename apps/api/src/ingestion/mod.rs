@@ -6,6 +6,7 @@ pub mod pipeline;
 pub mod poller;
 pub mod providers;
 pub mod rivian_auth;
+pub mod rivian_commands;
 pub mod rivian_poll;
 pub mod rivian_ws_backoff;
 pub mod session_store;

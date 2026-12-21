@@ -53,24 +53,6 @@ const docsFilesToCheck = [
   ...collectMarkdownFiles("docs"),
 ];
 
-const routeSlugs = [
-  "index",
-  "battery",
-  "battery.phantom-drain",
-  "charging",
-  "charging.$sessionId",
-  "connect",
-  "connect.otp",
-  "d.$slug",
-  "efficiency",
-  "health",
-  "login",
-  "settings",
-  "trips",
-  "trips.$tripId",
-  "users",
-];
-
 const requiredApiRouteFiles = [
   "auth.rs",
   "vehicles.rs",
@@ -83,6 +65,7 @@ const requiredApiRouteFiles = [
 
 const requiredGuides = [
   "README.md",
+  "admin-console.md",
   "features.md",
   "getting-started.md",
   "prerequisites.md",
@@ -92,7 +75,6 @@ const requiredGuides = [
   "backup-and-restore.md",
   "secure-deployment.md",
   "verify-installation.md",
-  "dashboard-customization.md",
   "external-connections.md",
   "synology.md",
 ];
@@ -258,22 +240,6 @@ function checkLegacyWikiReferences() {
       if (content.includes(snippet)) {
         fail(`legacy Wiki publishing reference in ${relativePath}: ${snippet}`);
       }
-    }
-  }
-}
-
-function checkRouteContracts() {
-  const routeDir = path.join(repoRoot, "apps/web/src/routes");
-  const existing = new Set(
-    fs
-      .readdirSync(routeDir)
-      .filter((name) => name.endsWith(".tsx"))
-      .map((name) => name.replace(/\.tsx$/, "")),
-  );
-
-  for (const slug of routeSlugs) {
-    if (!existing.has(slug)) {
-      fail(`expected route slug missing from apps/web/src/routes: ${slug}`);
     }
   }
 }
@@ -457,7 +423,6 @@ checkMarkdownLinks();
 checkGuides();
 checkDocusaurusContracts();
 checkLegacyWikiReferences();
-checkRouteContracts();
 checkApiContracts();
 checkEnvVarReferences();
 checkEnvironmentReferenceCoverage();

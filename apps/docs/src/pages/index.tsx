@@ -28,10 +28,10 @@ const entryPoints = [
 
 const quickLinks = [
   ['Features', '/docs/overview/features/'],
-  ['Customize dashboards', '/docs/using-odometrix/edit-dashboards/'],
+  ['Android app', '/docs/guides/android-app/'],
+  ['Admin console', '/docs/guides/admin-console/'],
   ['Operations', '/docs/operations/'],
   ['Backup and restore', '/docs/operations/backup-and-restore/'],
-  ['Privacy', '/docs/privacy/'],
   ['Reference', '/docs/reference/'],
 ];
 

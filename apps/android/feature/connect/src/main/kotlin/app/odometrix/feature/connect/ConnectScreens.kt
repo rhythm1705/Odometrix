@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -133,11 +134,7 @@ class ConnectViewModel @Inject constructor(
         viewModelScope.launch {
             _ui.update { it.copy(loading = true, error = null, email = email.trim()) }
             runCatching {
-                if (refreshVehicleId != null) {
-                    api.refreshVehicleCredentials(refreshVehicleId, RivianConnectRequest(email.trim(), password))
-                } else {
-                    api.connectRivian(RivianConnectRequest(email.trim(), password))
-                }
+                api.connectRivian(RivianConnectRequest(email.trim(), password))
             }.fold(
                 onSuccess = { res -> handleConnectResponse(res, refreshVehicleId) },
                 onFailure = { e -> _ui.update { it.copy(loading = false, error = e.message ?: "Rivian login failed") } },
@@ -188,7 +185,21 @@ class ConnectViewModel @Inject constructor(
             res.needsOtp && !res.challengeId.isNullOrBlank() -> {
                 _ui.update { it.copy(loading = false, step = ConnectStep.OTP, challengeId = res.challengeId) }
             }
-            refreshVehicleId != null -> enterSuccess(refreshVehicleId)
+            refreshVehicleId != null -> {
+                runCatching {
+                    api.refreshVehicleCredentials(refreshVehicleId, RefreshVehicleCredentialsRequest())
+                }.fold(
+                    onSuccess = { enterSuccess(refreshVehicleId) },
+                    onFailure = { e ->
+                        _ui.update {
+                            it.copy(
+                                loading = false,
+                                error = e.message ?: "Failed to refresh Rivian credentials",
+                            )
+                        }
+                    },
+                )
+            }
             !res.vehicleId.isNullOrBlank() -> enterSuccess(res.vehicleId!!)
             res.vehicles.size == 1 -> {
                 val v = res.vehicles.first()
@@ -332,6 +343,7 @@ fun ConnectWizardScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

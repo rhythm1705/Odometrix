@@ -358,11 +358,16 @@ private fun WideBatteryActivityContent(
             }
             Spacer(GlanceModifier.height(6.dp))
 
-            // Native Glance LinearProgressIndicator — exact 0..100% proportion, zero bitmaps
+            // Native Glance LinearProgressIndicator color-coded: green charging, red < 20%, blue otherwise
             val socFraction = if (snapshot.socPct >= 0) {
                 (snapshot.socPct / 100f).coerceIn(0f, 1f)
             } else {
                 0f
+            }
+            val barColor = when {
+                snapshot.isCharging -> androidx.glance.unit.ColorProvider(androidx.compose.ui.graphics.Color(0xFF22C55E))
+                snapshot.socPct in 0..19 -> androidx.glance.unit.ColorProvider(androidx.compose.ui.graphics.Color(0xFFEF4444))
+                else -> androidx.glance.unit.ColorProvider(androidx.compose.ui.graphics.Color(0xFF3B82F6))
             }
             LinearProgressIndicator(
                 progress = socFraction,
@@ -370,7 +375,7 @@ private fun WideBatteryActivityContent(
                     .fillMaxWidth()
                     .height(8.dp)
                     .cornerRadius(4.dp),
-                color = GlanceTheme.colors.primary,
+                color = barColor,
                 backgroundColor = GlanceTheme.colors.surfaceVariant,
             )
 
@@ -427,7 +432,34 @@ private fun WideBatteryActivityContent(
                     )
                 }
             }
-            Spacer(GlanceModifier.height(6.dp))
+            Spacer(GlanceModifier.height(4.dp))
+            val carBitmap = snapshot.vehicleArtworkPath.takeIf { it.isNotBlank() }?.let { path ->
+                runCatching {
+                    val file = java.io.File(path)
+                    if (file.exists() && file.length() > 0L) {
+                        android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                    } else null
+                }.getOrNull()
+            }
+            if (carBitmap != null) {
+                Image(
+                    provider = ImageProvider(carBitmap),
+                    contentDescription = snapshot.vehicleName,
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                )
+            } else {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_stat_odometrix_drive),
+                    contentDescription = snapshot.vehicleName,
+                    colorFilter = ColorFilter.tint(GlanceTheme.colors.primary),
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(30.dp),
+                )
+            }
+            Spacer(GlanceModifier.height(4.dp))
             Text(
                 text = snapshot.lastTripSummary,
                 style = TextStyle(
