@@ -15,11 +15,7 @@ Odometrix's hosted API (`apps/api`) and bundled web/docs assets deploy to **Rail
      - `PR Backend` (`.github/workflows/backend.yml`): migration integrity, whitespace, `cargo fmt --all --check`, `cargo sqlx migrate run`, `cargo sqlx prepare --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all --all-features`.
      - `PR Frontend` (`.github/workflows/frontend.yml`): `pnpm turbo typecheck` and `pnpm test`.
      - `PR Quality` (`.github/workflows/quality.yml`): hygiene, dependency policy, lint, color tokens, logging, docs contract (`pnpm docs:check`), and Compose checks.
-     - `Android PR Checks` (`.github/workflows/android-pr.yml`): path-filtered to `apps/android/**`, running `./gradlew testStagingDebugUnitTest testProductionDebugUnitTest assembleStagingDebug assembleProductionDebug`.
-2. **Merge to `main` -> `staging` (Automatic)**
-   - `.github/workflows/deploy-staging.yml` triggers on pushes to `main` touching `apps/api/**`, `apps/web/**`, `packages/**`, `railway.toml`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, or the workflow itself.
-   - It deploys the `Odometrix` service to the Railway `staging` environment using `RAILWAY_STAGING_TOKEN` and polls `STAGING_HEALTHCHECK_URL` (defaulting to `https://odometrix-staging.up.railway.app/health`) until `GET /health` returns `200 OK`.
-3. **Promote `staging` -> `production` (Manual Gate)**
+2. **Promote `main` -> `production` (Manual Gate)**
    - `.github/workflows/promote-production.yml` triggers only via `workflow_dispatch` with a `git_ref` input (commit SHA, tag, or `main`).
    - The job targets the GitHub `Odometrix / production` environment so required reviewers / deployment protection rules gate every production rollout.
    - It deploys the verified `git_ref` to Railway `production` using `RAILWAY_PRODUCTION_TOKEN` and polls `PRODUCTION_HEALTHCHECK_URL` (defaulting to `https://odometrix-production.up.railway.app/health`) until `200 OK`.

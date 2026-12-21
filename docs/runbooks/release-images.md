@@ -14,7 +14,6 @@ This runbook describes Odometrix's container images and local/CI verification wo
 - **Local single-platform build check:** Run `pnpm verify:image` (`node ./scripts/verify-release-image.mjs --platforms linux/amd64`). It builds `compose/Dockerfile` locally without pushing and enforces a 45-minute timeout.
 - **Multi-platform build check:** Run `pnpm verify:release-image -- --all-platforms` to build both `linux/amd64` and `linux/arm64` locally. Add `--no-cache` when diagnosing a cold build.
 - **Fresh-install Compose verification (`.github/workflows/fresh-install.yml`):** Manually dispatched workflow that validates Compose contracts and runs `pnpm verify:fresh-install` with `--source-build` (`compose/docker-compose.build.yml`).
-- **Runtime contract (`.github/workflows/runtime.yml`):** Scheduled/manual workflow that checks migration integrity (`node tools/migration-integrity.mjs`), runs migrations on a fresh PostgreSQL 18 database, runs `node scripts/verify-populated-upgrade.mjs`, probes `GET /health`, validates Compose config, and inspects the `ghcr.io/rhythm1705/odometrix:candidate-<sha>-amd64` manifest.
 - **Image security scan (`.github/workflows/security.yml`):** Scheduled/manual workflow that builds `compose/Dockerfile` and runs a blocking Trivy scan for fixable `HIGH` and `CRITICAL` vulnerabilities.
 
 ## Source and Compose overlays
