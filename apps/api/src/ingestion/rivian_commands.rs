@@ -770,7 +770,7 @@ pub async fn enroll_phone_key(
                 )
                 .await
                 .map_err(|e| {
-                    tracing::warn!(vehicle_id = %ext_id, error = %e, "Rivian getUserInfo failed before EnrollPhone");
+                    tracing::warn!(vehicle_id = %ext_id, error = %e, "rivian getUserInfo failed before EnrollPhone");
                     anyhow!("Could not fetch Rivian account info for phone key enrollment: {e}")
                 })?;
 
@@ -800,7 +800,7 @@ pub async fn enroll_phone_key(
                 )
                 .await
                 .map_err(|e| {
-                    tracing::warn!(vehicle_id = %ext_id, error = %e, "Rivian EnrollPhone mutation failed");
+                    tracing::warn!(vehicle_id = %ext_id, error = %e, "rivian EnrollPhone mutation failed");
                     anyhow!("Rivian EnrollPhone rejected: {e}")
                 })?;
 
@@ -809,7 +809,7 @@ pub async fn enroll_phone_key(
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
                 if !success {
-                    tracing::warn!(vehicle_id = %ext_id, response = %raw, "Rivian EnrollPhone returned non-success");
+                    tracing::warn!(vehicle_id = %ext_id, response = %raw, "rivian EnrollPhone returned non-success");
                     return Err(anyhow!(
                         "Rivian declined phone key enrollment. Make sure your vehicle has an open key slot."
                     ));
