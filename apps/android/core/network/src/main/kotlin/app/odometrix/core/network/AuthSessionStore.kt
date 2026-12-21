@@ -59,15 +59,48 @@ class TinkAuthSessionStore(
     private val _state = MutableStateFlow(StoredAuthState())
     override val state: StateFlow<StoredAuthState> = _state.asStateFlow()
 
-    private val aead: Aead by lazy {
-        AeadConfig.register()
+    private val aeadLock = Any()
+    @Volatile
+    private var cachedAead: Aead? = null
+
+    private fun getOrCreateAead(): Aead {
+        cachedAead?.let { return it }
+        synchronized(aeadLock) {
+            cachedAead?.let { return it }
+            AeadConfig.register()
+            val primitive = try {
+                buildAeadPrimitive()
+            } catch (_: Exception) {
+                resetKeystoreState()
+                buildAeadPrimitive()
+            }
+            cachedAead = primitive
+            return primitive
+        }
+    }
+
+    private fun buildAeadPrimitive(): Aead =
         AndroidKeysetManager.Builder()
-            .withSharedPref(context, "riviamigo_master_keyset", "riviamigo_tink_prefs")
+            .withSharedPref(context, KEYSET_PREF_NAME, TINK_PREFS_NAME)
             .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
-            .withMasterKeyUri("android-keystore://riviamigo_auth_master_key")
+            .withMasterKeyUri("android-keystore://$MASTER_KEY_ALIAS")
             .build()
             .keysetHandle
             .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+
+    private fun resetKeystoreState() {
+        runCatching {
+            context.getSharedPreferences(TINK_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit()
+        }
+        runCatching {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias(MASTER_KEY_ALIAS)) {
+                ks.deleteEntry(MASTER_KEY_ALIAS)
+            }
+        }
     }
 
     val activeServerFlow: Flow<ServerProfile?> = state.map { it.activeServer }
@@ -75,11 +108,16 @@ class TinkAuthSessionStore(
     override suspend fun hydrate() {
         val prefs = context.authDataStore.data.first()
         val encoded = prefs[encryptedBlobKey] ?: return
-        runCatching {
+        val result = runCatching {
             val cipherBytes = Base64.decode(encoded, Base64.NO_WRAP)
-            val plainBytes = aead.decrypt(cipherBytes, ASSOCIATED_DATA)
-            val decoded = json.decodeFromString<StoredAuthState>(plainBytes.decodeToString())
+            val plainBytes = getOrCreateAead().decrypt(cipherBytes, ASSOCIATED_DATA)
+            json.decodeFromString<StoredAuthState>(plainBytes.decodeToString())
+        }
+        result.onSuccess { decoded ->
             _state.value = decoded
+        }.onFailure {
+            context.authDataStore.edit { p -> p.remove(encryptedBlobKey) }
+            _state.value = StoredAuthState()
         }
     }
 
@@ -87,7 +125,7 @@ class TinkAuthSessionStore(
         val next = transform(_state.value)
         _state.value = next
         val plainBytes = json.encodeToString(next).encodeToByteArray()
-        val cipherBytes = aead.encrypt(plainBytes, ASSOCIATED_DATA)
+        val cipherBytes = getOrCreateAead().encrypt(plainBytes, ASSOCIATED_DATA)
         val encoded = Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
         context.authDataStore.edit { prefs ->
             prefs[encryptedBlobKey] = encoded
@@ -108,6 +146,9 @@ class TinkAuthSessionStore(
     }
 
     companion object {
+        private const val KEYSET_PREF_NAME = "riviamigo_master_keyset"
+        private const val TINK_PREFS_NAME = "riviamigo_tink_prefs"
+        private const val MASTER_KEY_ALIAS = "riviamigo_auth_master_key"
         private val ASSOCIATED_DATA = "riviamigo-auth-state-v1".encodeToByteArray()
     }
 }

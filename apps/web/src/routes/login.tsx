@@ -224,7 +224,7 @@ export function LoginPage() {
             alt="Odometrix"
             className="block h-14 w-auto max-w-full object-contain"
           />
-          <p className="mt-1.5 text-sm text-fg-tertiary">Your Rivian's data companion.</p>
+          <p className="mt-1.5 text-sm text-fg-tertiary">Your multi-vehicle telemetry companion.</p>
         </div>
 
         {/* Auth card */}
@@ -253,7 +253,25 @@ export function LoginPage() {
             </p>
           )}
 
-          {!setupRequired && !config && <p role="status" className="text-xs text-fg-secondary">Loading sign-in options…</p>}
+          {!setupRequired && !config && !setup.isError && !authConfig.isError && (
+            <p role="status" className="text-xs text-fg-secondary">Loading sign-in options…</p>
+          )}
+          {(setup.isError || authConfig.isError) && (
+            <div role="alert" className="mb-4 flex flex-col gap-2 rounded-lg border border-status-danger/20 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
+              <p>Could not load sign-in options. The API may be temporarily unavailable.</p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  void setup.refetch();
+                  if (setup.isSuccess && !setupRequired) void authConfig.refetch();
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
           {ssoReady && <Button type="button" size="lg" className="w-full" loading={loading} onClick={startSso}>{config?.button_label || 'Sign in with SSO'}</Button>}
           {error && !passwordEnabled && <p role="alert" className="mt-4 text-xs text-status-danger bg-status-danger/10 border border-status-danger/20 rounded-lg px-3 py-2">{error}</p>}
           {ssoReady && passwordEnabled && <div className="my-1 flex items-center gap-3 text-[11px] text-fg-tertiary"><span className="h-px flex-1 bg-border" /><span>or</span><span className="h-px flex-1 bg-border" /></div>}

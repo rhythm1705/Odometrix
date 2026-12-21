@@ -105,7 +105,7 @@ async fn demo_fleet_status(
     };
 
     let demo_user_row: Option<(Uuid, String, i32, bool)> = sqlx::query_as(
-        "SELECT id, email, max_vehicles, disabled FROM odometrix.users WHERE lower(email) = lower($1)",
+        "SELECT id, email, max_vehicles, is_disabled FROM odometrix.users WHERE lower(email) = lower($1)",
     )
     .bind(DEFAULT_DEMO_CLIENT_EMAIL)
     .fetch_optional(&state.pool)
@@ -194,16 +194,20 @@ async fn provision_demo_fleet(
         .to_owned();
     let pw_hash = hash_password(&password)?;
 
-    let existing_user: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM odometrix.users WHERE lower(email) = lower($1)")
-            .bind(&email)
-            .fetch_optional(&state.pool)
-            .await?;
+    let existing_user: Option<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, role, signup_source FROM odometrix.users WHERE lower(email) = lower($1)",
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await?;
 
-    let user_id = if let Some(uid) = existing_user {
+    let user_id = if let Some((uid, role, signup_source)) = existing_user {
+        if role != "user" || signup_source != "dev_demo_fleet" {
+            return Err(AppError::Forbidden);
+        }
         sqlx::query(
             "UPDATE odometrix.users
-             SET password_hash = $2, disabled = FALSE, email_verified_at = COALESCE(email_verified_at, now()),
+             SET password_hash = $2, is_disabled = FALSE, email_verified_at = COALESCE(email_verified_at, now()),
                  max_vehicles = GREATEST(max_vehicles, 20), updated_at = now()
              WHERE id = $1",
         )
@@ -343,6 +347,17 @@ async fn proxy_dev_post(url: String, body: Value) -> Result<Json<Value>, AppErro
     Ok(Json(payload))
 }
 
+fn validate_demo_vin(vin: &str) -> Result<&str, AppError> {
+    let trimmed = vin.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 32
+        || !trimmed.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        return Err(AppError::Validation("invalid VIN format".into()));
+    }
+    Ok(trimmed)
+}
+
 async fn set_vehicle_scenario(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -350,6 +365,7 @@ async fn set_vehicle_scenario(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    let vin = validate_demo_vin(&vin)?;
     let base = require_dev_emulator_base(&state)?;
     proxy_dev_post(format!("{base}/_dev/vehicles/{vin}/scenario"), body).await
 }
@@ -361,6 +377,7 @@ async fn set_vehicle_controls(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    let vin = validate_demo_vin(&vin)?;
     let base = require_dev_emulator_base(&state)?;
     proxy_dev_post(format!("{base}/_dev/vehicles/{vin}/controls"), body).await
 }
@@ -372,6 +389,7 @@ async fn set_vehicle_fault(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    let vin = validate_demo_vin(&vin)?;
     let base = require_dev_emulator_base(&state)?;
     proxy_dev_post(format!("{base}/_dev/vehicles/{vin}/fault"), body).await
 }

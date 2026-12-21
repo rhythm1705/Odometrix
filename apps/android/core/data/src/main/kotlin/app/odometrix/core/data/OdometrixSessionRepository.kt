@@ -73,6 +73,12 @@ class OdometrixSessionRepository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var reconnectJob: Job? = null
     private var feedHealthJob: Job? = null
+    @Volatile
+    private var onSessionClearedHook: (suspend () -> Unit)? = null
+
+    fun setOnSessionClearedHook(hook: suspend () -> Unit) {
+        onSessionClearedHook = hook
+    }
 
     private val _state = MutableStateFlow(SessionUiState())
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
@@ -516,6 +522,28 @@ class OdometrixSessionRepository(
         reconnectJob?.cancel()
         feedHealthJob?.cancel()
         currentUid?.let { snapshotDao.clearForUser(it) }
+        runCatching { onSessionClearedHook?.invoke() }
+        sessionStore.clearSession(explicitLogout = true)
+        _state.update {
+            SessionUiState(
+                hydrated = true,
+                activeServer = it.activeServer,
+                servers = it.servers,
+            )
+        }
+    }
+
+    suspend fun deleteOwnAccount(
+        password: String? = null,
+        confirmEmail: String? = null,
+    ): Result<Unit> = runCatching {
+        api.deleteOwnAccount(password = password, confirmEmail = confirmEmail)
+        val currentUid = _state.value.me?.userId
+        liveClient.disconnect()
+        reconnectJob?.cancel()
+        feedHealthJob?.cancel()
+        currentUid?.let { snapshotDao.clearForUser(it) }
+        runCatching { onSessionClearedHook?.invoke() }
         sessionStore.clearSession(explicitLogout = true)
         _state.update {
             SessionUiState(

@@ -22,6 +22,46 @@ updates:
       - dependencies
       - rust
 
+  - package-ecosystem: cargo
+    directory: /apps/admin-web
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+    open-pull-requests-limit: 0
+    groups:
+      non-major-dependencies:
+        update-types:
+          - minor
+          - patch
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - '*'
+    labels:
+      - dependencies
+      - rust
+
+  - package-ecosystem: gradle
+    directory: /apps/android
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+    open-pull-requests-limit: 0
+    groups:
+      non-major-dependencies:
+        update-types:
+          - minor
+          - patch
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - '*'
+    labels:
+      - dependencies
+      - android
+
   - package-ecosystem: npm
     directory: /
     schedule:

@@ -117,7 +117,7 @@ export default mergeConfig(
       },
     },
     build: {
-      sourcemap: true,
+      sourcemap: 'hidden',
       rollupOptions: {
         output: {
           manualChunks: (id) => {

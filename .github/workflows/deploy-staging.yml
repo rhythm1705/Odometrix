@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'apps/api/**'
+      - 'apps/admin-web/**'
+      - 'apps/docs/**'
+      - 'docs/**'
       - 'apps/web/**'
       - 'packages/**'
       - 'railway.toml'
@@ -40,7 +43,7 @@ jobs:
           fi
 
       - name: Install Railway CLI
-        run: npm install --global @railway/cli
+        run: npm install --global @railway/cli@4.11.1
 
       - name: Deploy Odometrix API to Railway staging
         env:

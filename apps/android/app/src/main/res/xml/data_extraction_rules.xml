@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="riviamigo_tink_prefs.xml" />
+        <exclude domain="sharedpref" path="riviamigo_widget_snapshot.xml" />
+        <exclude domain="database" path="riviamigo_offline_cache.db" />
+        <exclude domain="file" path="datastore/riviamigo_secure_auth.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="riviamigo_tink_prefs.xml" />
+        <exclude domain="sharedpref" path="riviamigo_widget_snapshot.xml" />
+        <exclude domain="database" path="riviamigo_offline_cache.db" />
+        <exclude domain="file" path="datastore/riviamigo_secure_auth.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

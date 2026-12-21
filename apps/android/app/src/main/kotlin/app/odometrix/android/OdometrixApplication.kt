@@ -3,7 +3,9 @@ package app.odometrix.android
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import app.odometrix.android.widgets.WidgetSnapshotStore
 import app.odometrix.android.widgets.WidgetSyncWorker
+import app.odometrix.core.data.OdometrixSessionRepository
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -24,6 +26,9 @@ class OdometrixApplication : Application(), SingletonImageLoader.Factory, Config
     lateinit var authenticatedOkHttpClient: OkHttpClient
 
     @Inject
+    lateinit var sessionRepository: OdometrixSessionRepository
+
+    @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
     private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -35,6 +40,9 @@ class OdometrixApplication : Application(), SingletonImageLoader.Factory, Config
 
     override fun onCreate() {
         super.onCreate()
+        sessionRepository.setOnSessionClearedHook {
+            WidgetSnapshotStore.clear(this@OdometrixApplication)
+        }
         // Defer periodic WorkManager scheduling off the main thread for instant cold start
         appInitScope.launch {
             runCatching { WidgetSyncWorker.schedulePeriodic(this@OdometrixApplication) }

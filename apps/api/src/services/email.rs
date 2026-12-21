@@ -87,7 +87,8 @@ impl EmailSender for SmtpEmailSender {
         } else {
             AsyncSmtpTransport::<Tokio1Executor>::relay(&self.config.host)?
         }
-        .port(self.config.port);
+        .port(self.config.port)
+        .timeout(Some(std::time::Duration::from_secs(10)));
 
         if let (Some(username), Some(password)) =
             (self.config.username.clone(), self.config.password.clone())
@@ -106,9 +107,8 @@ pub struct LoggingEmailSender;
 
 #[async_trait]
 impl EmailSender for LoggingEmailSender {
-    async fn send_email(&self, to: &str, subject: &str, _body_text: &str) -> anyhow::Result<()> {
+    async fn send_email(&self, _to: &str, subject: &str, _body_text: &str) -> anyhow::Result<()> {
         tracing::info!(
-            to = %to,
             subject = %subject,
             "SMTP_HOST not configured; skipping outbound email delivery"
         );

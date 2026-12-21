@@ -1,0 +1,51 @@
+name: Admin Web PR Checks
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'apps/admin-web/**'
+      - '.github/workflows/admin-web.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: admin-web-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  admin-web-check:
+    name: Admin Web WASM Check & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/admin-web
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Install trunk and cargo-audit
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: trunk,cargo-audit
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy (wasm32-unknown-unknown)
+        run: cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings
+
+      - name: Build release WASM bundle
+        run: trunk build --release --public-url /admin/
+
+      - name: Cargo audit
+        run: cargo audit --deny warnings

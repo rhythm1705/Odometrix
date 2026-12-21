@@ -160,6 +160,20 @@ function installSessionClearedHandler(client: QueryClient) {
   window.addEventListener('riviamigo:session-cleared', () => {
     client.cancelQueries();
     client.clear();
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && key.startsWith('rm-query-cache-v2-')) {
+          toRemove.push(key);
+        }
+      }
+      for (const key of toRemove) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage access failures in private/restricted browsers.
+    }
   });
 }
 

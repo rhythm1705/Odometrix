@@ -38,10 +38,6 @@ pub fn router() -> Router<AppState> {
         )
         .route("/admin/users/{id}", patch(update_user).delete(delete_user))
         .route("/admin/users/{id}/detail", get(get_user_detail))
-        .route(
-            "/admin/users/{id}/import-riviamigo",
-            post(import_riviamigo_for_user),
-        )
         .route("/admin/imports", get(list_user_imports))
         .route(
             "/admin/users/{id}/vehicles",
@@ -60,9 +56,37 @@ pub fn router() -> Router<AppState> {
         )
 }
 
+pub fn import_router() -> Router<AppState> {
+    Router::new().route(
+        "/admin/users/{id}/import-riviamigo",
+        post(import_riviamigo_for_user),
+    )
+}
+
+#[derive(Deserialize)]
+struct PaginationQuery {
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+fn clamp_pagination(limit: Option<i64>, offset: Option<i64>) -> (i64, i64) {
+    let limit = limit.unwrap_or(50).clamp(1, 200);
+    let offset = offset.unwrap_or(0).max(0);
+    (limit, offset)
+}
+
+fn escape_like(input: &str) -> String {
+    input
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 #[derive(Deserialize)]
 struct ListUsersQuery {
     search: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -121,12 +145,20 @@ async fn list_users(
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
 
+    let (limit, offset) = clamp_pagination(query.limit, query.offset);
     let search = query.search.unwrap_or_default().trim().to_string();
     let pattern = if search.is_empty() {
         "%".to_string()
     } else {
-        format!("%{}%", search.to_lowercase())
+        format!("%{}%", escape_like(&search.to_lowercase()))
     };
+
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT FROM odometrix.users u WHERE lower(u.email) LIKE $1 ESCAPE '\\'",
+    )
+    .bind(&pattern)
+    .fetch_one(&state.pool)
+    .await?;
 
     let rows = sqlx::query(
         "SELECT u.id, u.email, u.role, u.is_disabled, u.plan_tier, u.max_vehicles,
@@ -134,11 +166,14 @@ async fn list_users(
                 COUNT(vm.vehicle_id)::INT AS vehicle_count
          FROM odometrix.users u
          LEFT JOIN odometrix.vehicle_memberships vm ON vm.user_id = u.id
-         WHERE lower(u.email) LIKE $1
+         WHERE lower(u.email) LIKE $1 ESCAPE '\\'
          GROUP BY u.id
-         ORDER BY u.created_at DESC",
+         ORDER BY u.created_at DESC
+         LIMIT $2 OFFSET $3",
     )
     .bind(pattern)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(&state.pool)
     .await?;
 
@@ -161,20 +196,30 @@ async fn list_users(
         })
         .collect();
 
-    Ok(Json(serde_json::json!({ "users": users })))
+    Ok(Json(serde_json::json!({
+        "users": users,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    })))
 }
 
 async fn list_admin_vehicle_options(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(query): Query<PaginationQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    let (limit, offset) = clamp_pagination(query.limit, query.offset);
 
     let rows = sqlx::query(
         "SELECT id, COALESCE(name, model) AS display_name, model
          FROM odometrix.vehicles
-         ORDER BY created_at DESC",
+         ORDER BY created_at DESC
+         LIMIT $1 OFFSET $2",
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(&state.pool)
     .await?;
 
@@ -189,7 +234,11 @@ async fn list_admin_vehicle_options(
         })
         .collect();
 
-    Ok(Json(serde_json::json!({ "vehicles": vehicles })))
+    Ok(Json(serde_json::json!({
+        "vehicles": vehicles,
+        "limit": limit,
+        "offset": offset,
+    })))
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -327,8 +376,10 @@ async fn create_account_invitation(
 async fn list_account_invitations(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(query): Query<PaginationQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    let (limit, offset) = clamp_pagination(query.limit, query.offset);
     let invitations = sqlx::query_as::<_, AccountInvitationPayload>(
         "SELECT ai.id, ai.invitee_email, ai.vehicle_id,
                 COALESCE(v.name, v.model) AS vehicle_name,
@@ -340,11 +391,18 @@ async fn list_account_invitations(
          LEFT JOIN odometrix.account_invitation_vehicles aiv ON aiv.invitation_id = ai.id
          LEFT JOIN odometrix.vehicles v2 ON v2.id = aiv.vehicle_id
          GROUP BY ai.id, v.name, v.model
-         ORDER BY ai.created_at DESC",
+         ORDER BY ai.created_at DESC
+         LIMIT $1 OFFSET $2",
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(&state.pool)
     .await?;
-    Ok(Json(serde_json::json!({ "invitations": invitations })))
+    Ok(Json(serde_json::json!({
+        "invitations": invitations,
+        "limit": limit,
+        "offset": offset,
+    })))
 }
 
 async fn revoke_account_invitation(
@@ -380,10 +438,11 @@ fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn audit_log(pool: &sqlx::PgPool, event: &'static str, user_id: Uuid, _detail: String) {
+fn audit_log(pool: &sqlx::PgPool, event: &'static str, user_id: Uuid, detail: String) {
     let pool = pool.clone();
     tokio::spawn(async move {
         if let Err(error) = SecurityAuditEvent::success(event, Some(user_id))
+            .target(detail)
             .record(&pool)
             .await
         {
@@ -432,7 +491,15 @@ async fn update_user(
         }
     }
 
-    let email = body.email.as_ref().map(|v| v.trim().to_lowercase());
+    let email = if let Some(raw_email) = body.email.as_deref() {
+        let normalized = raw_email.trim().to_ascii_lowercase();
+        if normalized.is_empty() || normalized.len() > 254 || !normalized.contains('@') {
+            return Err(AppError::Validation("valid email required".into()));
+        }
+        Some(normalized)
+    } else {
+        None
+    };
     let role_str = body
         .role
         .as_deref()
@@ -863,9 +930,10 @@ async fn list_user_invites_payload(
         .collect())
 }
 
-fn support_audit(pool: sqlx::PgPool, event: &'static str, user_id: Option<Uuid>, _detail: String) {
+fn support_audit(pool: sqlx::PgPool, event: &'static str, user_id: Option<Uuid>, detail: String) {
     tokio::spawn(async move {
         let result = SecurityAuditEvent::success(event, user_id)
+            .target(detail)
             .record(&pool)
             .await;
         if let Err(error) = result {
@@ -919,7 +987,7 @@ async fn admin_overview(
     .unwrap_or(false);
 
     let audit_rows = sqlx::query(
-        "SELECT event_type, user_id, detail, created_at
+        "SELECT event_type, user_id, target, outcome, detail, created_at
          FROM odometrix.security_events
          ORDER BY created_at DESC
          LIMIT 20",
@@ -929,11 +997,14 @@ async fn admin_overview(
     let recent_audit_events: Vec<serde_json::Value> = audit_rows
         .into_iter()
         .map(|row| {
+            let target: Option<String> = row.get("target");
+            let detail: Option<String> = row.get("detail");
+            let outcome: String = row.get("outcome");
             serde_json::json!({
                 "event": row.get::<String, _>("event_type"),
                 "actor_user_id": row.get::<Option<Uuid>, _>("user_id"),
-                "target": row.get::<Option<String>, _>("detail"),
-                "outcome": "recorded",
+                "target": target.or(detail),
+                "outcome": outcome,
                 "created_at": row.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
             })
         })
@@ -1058,15 +1129,33 @@ async fn list_user_imports(
 async fn create_admin_docs_session(
     State(state): State<AppState>,
     auth: AuthUser,
+    headers: axum::http::HeaderMap,
 ) -> Result<axum::response::Response, AppError> {
-    use axum::http::header::SET_COOKIE;
+    use axum::http::header::{AUTHORIZATION, SET_COOKIE};
     use axum::response::IntoResponse;
 
     require_admin_or_super_user(&state.pool, auth.user_id).await?;
+    let session_id = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .and_then(|bearer| {
+            let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+            validation.set_issuer(&["odometrix.app"]);
+            validation.leeway = 0;
+            jsonwebtoken::decode::<crate::middleware::auth::Claims>(
+                bearer,
+                &state.jwt_keys.decoding,
+                &validation,
+            )
+            .ok()
+            .and_then(|data| data.claims.sid)
+        });
     let token = crate::middleware::auth::issue_session_access_token(
         auth.user_id,
         None,
-        None,
+        session_id,
         &state.jwt_keys,
     )?;
     let secure = if state.config.allows_insecure_refresh_cookies() {
@@ -1075,7 +1164,7 @@ async fn create_admin_docs_session(
         "; Secure"
     };
     let cookie = format!(
-        "odometrix_docs_token={token}; HttpOnly{secure}; SameSite=Lax; Path=/; Max-Age=900"
+        "odometrix_docs_token={token}; HttpOnly{secure}; SameSite=Strict; Path=/; Max-Age=900"
     );
     Ok((
         [(SET_COOKIE, cookie)],
@@ -1096,7 +1185,7 @@ async fn clear_admin_docs_session(
         "; Secure"
     };
     let cookie =
-        format!("odometrix_docs_token=; HttpOnly{secure}; SameSite=Lax; Path=/; Max-Age=0");
+        format!("odometrix_docs_token=; HttpOnly{secure}; SameSite=Strict; Path=/; Max-Age=0");
     Ok((
         [(SET_COOKIE, cookie)],
         Json(serde_json::json!({ "ok": true })),

@@ -556,6 +556,13 @@ impl Config {
             "Response byte limits must be positive"
         );
         OidcEnvOverrides::from_env()?.validate()?;
+        if let Some(env_name) = self.odometrix_env.as_deref() {
+            let lower = env_name.trim().to_ascii_lowercase();
+            anyhow::ensure!(
+                matches!(lower.as_str(), "production" | "staging" | "development"),
+                "ODOMETRIX_ENV must be one of production, staging, or development (got '{env_name}')"
+            );
+        }
         let is_production = self.is_production();
         let bind_address: IpAddr =
             self.origin_bind

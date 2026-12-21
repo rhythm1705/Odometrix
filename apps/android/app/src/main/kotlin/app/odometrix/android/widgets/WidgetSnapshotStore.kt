@@ -120,6 +120,13 @@ object WidgetPrefKeys {
 object WidgetSnapshotStore {
     private const val PREFS_NAME = "riviamigo_widget_snapshot"
 
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+    }
+
     fun save(context: Context, snapshot: VehicleWidgetSnapshot) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

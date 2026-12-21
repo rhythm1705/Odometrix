@@ -1204,6 +1204,25 @@ async fn add_vehicle(
 
     let is_new = existing_vehicle_id.is_none();
 
+    if is_new {
+        let (user_role, max_vehicles): (String, i32) =
+            sqlx::query_as("SELECT role, max_vehicles FROM odometrix.users WHERE id = $1")
+                .bind(auth.user_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !matches!(user_role.as_str(), "admin" | "super_user") {
+            let owned_count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM odometrix.vehicle_memberships WHERE user_id = $1 AND role = 'owner'",
+            )
+            .bind(auth.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if owned_count >= i64::from(max_vehicles) {
+                return Err(AppError::ResourceLimited("vehicle quota reached"));
+            }
+        }
+    }
+
     let vehicle_id = if let Some(existing_vehicle_id) = existing_vehicle_id {
         refresh_vehicle_vin(&mut tx, existing_vehicle_id, verified.vin.as_deref()).await?;
 
@@ -2272,7 +2291,8 @@ async fn accept_invite(
     let token_hash = hash_invite_token(&token);
     let mut tx = state.pool.begin().await?;
     let invite = sqlx::query(
-        "SELECT i.id, i.vehicle_id, i.invitee_email, i.role, i.expires_at, i.accepted_at, i.revoked_at, u.email AS user_email
+        "SELECT i.id, i.vehicle_id, i.invitee_email, i.role, i.expires_at, i.accepted_at, i.revoked_at,
+                u.email AS user_email, u.email_verified_at
          FROM odometrix.vehicle_invites i
          JOIN odometrix.users u ON u.id = $2
          WHERE i.token_hash = $1
@@ -2304,6 +2324,21 @@ async fn accept_invite(
     let user_email = invite.get::<String, _>("user_email").to_lowercase();
     if invitee_email.to_lowercase() != user_email {
         return Err(AppError::Forbidden);
+    }
+    let email_verified_at =
+        invite.get::<Option<chrono::DateTime<chrono::Utc>>, _>("email_verified_at");
+    if email_verified_at.is_none() {
+        let email_verification_required: bool = sqlx::query_scalar(
+            "SELECT COALESCE(email_verification_required, FALSE)
+             FROM odometrix.authentication_settings
+             WHERE id = TRUE",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(false);
+        if email_verification_required {
+            return Err(AppError::Forbidden);
+        }
     }
     let vehicle_id = invite.get::<Uuid, _>("vehicle_id");
     let role = invite.get::<String, _>("role");

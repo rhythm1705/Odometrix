@@ -13,7 +13,7 @@ export type ClientErrorSeverity = 'warn' | 'error';
 
 const LEVEL_RANK: Record<ClientLogLevel, number> = { trace: 10, debug: 20, info: 30, warn: 40, error: 50 };
 const LEVEL_STORAGE_KEY = 'rm-log-level';
-const DEFAULT_LEVEL: ClientLogLevel = 'info';
+const DEFAULT_LEVEL: ClientLogLevel = (import.meta as { env?: { PROD?: boolean } }).env?.PROD ? 'warn' : 'info';
 // Never logged at any level, mirroring the server's "never log" list.
 const SENSITIVE_FIELD = /^(password|passwd|secret|token|access_token|refresh_token|api_key|apikey|cookie|authorization|email|vin|lat|lon|lng|latitude|longitude|address)$/i;
 const UUID_VALUE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

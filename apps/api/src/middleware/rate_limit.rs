@@ -139,21 +139,31 @@ fn trusted_client_ip<T>(req: &Request<T>) -> Option<IpAddr> {
 }
 
 fn parse_forwarded_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    if let Some(xff_raw) = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+    {
+        let mut last_parsed: Option<IpAddr> = None;
+        for part in xff_raw.split(',').rev().map(str::trim) {
+            if part.is_empty() {
+                continue;
+            }
+            if let Ok(ip) = part.parse::<IpAddr>() {
+                last_parsed = Some(ip);
+                if !is_trusted_proxy(ip) {
+                    return Some(ip);
+                }
+            }
+        }
+        if last_parsed.is_some() {
+            return last_parsed;
+        }
+    }
+
     headers
         .get("x-real-ip")
         .and_then(|value| value.to_str().ok())
         .and_then(|raw| raw.trim().parse().ok())
-        .or_else(|| {
-            headers
-                .get("x-forwarded-for")
-                .and_then(|value| value.to_str().ok())
-                .and_then(|raw| {
-                    raw.split(',')
-                        .map(str::trim)
-                        .find(|part| !part.is_empty())
-                        .and_then(|first| first.parse().ok())
-                })
-        })
 }
 
 fn is_trusted_proxy(ip: IpAddr) -> bool {
@@ -199,10 +209,29 @@ mod tests {
     }
 
     #[test]
-    fn trusted_private_proxy_extracts_first_forwarded_for_ip() {
+    fn trusted_private_proxy_extracts_rightmost_untrusted_forwarded_for_ip() {
         let mut req = Request::builder()
             .uri("/v1/auth/login")
-            .header("x-forwarded-for", "198.51.100.42, 10.0.0.5")
+            .header("x-forwarded-for", "1.2.3.4, 198.51.100.42, 10.0.0.5")
+            .body(())
+            .unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(SocketAddr::from((
+                [100, 64, 0, 12],
+                443,
+            ))));
+        assert_eq!(
+            trusted_client_ip(&req),
+            Some(IpAddr::from([198, 51, 100, 42]))
+        );
+    }
+
+    #[test]
+    fn spoofed_x_real_ip_is_ignored_when_x_forwarded_for_present() {
+        let mut req = Request::builder()
+            .uri("/v1/auth/login")
+            .header("x-real-ip", "9.9.9.9")
+            .header("x-forwarded-for", "198.51.100.42")
             .body(())
             .unwrap();
         req.extensions_mut()

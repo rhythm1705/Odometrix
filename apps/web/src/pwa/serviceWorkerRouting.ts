@@ -43,7 +43,7 @@ export interface RoutableRequest {
  * are authenticated, user-specific, or live, and must fail honestly offline so
  * the app can show its own offline state.
  */
-const NETWORK_ONLY_PREFIXES = ['/v1/', '/v2/', '/health'];
+const NETWORK_ONLY_PREFIXES = ['/v1/', '/v2/', '/health', '/admin/', '/docs/'];
 
 const STATIC_ASSET_PATTERN =
   /^\/(?:[^/]+\.(?:svg|png|webp|ico|webmanifest)|pwa\/[^/]+\.png|vehicle-images\/fallbacks\/.+\.(?:webp|png|json))$/;

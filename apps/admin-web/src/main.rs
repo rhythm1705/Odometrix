@@ -26,10 +26,21 @@ fn main() {
 #[component]
 fn App() -> impl IntoView {
     let (api_base, set_api_base) = signal(api::default_api_base());
-    let (token, set_token) = signal(api::load_saved_token());
+    let (token, set_token) = signal::<Option<String>>(None);
     let (me, set_me) = signal::<Option<api::MeResponse>>(None);
     let (auth_error, set_auth_error) = signal::<Option<String>>(None);
     let (tab, set_tab) = signal(AdminTab::Overview);
+    let (demo_enabled, set_demo_enabled) = signal(false);
+
+    // Attempt to restore an existing HttpOnly refresh-cookie session into memory.
+    {
+        let base = api_base.get_untracked();
+        spawn_local(async move {
+            if let Ok(Some(tok)) = api::bootstrap_session(&base).await {
+                set_token.set(Some(tok));
+            }
+        });
+    }
 
     Effect::new(move |_| {
         if let Some(tok) = token.get() {
@@ -42,11 +53,14 @@ fn App() -> impl IntoView {
                         if let Err(err) = api::init_docs_session(&base, &tok).await {
                             leptos::logging::warn!("docs session init failed: {err}");
                         }
+                        if let Ok(st) = api::fetch_demo_fleet_status(&base, &tok).await {
+                            set_demo_enabled.set(st.enabled);
+                        }
                         set_me.set(Some(user));
                         set_auth_error.set(None);
                     }
                     Ok(user) => {
-                        api::save_token(None);
+                        api::logout(&base, Some(&tok)).await;
                         set_token.set(None);
                         set_me.set(None);
                         set_auth_error.set(Some(format!(
@@ -55,7 +69,6 @@ fn App() -> impl IntoView {
                         )));
                     }
                     Err(err) => {
-                        api::save_token(None);
                         set_token.set(None);
                         set_me.set(None);
                         set_auth_error.set(Some(err));
@@ -65,10 +78,44 @@ fn App() -> impl IntoView {
         }
     });
 
+    // Silently refresh the in-memory access token every 12 minutes using the
+    // HttpOnly refresh cookie so admin sessions don't break at 15 minutes.
+    Effect::new(move |_| {
+        if me.get().is_some() {
+            let base = api_base.get_untracked();
+            let handle = leptos::prelude::set_interval_with_handle(
+                move || {
+                    let b = base.clone();
+                    spawn_local(async move {
+                        match api::refresh_session(&b).await {
+                            Ok(new_tok) => set_token.set(Some(new_tok)),
+                            Err(err) => {
+                                set_token.set(None);
+                                set_me.set(None);
+                                set_auth_error.set(Some(format!("Session expired: {err}")));
+                            }
+                        }
+                    });
+                },
+                std::time::Duration::from_secs(12 * 60),
+            );
+            on_cleanup(move || {
+                if let Ok(h) = handle {
+                    h.clear();
+                }
+            });
+        }
+    });
+
     let logout = move |_| {
-        api::save_token(None);
+        let base = api_base.get_untracked();
+        let tok = token.get_untracked();
         set_token.set(None);
         set_me.set(None);
+        set_demo_enabled.set(false);
+        spawn_local(async move {
+            api::logout(&base, tok.as_deref()).await;
+        });
     };
 
     view! {
@@ -119,10 +166,12 @@ fn App() -> impl IntoView {
                                 class=move || if tab.get() == AdminTab::Import { "nav-btn active" } else { "nav-btn" }
                                 on:click=move |_| set_tab.set(AdminTab::Import)
                             >"Riviamigo Import"</button>
-                            <button
-                                class=move || if tab.get() == AdminTab::DemoFleet { "nav-btn active" } else { "nav-btn" }
-                                on:click=move |_| set_tab.set(AdminTab::DemoFleet)
-                            >"Demo Fleet"</button>
+                            {move || demo_enabled.get().then(|| view! {
+                                <button
+                                    class=move || if tab.get() == AdminTab::DemoFleet { "nav-btn active" } else { "nav-btn" }
+                                    on:click=move |_| set_tab.set(AdminTab::DemoFleet)
+                                >"Demo Fleet"</button>
+                            })}
                             <a
                                 class="nav-btn"
                                 href=docs_url
@@ -138,7 +187,7 @@ fn App() -> impl IntoView {
                         <main class="main">
                             {move || match tab.get() {
                                 AdminTab::Overview => view! { <OverviewView base=base.clone() token=tok.clone() /> }.into_any(),
-                                AdminTab::Users => view! { <UsersView base=base.clone() token=tok.clone() /> }.into_any(),
+                                AdminTab::Users => view! { <UsersView base=base.clone() token=tok.clone() current_role=user.role.clone() /> }.into_any(),
                                 AdminTab::Auth => view! { <AuthSettingsView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::System => view! { <SystemView base=base.clone() token=tok.clone() /> }.into_any(),
                                 AdminTab::Import => view! { <ImportView base=base.clone() token=tok.clone() /> }.into_any(),
@@ -175,7 +224,6 @@ fn LoginView(
         spawn_local(async move {
             match api::login(&base, &em, &pw).await {
                 Ok(tok) => {
-                    api::save_token(Some(&tok));
                     set_token.set(Some(tok));
                 }
                 Err(err) => set_auth_error.set(Some(err)),
@@ -197,12 +245,14 @@ fn LoginView(
                     <span class="stat-label" style="margin: 0;">"Administrator sign-in only (Leptos + WebAssembly)"</span>
                 </div>
                 {move || auth_error.get().map(|e| view! { <div class="alert err">{e}</div> })}
-                <label>"Backend API URL"</label>
-                <input
-                    type="text"
-                    prop:value=move || api_base.get()
-                    on:input=move |ev| set_api_base.set(event_target_value(&ev))
-                />
+                {api::is_local_origin().then(|| view! {
+                    <label>"Backend API URL"</label>
+                    <input
+                        type="text"
+                        prop:value=move || api_base.get()
+                        on:input=move |ev| set_api_base.set(event_target_value(&ev))
+                    />
+                })}
                 <label>"Admin Email"</label>
                 <input
                     type="email"
@@ -302,13 +352,20 @@ fn OverviewView(base: String, token: String) -> impl IntoView {
                                     <tr><th>"Event"</th><th>"Target"</th><th>"Outcome"</th><th>"Time"</th></tr>
                                 </thead>
                                 <tbody>
-                                    {ov.recent_audit_events.into_iter().map(|ev| view! {
-                                        <tr>
-                                            <td>{ev.event}</td>
-                                            <td>{ev.target.unwrap_or_else(|| "-".into())}</td>
-                                            <td><span class="badge ok">{ev.outcome}</span></td>
-                                            <td>{ev.created_at}</td>
-                                        </tr>
+                                    {ov.recent_audit_events.into_iter().map(|ev| {
+                                        let badge_cls = if ev.outcome.eq_ignore_ascii_case("failure") {
+                                            "badge err"
+                                        } else {
+                                            "badge ok"
+                                        };
+                                        view! {
+                                            <tr>
+                                                <td>{ev.event}</td>
+                                                <td>{ev.target.unwrap_or_else(|| "-".into())}</td>
+                                                <td><span class=badge_cls>{ev.outcome}</span></td>
+                                                <td>{ev.created_at}</td>
+                                            </tr>
+                                        }
                                     }).collect_view()}
                                 </tbody>
                             </table>
@@ -331,9 +388,9 @@ fn OverviewView(base: String, token: String) -> impl IntoView {
                     <h3 style="margin-top: 0;">"Rivian Stewardship"</h3>
                     <div class="row-inline">
                         <span class="badge">{format!("Active Collectors: {}", st["active_collectors"].as_i64().unwrap_or(0))}</span>
-                        <span class="badge">{format!("WS Messages: {}", st["totals"]["ws_messages_received"].as_i64().unwrap_or(0))}</span>
-                        <span class="badge">{format!("Writes Persisted: {}", st["totals"]["telemetry_writes_persisted"].as_i64().unwrap_or(0))}</span>
-                        <span class="badge">{format!("Writes Suppressed: {}", st["totals"]["telemetry_writes_suppressed"].as_i64().unwrap_or(0))}</span>
+                        <span class="badge">{format!("WS Messages: {}", st["totals_24h"]["ws_messages_received"].as_i64().unwrap_or(0))}</span>
+                        <span class="badge">{format!("Writes Persisted: {}", st["totals_24h"]["telemetry_writes_persisted"].as_i64().unwrap_or(0))}</span>
+                        <span class="badge">{format!("Writes Suppressed: {}", st["totals_24h"]["telemetry_writes_suppressed"].as_i64().unwrap_or(0))}</span>
                     </div>
                 </div>
             })}
@@ -342,12 +399,15 @@ fn OverviewView(base: String, token: String) -> impl IntoView {
 }
 
 #[component]
-fn UsersView(base: String, token: String) -> impl IntoView {
+fn UsersView(base: String, token: String, current_role: String) -> impl IntoView {
+    let is_super_user = current_role == "super_user";
     let (search, set_search) = signal(String::new());
     let (users, set_users) = signal::<Vec<api::AdminUserItem>>(Vec::new());
     let (invites, set_invites) = signal::<Vec<api::AccountInvitationItem>>(Vec::new());
     let (invite_email, set_invite_email) = signal(String::new());
-    let (msg, set_msg) = signal::<Option<String>>(None);
+    let (msg, set_msg) = signal::<Option<(bool, String)>>(None);
+    let (delete_target, set_delete_target) = signal::<Option<(String, String)>>(None);
+    let (delete_confirm_email, set_delete_confirm_email) = signal(String::new());
 
     let load = {
         let base = base.clone();
@@ -359,10 +419,11 @@ fn UsersView(base: String, token: String) -> impl IntoView {
             spawn_local(async move {
                 match api::fetch_users(&b, &t, &q).await {
                     Ok(list) => set_users.set(list),
-                    Err(e) => set_msg.set(Some(e)),
+                    Err(e) => set_msg.set(Some((true, e))),
                 }
-                if let Ok(inv) = api::fetch_invitations(&b, &t).await {
-                    set_invites.set(inv);
+                match api::fetch_invitations(&b, &t).await {
+                    Ok(inv) => set_invites.set(inv),
+                    Err(e) => set_msg.set(Some((true, e))),
                 }
             });
         }
@@ -375,11 +436,71 @@ fn UsersView(base: String, token: String) -> impl IntoView {
     let token_inv = token.clone();
     let base_users = base.clone();
     let token_users = token.clone();
+    let base_del_modal = base.clone();
+    let token_del_modal = token.clone();
 
     view! {
        <div>
            <h2>"Users & Quotas"</h2>
-           {move || msg.get().map(|m| view! { <div class="alert ok">{m}</div> })}
+           {move || msg.get().map(|(is_err, m)| view! {
+               <div class=if is_err { "alert err" } else { "alert ok" }>{m}</div>
+           })}
+           {move || delete_target.get().map(|(uid, email)| {
+               let b_del = base_del_modal.clone();
+               let t_del = token_del_modal.clone();
+               let email_expected = email.clone();
+               let email_check = email.clone();
+               view! {
+                   <div class="card" style="border: 1px solid #ef4444; margin-bottom: 16px;">
+                       <h3 style="margin-top: 0;">"Confirm Permanent Account Deletion"</h3>
+                       <p>{format!("Type '{email}' to permanently delete this user and all associated data.")}</p>
+                       <div class="row-inline">
+                           <input
+                               type="email"
+                               placeholder=email.clone()
+                               style="max-width: 320px;"
+                               prop:value=move || delete_confirm_email.get()
+                               on:input=move |ev| set_delete_confirm_email.set(event_target_value(&ev))
+                           />
+                           <button
+                               class="btn"
+                               style="margin-top: 0;"
+                               disabled=move || !delete_confirm_email.get().trim().eq_ignore_ascii_case(&email_check)
+                               on:click=move |_| {
+                                   let b2 = b_del.clone();
+                                   let t2 = t_del.clone();
+                                   let uid2 = uid.clone();
+                                   let expected = email_expected.clone();
+                                   if !delete_confirm_email.get_untracked().trim().eq_ignore_ascii_case(&expected) {
+                                       return;
+                                   }
+                                   spawn_local(async move {
+                                       match api::delete_user(&b2, &t2, &uid2).await {
+                                           Ok(()) => {
+                                               set_msg.set(Some((false, "User deleted.".into())));
+                                               set_delete_target.set(None);
+                                               set_delete_confirm_email.set(String::new());
+                                               if let Ok(list) = api::fetch_users(&b2, &t2, "").await {
+                                                   set_users.set(list);
+                                               }
+                                           }
+                                           Err(e) => set_msg.set(Some((true, e))),
+                                       }
+                                   });
+                               }
+                           >"Confirm Delete"</button>
+                           <button
+                               class="btn btn-secondary"
+                               style="margin-top: 0;"
+                               on:click=move |_| {
+                                   set_delete_target.set(None);
+                                   set_delete_confirm_email.set(String::new());
+                               }
+                           >"Cancel"</button>
+                       </div>
+                   </div>
+               }
+           })}
            <div class="card row-inline">
                <input
                    type="text"
@@ -418,6 +539,7 @@ fn UsersView(base: String, token: String) -> impl IntoView {
                    <tbody>
                        {move || users.get().into_iter().map(|u| {
                            let uid = u.id.clone();
+                           let u_email = u.email.clone();
                            let b = base_users.clone();
                            let t = token_users.clone();
                            let next_disabled = !u.is_disabled;
@@ -456,12 +578,12 @@ fn UsersView(base: String, token: String) -> impl IntoView {
                                                             };
                                                             match api::update_user(&b3, &t3, &uid3, &req).await {
                                                                 Ok(()) => {
-                                                                    set_msg.set(Some("User updated.".into()));
+                                                                    set_msg.set(Some((false, "User updated.".into())));
                                                                     if let Ok(list) = api::fetch_users(&b3, &t3, "").await {
                                                                         set_users.set(list);
                                                                     }
                                                                 }
-                                                                Err(e) => set_msg.set(Some(e)),
+                                                                Err(e) => set_msg.set(Some((true, e))),
                                                             }
                                                         });
                                                     }
@@ -489,12 +611,12 @@ fn UsersView(base: String, token: String) -> impl IntoView {
                                                             };
                                                             match api::update_user(&b3, &t3, &uid3, &req).await {
                                                                 Ok(()) => {
-                                                                    set_msg.set(Some("Upgraded quota to Pro (25 vehicles).".into()));
+                                                                    set_msg.set(Some((false, "Upgraded quota to Pro (25 vehicles).".into())));
                                                                     if let Ok(list) = api::fetch_users(&b3, &t3, "").await {
                                                                         set_users.set(list);
                                                                     }
                                                                 }
-                                                                Err(e) => set_msg.set(Some(e)),
+                                                                Err(e) => set_msg.set(Some((true, e))),
                                                             }
                                                         });
                                                     }
@@ -502,28 +624,22 @@ fn UsersView(base: String, token: String) -> impl IntoView {
                                             >
                                                 "Set Pro"
                                             </button>
-                                            <button
-                                                class="btn btn-secondary"
-                                                style="margin-top: 0; padding: 6px 10px;"
-                                                on:click=move |_| {
-                                                    let b2 = b.clone();
-                                                    let t2 = t.clone();
-                                                    let uid2 = uid.clone();
-                                                    spawn_local(async move {
-                                                        match api::delete_user(&b2, &t2, &uid2).await {
-                                                            Ok(()) => {
-                                                                set_msg.set(Some("User deleted.".into()));
-                                                                if let Ok(list) = api::fetch_users(&b2, &t2, "").await {
-                                                                    set_users.set(list);
-                                                                }
-                                                            }
-                                                            Err(e) => set_msg.set(Some(e)),
+                                            {is_super_user.then(|| {
+                                                let uid_del = uid.clone();
+                                                let em_del = u_email.clone();
+                                                view! {
+                                                    <button
+                                                        class="btn btn-secondary"
+                                                        style="margin-top: 0; padding: 6px 10px;"
+                                                        on:click=move |_| {
+                                                            set_delete_confirm_email.set(String::new());
+                                                            set_delete_target.set(Some((uid_del.clone(), em_del.clone())));
                                                         }
-                                                    });
+                                                    >
+                                                        "Delete"
+                                                    </button>
                                                 }
-                                            >
-                                                "Delete"
-                                            </button>
+                                            })}
                                         </div>
                                     </td>
                                 </tr>
@@ -552,13 +668,13 @@ fn UsersView(base: String, token: String) -> impl IntoView {
                             spawn_local(async move {
                                 match api::create_invitation(&b, &t, &em).await {
                                     Ok(res) => {
-                                        set_msg.set(Some(format!("Invitation created: {}", res)));
+                                        set_msg.set(Some((false, format!("Invitation created: {}", res))));
                                         set_invite_email.set(String::new());
                                         if let Ok(inv) = api::fetch_invitations(&b, &t).await {
                                             set_invites.set(inv);
                                         }
                                     }
-                                    Err(e) => set_msg.set(Some(e)),
+                                    Err(e) => set_msg.set(Some((true, e))),
                                 }
                             });
                         }
@@ -597,12 +713,12 @@ fn UsersView(base: String, token: String) -> impl IntoView {
                                                     spawn_local(async move {
                                                         match api::revoke_invitation(&b2, &t2, &iid2).await {
                                                             Ok(()) => {
-                                                                set_msg.set(Some("Invitation revoked.".into()));
+                                                                set_msg.set(Some((false, "Invitation revoked.".into())));
                                                                 if let Ok(list) = api::fetch_invitations(&b2, &t2).await {
                                                                     set_invites.set(list);
                                                                 }
                                                             }
-                                                            Err(e) => set_msg.set(Some(e)),
+                                                            Err(e) => set_msg.set(Some((true, e))),
                                                         }
                                                     });
                                                 }
@@ -749,8 +865,12 @@ fn AuthSettingsView(base: String, token: String) -> impl IntoView {
                     <span>"Enable OIDC SSO"</span>
                 </div>
                 <div class="checkbox-row">
-                    <input type="checkbox" prop:checked=move || password_login_enabled.get() on:change=move |ev| set_password_login_enabled.set(event_target_checked(&ev)) />
-                    <span>"Allow password login"</span>
+                    <input
+                        type="checkbox"
+                        disabled=true
+                        prop:checked=move || password_login_enabled.get()
+                    />
+                    <span>"Allow password login (required for Admin Console access)"</span>
                 </div>
                 <label>"Issuer URL"</label>
                 <input type="text" prop:value=move || issuer_url.get() on:input=move |ev| set_issuer_url.set(event_target_value(&ev)) />

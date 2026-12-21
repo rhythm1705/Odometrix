@@ -306,6 +306,7 @@ pub fn build_router(state: AppState) -> Router {
         .layer(RequestBodyLimitLayer::new(64 * 1024));
 
     let protected_upload = backups::upload_router()
+        .merge(users::import_router().layer(RequestBodyLimitLayer::new(32 * 1024 * 1024)))
         .layer(GovernorLayer::new(auth_read_identity_config.clone()))
         .layer(GovernorLayer::new(auth_write_identity_config.clone()));
 
@@ -497,6 +498,23 @@ async fn enforce_admin_prefix(
 async fn health(
     axum::extract::State(state): axum::extract::State<AppState>,
 ) -> impl axum::response::IntoResponse {
+    let db_check = tokio::time::timeout(
+        Duration::from_secs(2),
+        sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.pool),
+    )
+    .await;
+    match db_check {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => {
+            tracing::error!(operation = "health", error = %error, "database unavailable");
+            return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        }
+        Err(_) => {
+            tracing::error!(operation = "health", "database health check timed out");
+            return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        }
+    }
+
     match crate::services::redis_health::ping(&state.redis).await {
         Ok(()) => (StatusCode::OK, "ok"),
         Err(error) => {
@@ -516,8 +534,12 @@ fn classify_rate_limit_class(method: &http::Method, path: &str) -> RateLimitClas
         || path.starts_with("/v1/auth/account-invitations/")
         || path.starts_with("/v1/auth/bootstrap")
         || path.starts_with("/v1/auth/refresh")
+        || path.starts_with("/v1/auth/logout")
+        || path.starts_with("/v1/auth/verify-email")
+        || path.starts_with("/v1/auth/password-reset/")
         || path.starts_with("/v1/auth/oidc/start")
         || path.starts_with("/v1/auth/oidc/callback")
+        || path.starts_with("/v1/auth/oidc/exchange")
     {
         return RateLimitClass::AuthPublic;
     }

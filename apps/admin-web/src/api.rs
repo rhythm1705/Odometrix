@@ -3,7 +3,13 @@ use serde::{Deserialize, Serialize};
 
 const DEFAULT_STAGING_URL: &str = "https://odometrix-staging.up.railway.app";
 const STORAGE_API_BASE: &str = "odometrix_admin_api_base";
-const STORAGE_TOKEN: &str = "odometrix_admin_access_token";
+
+pub fn is_local_origin() -> bool {
+    web_sys::window()
+        .and_then(|w| w.location().hostname().ok())
+        .map(|h| h == "127.0.0.1" || h == "localhost")
+        .unwrap_or(false)
+}
 
 pub fn default_api_base() -> String {
     if let Some(window) = web_sys::window() {
@@ -33,7 +39,7 @@ pub fn environment_badge(base: &str) -> (&'static str, &'static str) {
     let lower = base.to_ascii_lowercase();
     if lower.contains("odometrix-staging") || lower.contains("staging") {
         ("STAGING", "badge warn")
-    } else if lower.contains("odometrix-production") {
+    } else if lower.contains("odometrix-production") || lower.contains("odometrix.app") {
         ("PRODUCTION", "badge ok")
     } else {
         ("CUSTOM / LOCAL", "badge")
@@ -41,6 +47,9 @@ pub fn environment_badge(base: &str) -> (&'static str, &'static str) {
 }
 
 pub fn save_api_base(base: &str) {
+    if !is_local_origin() {
+        return;
+    }
     if let Some(window) = web_sys::window() {
         if let Ok(Some(storage)) = window.local_storage() {
             let _ = storage.set_item(STORAGE_API_BASE, base.trim().trim_end_matches('/'));
@@ -48,29 +57,34 @@ pub fn save_api_base(base: &str) {
     }
 }
 
-pub fn load_saved_token() -> Option<String> {
-    let window = web_sys::window()?;
-    let storage = window.local_storage().ok()??;
-    storage
-        .get_item(STORAGE_TOKEN)
-        .ok()
-        .flatten()
-        .filter(|s| !s.is_empty())
+fn encode_query_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
-pub fn save_token(token: Option<&str>) {
-    if let Some(window) = web_sys::window() {
-        if let Ok(Some(storage)) = window.local_storage() {
-            match token {
-                Some(t) => {
-                    let _ = storage.set_item(STORAGE_TOKEN, t);
-                }
-                None => {
-                    let _ = storage.remove_item(STORAGE_TOKEN);
-                }
+async fn read_error_message(resp: &gloo_net::http::Response, fallback_prefix: &str) -> String {
+    let status = resp.status();
+    if let Ok(body) = resp.json::<serde_json::Value>().await {
+        if let Some(msg) = body
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| body.get("message").and_then(serde_json::Value::as_str))
+        {
+            if !msg.trim().is_empty() {
+                return format!("{fallback_prefix} (HTTP {status}): {msg}");
             }
         }
     }
+    format!("{fallback_prefix} (HTTP {status})")
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -291,17 +305,62 @@ pub async fn login(base: &str, email: &str, password: &str) -> Result<String, St
     let url = format!("{base}/v1/auth/login");
     let body = serde_json::json!({ "email": email, "password": password });
     let resp = Request::post(&url)
-        .header("x-odometrix-auth-mode", "native-token")
+        .credentials(web_sys::RequestCredentials::Include)
         .json(&body)
         .map_err(|e| e.to_string())?
         .send()
         .await
         .map_err(|e| e.to_string())?;
     if !resp.ok() {
-        return Err(format!("Login failed (HTTP {})", resp.status()));
+        return Err(read_error_message(&resp, "Login failed").await);
     }
     let data: LoginResponse = resp.json().await.map_err(|e| e.to_string())?;
     Ok(data.access_token)
+}
+
+pub async fn bootstrap_session(base: &str) -> Result<Option<String>, String> {
+    let url = format!("{base}/v1/auth/bootstrap");
+    let resp = Request::post(&url)
+        .credentials(web_sys::RequestCredentials::Include)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status() == 204 {
+        return Ok(None);
+    }
+    if !resp.ok() {
+        return Ok(None);
+    }
+    let data: LoginResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(Some(data.access_token))
+}
+
+#[allow(dead_code)]
+pub async fn refresh_session(base: &str) -> Result<String, String> {
+    let url = format!("{base}/v1/auth/refresh");
+    let resp = Request::post(&url)
+        .credentials(web_sys::RequestCredentials::Include)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(read_error_message(&resp, "Session refresh failed").await);
+    }
+    let data: LoginResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(data.access_token)
+}
+
+pub async fn logout(base: &str, token: Option<&str>) {
+    let mut docs_req = Request::delete(&format!("{base}/v1/admin/docs-session"))
+        .credentials(web_sys::RequestCredentials::Include);
+    if let Some(tok) = token.filter(|t| !t.is_empty()) {
+        docs_req = docs_req.header("Authorization", &format!("Bearer {tok}"));
+    }
+    let _ = docs_req.send().await;
+    let _ = Request::post(&format!("{base}/v1/auth/logout"))
+        .credentials(web_sys::RequestCredentials::Include)
+        .send()
+        .await;
 }
 
 pub async fn fetch_me(base: &str, token: &str) -> Result<MeResponse, String> {
@@ -312,7 +371,7 @@ pub async fn fetch_me(base: &str, token: &str) -> Result<MeResponse, String> {
         .await
         .map_err(|e| e.to_string())?;
     if !resp.ok() {
-        return Err(format!("Session check failed (HTTP {})", resp.status()));
+        return Err(read_error_message(&resp, "Session check failed").await);
     }
     resp.json().await.map_err(|e| e.to_string())
 }
@@ -325,7 +384,7 @@ pub async fn fetch_overview(base: &str, token: &str) -> Result<AdminOverviewResp
         .await
         .map_err(|e| e.to_string())?;
     if !resp.ok() {
-        return Err(format!("Overview failed (HTTP {})", resp.status()));
+        return Err(read_error_message(&resp, "Overview failed").await);
     }
     resp.json().await.map_err(|e| e.to_string())
 }
@@ -335,14 +394,15 @@ pub async fn fetch_users(
     token: &str,
     search: &str,
 ) -> Result<Vec<AdminUserItem>, String> {
-    let url = format!("{base}/v1/admin/users?search={search}");
+    let encoded = encode_query_component(search.trim());
+    let url = format!("{base}/v1/admin/users?search={encoded}");
     let resp = Request::get(&url)
         .header("Authorization", &format!("Bearer {token}"))
         .send()
         .await
         .map_err(|e| e.to_string())?;
     if !resp.ok() {
-        return Err(format!("Users failed (HTTP {})", resp.status()));
+        return Err(read_error_message(&resp, "Users failed").await);
     }
     let data: AdminUsersResponse = resp.json().await.map_err(|e| e.to_string())?;
     Ok(data.users)
