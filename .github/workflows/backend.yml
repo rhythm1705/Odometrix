@@ -170,7 +170,10 @@ jobs:
           export PATH="/usr/lib/postgresql/18/bin:$PATH"
           pg_dump --version
           pg_restore --version
-          psql "$DATABASE_URL" -c "ALTER SYSTEM SET synchronous_commit = off; ALTER SYSTEM SET full_page_writes = off; SELECT pg_reload_conf();"
+          psql "$DATABASE_URL" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
