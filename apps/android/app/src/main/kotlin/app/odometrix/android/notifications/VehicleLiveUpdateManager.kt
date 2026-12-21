@@ -258,6 +258,7 @@ class VehicleLiveUpdateManager @Inject constructor(
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setColor(COLOR_CHARGE_ACTIVE)
                 .setStyle(style)
                 .setShortCriticalText(shortChip)
                 .setRequestPromotedOngoing(true)
@@ -278,6 +279,7 @@ class VehicleLiveUpdateManager @Inject constructor(
             .setSmallIcon(R.drawable.ic_stat_odometrix_bolt)
             .setContentTitle(title)
             .setContentText(body)
+            .setColor(COLOR_CHARGE_ACTIVE)
             .setContentIntent(contentIntent)
             .setDeleteIntent(dismissIntent)
             .setLocalOnly(true)
@@ -343,6 +345,7 @@ class VehicleLiveUpdateManager @Inject constructor(
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_NAVIGATION)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setColor(COLOR_CHARGE_ACTIVE)
                 .setStyle(style)
                 .setShortCriticalText(shortChip)
                 .setRequestPromotedOngoing(true)
@@ -362,6 +365,8 @@ class VehicleLiveUpdateManager @Inject constructor(
             .setSmallIcon(R.drawable.ic_stat_odometrix_drive)
             .setContentTitle(title)
             .setContentText(body)
+            .setColor(COLOR_DRIVE_ACTIVE)
+            .setProgress(100, socInt, false)
             .setContentIntent(contentIntent)
             .setDeleteIntent(dismissIntent)
             .setOngoing(true)
@@ -405,10 +410,10 @@ class VehicleLiveUpdateManager @Inject constructor(
         private const val REQUEST_CODE_DRIVE = 4203
         private const val REQUEST_CODE_DISMISS = 4204
 
-        private val COLOR_CHARGE_ACTIVE = Color.parseColor("#2D8A68")
+        private val COLOR_CHARGE_ACTIVE = Color.parseColor("#22C55E")
         private val COLOR_CHARGE_RESERVE = Color.parseColor("#54625D")
         private val COLOR_TARGET_LIMIT = Color.parseColor("#E8A317")
-        private val COLOR_DRIVE_ACTIVE = Color.parseColor("#1D7A8A")
+        private val COLOR_DRIVE_ACTIVE = Color.parseColor("#EAB308")
     }
 }
 

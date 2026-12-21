@@ -64,7 +64,7 @@
             </intent-filter>
             <meta-data
                 android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@mipmap/ic_launcher_round" />
+                android:resource="@drawable/tile_preview_status" />
         </service>
 
         <!-- Quick Actions Tile -->
@@ -78,7 +78,7 @@
             </intent-filter>
             <meta-data
                 android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@mipmap/ic_launcher_round" />
+                android:resource="@drawable/tile_preview_actions" />
         </service>
 
         <!-- Battery % Watch Face Complication -->

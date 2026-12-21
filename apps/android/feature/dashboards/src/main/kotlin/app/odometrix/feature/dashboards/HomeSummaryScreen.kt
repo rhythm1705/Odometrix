@@ -48,21 +48,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.odometrix.core.data.TimeframeBounds
 import app.odometrix.core.designsystem.AuthenticatedVehicleArtwork
-import app.odometrix.core.designsystem.DriveModeRangesCard
 import app.odometrix.core.designsystem.ExpressiveCard
 import app.odometrix.core.designsystem.ExpressiveIconBadge
 import app.odometrix.core.designsystem.OdometrixTheme
 import app.odometrix.core.designsystem.OtaTrackerCard
+import app.odometrix.core.designsystem.PulsingStatusDot
 import app.odometrix.core.designsystem.batteryHealthStatusColor
 import app.odometrix.core.designsystem.rememberAppHaptics
 import app.odometrix.core.model.TelemetryLabelFormatter
 import app.odometrix.core.model.UnitConverter
 import app.odometrix.core.model.humanizeTelemetry
+import androidx.compose.material.icons.rounded.ChevronRight
 import kotlin.math.roundToInt
 
 /**
- * Default `Home` tab summarizing Vehicle (with artwork, SoC bar, quick actions),
- * Battery, Charging, and Trips in a crisp 2×2 bento layout.
+ * Default `Home` tab summarizing Live Status (tappable), Vehicle (with artwork, wavy/colored
+ * battery bar, quick actions), Battery, Charging, and Trips in a crisp 2×2 bento layout.
  */
 @Composable
 fun HomeSummaryScreen(
@@ -72,6 +73,8 @@ fun HomeSummaryScreen(
     onOpenBatteryTab: () -> Unit,
     onOpenChargingTab: () -> Unit,
     onOpenTripsTab: () -> Unit,
+    onOpenActiveCharge: ((String?) -> Unit)? = null,
+    onOpenActiveDrive: ((String?) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val session by dashboardViewModel.sessionState.collectAsState()
@@ -122,6 +125,85 @@ fun HomeSummaryScreen(
     val latestCharge by dashboardViewModel.latestCharge.collectAsState()
     val tokens = OdometrixTheme.tokens
 
+    val isChargingNow = chargerState?.contains("charging", ignoreCase = true) == true &&
+        !chargerState.contains("complete", ignoreCase = true) &&
+        !chargerState.contains("no_chrg", ignoreCase = true) &&
+        !chargerState.contains("not_charging", ignoreCase = true)
+    val isDrivingNow = powerState?.equals("go", ignoreCase = true) == true ||
+        powerState?.equals("drive", ignoreCase = true) == true ||
+        (liveStatus?.speedMph ?: 0.0) > 2.0
+    val isPreconditioningNow = liveStatus?.cabinPreconStatus?.let {
+        it.contains("active", ignoreCase = true) || it.contains("on", ignoreCase = true)
+    } == true
+
+    val liveBannerTitle: String
+    val liveBannerSubtitle: String
+    val liveBannerIcon: ImageVector
+    val liveBannerColor: Color
+    val liveBannerPulsing: Boolean
+    val liveBannerClick: () -> Unit
+    when {
+        isChargingNow -> {
+            liveBannerTitle = "Charging"
+            liveBannerSubtitle = listOfNotNull(
+                soc?.let { "${it.roundToInt()}%" },
+                liveStatus?.chargePowerKw?.takeIf { it > 0.1 }?.let { UnitConverter.formatPower(it, fallback = "") },
+                "Tap to view session",
+            ).joinToString(" · ")
+            liveBannerIcon = Icons.Rounded.EvStation
+            liveBannerColor = tokens.statusPositive
+            liveBannerPulsing = true
+            liveBannerClick = {
+                if (onOpenActiveCharge != null) {
+                    onOpenActiveCharge(latestCharge?.takeIf { it.endedAt == null }?.id)
+                } else {
+                    onOpenChargingTab()
+                }
+            }
+        }
+        isDrivingNow -> {
+            liveBannerTitle = "Driving"
+            liveBannerSubtitle = listOfNotNull(
+                liveStatus?.speedMph?.takeIf { it > 0.5 }?.let { UnitConverter.formatSpeed(it, units, fallback = "") },
+                soc?.let { "${it.roundToInt()}%" },
+                "Tap to view trip",
+            ).joinToString(" · ")
+            liveBannerIcon = Icons.Rounded.DirectionsCar
+            liveBannerColor = tokens.statusInfo
+            liveBannerPulsing = true
+            liveBannerClick = {
+                if (onOpenActiveDrive != null) {
+                    onOpenActiveDrive(latestTrip?.takeIf { it.endedAt == null }?.id)
+                } else {
+                    onOpenTripsTab()
+                }
+            }
+        }
+        isPreconditioningNow -> {
+            liveBannerTitle = "Preconditioning Cabin"
+            liveBannerSubtitle = cabinTemp?.let {
+                "Cabin ${UnitConverter.formatTemperature(it, units, fallback = "—")} · Tap for controls"
+            } ?: "Tap for vehicle controls"
+            liveBannerIcon = Icons.Rounded.AcUnit
+            liveBannerColor = tokens.accent
+            liveBannerPulsing = true
+            liveBannerClick = onOpenVehicleTab
+        }
+        else -> {
+            val stateLabel = powerState?.humanizeTelemetry("Parked") ?: "Parked"
+            liveBannerTitle = stateLabel
+            liveBannerSubtitle = listOfNotNull(
+                soc?.let { "${it.roundToInt()}%" },
+                rangeMiles?.let { UnitConverter.formatDistance(it, units, decimals = 0, fallback = "") },
+                "Tap for vehicle details",
+            ).joinToString(" · ")
+            liveBannerIcon = Icons.Rounded.DirectionsCar
+            liveBannerColor = MaterialTheme.colorScheme.onSurfaceVariant
+            liveBannerPulsing = false
+            liveBannerClick = onOpenVehicleTab
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -132,7 +214,70 @@ fun HomeSummaryScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Vehicle Hero Card with Rivian Artwork, SoC Bar, Live Telemetry & Quick Actions
+        // Prominent tappable Live Vehicle Status banner at top of Home
+        item(key = "home-live-status-banner") {
+            Surface(
+                shape = CircleShape,
+                color = if (liveBannerPulsing) {
+                    liveBannerColor.copy(alpha = if (tokens.isDark) 0.20f else 0.12f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .clickable {
+                        haptics.click()
+                        liveBannerClick()
+                    },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (liveBannerPulsing) {
+                        PulsingStatusDot(color = liveBannerColor, size = 8.dp)
+                    } else {
+                        Icon(
+                            imageVector = liveBannerIcon,
+                            contentDescription = null,
+                            tint = liveBannerColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = liveBannerTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (liveBannerPulsing) liveBannerColor else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (liveBannerSubtitle.isNotBlank()) {
+                            Text(
+                                text = liveBannerSubtitle,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = if (liveBannerPulsing) liveBannerColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        // Vehicle Hero Card with Rivian Artwork, Battery Bar, Live Metrics & Quick Actions
         item(key = "home-vehicle-hero") {
             ExpressiveCard(
                 modifier = Modifier
@@ -209,7 +354,7 @@ fun HomeSummaryScreen(
                         socPct = soc,
                         chargeLimitPct = chargeLimit,
                         coldReservePct = evInsights?.coldWeather?.coldLimitedSocPct,
-                        activeColor = tokens.accent,
+                        isCharging = isChargingNow,
                     )
 
                     Row(
@@ -264,7 +409,7 @@ fun HomeSummaryScreen(
                     icon = Icons.Rounded.BatteryChargingFull,
                     title = "Battery",
                     headline = healthPct?.let { "${"%.1f".format(it)}%" } ?: (soc?.let { "${it.roundToInt()}%" } ?: "—"),
-                    subtitle = if (healthPct != null) "Battery Health" else "State of Charge",
+                    subtitle = if (healthPct != null) "Battery Health" else "Battery Level",
                     headlineColor = batteryHealthStatusColor(healthPct),
                     onClick = {
                         haptics.click()
@@ -341,12 +486,6 @@ fun HomeSummaryScreen(
         evInsights?.otaTracker?.takeIf { it.hasActiveUpdate }?.let { tracker ->
             item(key = "home-ota-tracker") {
                 OtaTrackerCard(tracker = tracker)
-            }
-        }
-
-        evInsights?.modeRangesKm?.let { modeRanges ->
-            item(key = "home-drive-mode-ranges") {
-                DriveModeRangesCard(modeRangesJson = modeRanges, units = units)
             }
         }
 

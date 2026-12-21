@@ -1,4 +1,5 @@
-pub(crate) mod admitted_read;
+pub mod address_label;
+pub mod admitted_read;
 pub mod app_settings;
 pub mod artifact_files;
 pub mod authentication_settings;
@@ -25,6 +26,7 @@ pub mod ingestion_capture;
 pub mod live_navigation;
 pub mod maintenance_jobs;
 pub mod nominatim;
+pub mod notification_engine;
 pub mod oidc;
 pub mod outbound;
 pub mod ownership;

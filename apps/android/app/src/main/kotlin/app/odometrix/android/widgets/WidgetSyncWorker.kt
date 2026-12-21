@@ -124,12 +124,20 @@ class WidgetSyncWorker @AssistedInject constructor(
             } ?: WidgetSnapshotStore.read(applicationContext).lastChargeSummary
         }
 
+        val artworkPath = fetchAndCacheVehicleArtwork(
+            context = applicationContext,
+            serverBaseUrl = activeSession.activeServer?.baseUrl,
+            token = sessionRepo.currentAccessToken(),
+            vehicleId = vehicle.id,
+        ) ?: WidgetSnapshotStore.read(applicationContext).vehicleArtworkPath
+
         val snapshot = buildSnapshot(
             vehicle = vehicle,
             status = status,
             units = units,
             lastTripSummary = lastTripText,
             lastChargeSummary = lastChargeText,
+            vehicleArtworkPath = artworkPath,
         )
 
         publishSnapshot(applicationContext, snapshot)
@@ -204,6 +212,7 @@ class WidgetSyncWorker @AssistedInject constructor(
             units: UnitPreferences,
             lastTripSummary: String? = null,
             lastChargeSummary: String? = null,
+            vehicleArtworkPath: String = "",
         ): VehicleWidgetSnapshot {
             val soc = (status.batteryLevel ?: -1.0).roundToInt()
             val limit = (status.batteryLimit ?: 80.0).roundToInt().coerceIn(20, 100)
@@ -316,8 +325,54 @@ class WidgetSyncWorker @AssistedInject constructor(
                 cabinTempLabel = cabinTempText,
                 climateLabel = climateText,
                 openClosuresAlert = openClosuresText,
+                vehicleArtworkPath = vehicleArtworkPath,
             )
         }
+
+        private fun fetchAndCacheVehicleArtwork(
+            context: Context,
+            serverBaseUrl: String?,
+            token: String?,
+            vehicleId: String,
+        ): String? = runCatching {
+            val base = serverBaseUrl?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return@runCatching null
+            val outFile = java.io.File(context.filesDir, "widget_art_${vehicleId}.png")
+            // Reuse cached file if younger than 24h.
+            if (outFile.exists() && outFile.length() > 0L &&
+                System.currentTimeMillis() - outFile.lastModified() < 24L * 3600L * 1000L
+            ) {
+                return@runCatching outFile.absolutePath
+            }
+            val url = java.net.URL("$base/v1/vehicles/$vehicleId/image?usage=side")
+            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 8000
+                if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+            }
+            try {
+                if (conn.responseCode != 200) return@runCatching null
+                val rawBytes = conn.inputStream.use { it.readBytes() }
+                if (rawBytes.isEmpty()) return@runCatching null
+                val decoded = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                    ?: return@runCatching null
+                val maxW = 360
+                val maxH = 160
+                val scale = minOf(maxW.toFloat() / decoded.width.coerceAtLeast(1), maxH.toFloat() / decoded.height.coerceAtLeast(1), 1f)
+                val targetW = (decoded.width * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (decoded.height * scale).roundToInt().coerceAtLeast(1)
+                val scaled = if (scale < 1f) {
+                    android.graphics.Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+                } else decoded
+                outFile.outputStream().use { fos ->
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, fos)
+                }
+                if (scaled !== decoded) scaled.recycle()
+                decoded.recycle()
+                outFile.absolutePath
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
 
         suspend fun publishSnapshot(context: Context, snapshot: VehicleWidgetSnapshot) {
             WidgetSnapshotStore.save(context, snapshot)
@@ -363,6 +418,7 @@ class WidgetSyncWorker @AssistedInject constructor(
                             this[WidgetPrefKeys.CABIN_TEMP_LABEL] = snapshot.cabinTempLabel
                             this[WidgetPrefKeys.CLIMATE_LABEL] = snapshot.climateLabel
                             this[WidgetPrefKeys.OPEN_CLOSURES_ALERT] = snapshot.openClosuresAlert
+                            this[WidgetPrefKeys.VEHICLE_ARTWORK_PATH] = snapshot.vehicleArtworkPath
                         }
                     }
                 }

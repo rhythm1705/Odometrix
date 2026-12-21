@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <!-- Round watch dark background -->
+    <path
+        android:fillColor="#FF0E1216"
+        android:pathData="M120,0 A120,120 0 1,1 119.99,0 Z" />
+    <!-- Outer track ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42,198 A110,110 0 1,1 198,198"
+        android:strokeWidth="8"
+        android:strokeColor="#FF263038"
+        android:strokeLineCap="round" />
+    <!-- Green active arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42,198 A110,110 0 1,1 168,26"
+        android:strokeWidth="8"
+        android:strokeColor="#FF22C55E"
+        android:strokeLineCap="round" />
+    <!-- Left stat card -->
+    <path
+        android:fillColor="#FF1B232B"
+        android:pathData="M42,96 h70 a14,14 0 0,1 14,14 v34 a14,14 0 0,1 -14,14 h-70 a14,14 0 0,1 -14,-14 v-34 a14,14 0 0,1 14,-14 z" />
+    <!-- Right stat card -->
+    <path
+        android:fillColor="#FF1B232B"
+        android:pathData="M142,96 h56 a14,14 0 0,1 14,14 v34 a14,14 0 0,1 -14,14 h-56 a14,14 0 0,1 -14,-14 v-34 a14,14 0 0,1 14,-14 z" />
+    <!-- Green battery bar accent inside left card -->
+    <path
+        android:fillColor="#FF22C55E"
+        android:pathData="M48,136 h58 a4,4 0 0,1 0,8 h-58 a4,4 0 0,1 0,-8 z" />
+    <!-- Blue range accent inside right card -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M146,136 h44 a4,4 0 0,1 0,8 h-44 a4,4 0 0,1 0,-8 z" />
+    <!-- Bottom Controls pill -->
+    <path
+        android:fillColor="#FF243B53"
+        android:pathData="M82,174 h76 a16,16 0 0,1 0,32 h-76 a16,16 0 0,1 0,-32 z" />
+</vector>

@@ -50,7 +50,7 @@ class OdometrixApiClient(
             throw OdometrixApiException(
                 statusCode = status.value,
                 errorCode = parsed?.error?.code,
-                message = parsed?.error?.message ?: "HTTP ${status.value}: $raw".take(200),
+                message = UserFriendlyErrorFormatter.formatHttpError(status.value, parsed?.error?.message ?: raw),
             )
         }
         return body()
@@ -63,7 +63,7 @@ class OdometrixApiClient(
             throw OdometrixApiException(
                 statusCode = status.value,
                 errorCode = parsed?.error?.code,
-                message = parsed?.error?.message ?: "HTTP ${status.value}",
+                message = UserFriendlyErrorFormatter.formatHttpError(status.value, parsed?.error?.message ?: raw),
             )
         }
     }
@@ -1011,5 +1011,79 @@ class OdometrixApiClient(
 
     suspend fun deleteTrip(tripId: String) {
         httpClientProvider().delete("${baseUrl()}/v1/trips/$tripId").ensureSuccess()
+    }
+
+    // --- Road Trips ---
+
+    suspend fun listRoadTrips(vehicleId: String): List<RoadTripSummary> =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/road-trips").unwrap()
+
+    suspend fun createRoadTrip(vehicleId: String, request: CreateRoadTripRequest): RoadTripDetail =
+        httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/road-trips") {
+            setBody(request)
+        }.unwrap()
+
+    suspend fun getRoadTrip(vehicleId: String, roadTripId: String): RoadTripDetail =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/road-trips/$roadTripId").unwrap()
+
+    suspend fun deleteRoadTrip(vehicleId: String, roadTripId: String) {
+        httpClientProvider().delete("${baseUrl()}/v1/vehicles/$vehicleId/road-trips/$roadTripId").ensureSuccess()
+    }
+
+    // --- Wheels & Tires ---
+
+    suspend fun getTiresOverview(vehicleId: String): TiresOverviewResponse =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/tires").unwrap()
+
+    suspend fun createTireSet(vehicleId: String, request: CreateTireSetRequest) {
+        httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/tires") {
+            setBody(request)
+        }.ensureSuccess()
+    }
+
+    suspend fun logTireRotation(vehicleId: String, setId: String) {
+        httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/tires/$setId/rotate").ensureSuccess()
+    }
+
+    suspend fun getTirePressureHistory(vehicleId: String, days: Int = 30): List<TirePressureDayPoint> =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/tires/pressure-history") {
+            parameter("days", days)
+        }.unwrap()
+
+    // --- Mileage & Lease Goals ---
+
+    suspend fun getMileageGoal(vehicleId: String): MileageGoalResponse? =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/mileage-goal").unwrap()
+
+    suspend fun upsertMileageGoal(vehicleId: String, request: UpsertMileageGoalRequest): MileageGoalResponse =
+        httpClientProvider().put("${baseUrl()}/v1/vehicles/$vehicleId/mileage-goal") {
+            setBody(request)
+        }.unwrap()
+
+    // --- Notifications & Push Tokens ---
+
+    suspend fun listNotifications(): NotificationsResponse =
+        httpClientProvider().get("${baseUrl()}/v1/notifications").unwrap()
+
+    suspend fun markNotificationRead(notificationId: String) {
+        httpClientProvider().post("${baseUrl()}/v1/notifications/$notificationId/read").ensureSuccess()
+    }
+
+    suspend fun markAllNotificationsRead() {
+        httpClientProvider().post("${baseUrl()}/v1/notifications/read-all").ensureSuccess()
+    }
+
+    suspend fun listNotificationRules(vehicleId: String): List<NotificationRuleItem> =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/notification-rules").unwrap()
+
+    suspend fun upsertNotificationRules(vehicleId: String, request: UpsertRulesRequest): List<NotificationRuleItem> =
+        httpClientProvider().put("${baseUrl()}/v1/vehicles/$vehicleId/notification-rules") {
+            setBody(request)
+        }.unwrap()
+
+    suspend fun registerPushToken(request: PushTokenRequest) {
+        httpClientProvider().post("${baseUrl()}/v1/push-tokens") {
+            setBody(request)
+        }.ensureSuccess()
     }
 }

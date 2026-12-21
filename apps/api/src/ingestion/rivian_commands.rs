@@ -6,7 +6,7 @@
 //! Tier B (`signed`) actions require a paired digital phone key
 //! (`enrollment_state = 'paired'`) and route via Parallax on R2/Gen 2 vehicles.
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use aws_lc_rs::{
     rand::SystemRandom,
     signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING},
@@ -546,14 +546,26 @@ const SEND_PARALLAX_PAYLOAD_MUTATION: &str = r#"
     }
 "#;
 
+const GET_USER_ENROLLMENT_INFO_QUERY: &str = r#"
+    query getUserInfo {
+      currentUser {
+        id
+        vehicles {
+          id
+          vas {
+            vasVehicleId
+            vehiclePublicKey
+          }
+        }
+      }
+    }
+"#;
+
 const ENROLL_PHONE_MUTATION: &str = r#"
-    mutation enrollPhone($attrs: EnrollPhoneAttributes!) {
+    mutation EnrollPhone($attrs: EnrollPhoneAttributes!) {
       enrollPhone(attrs: $attrs) {
         __typename
-        ... on EnrollPhoneSuccess {
-          phoneId
-          vasVehicleId
-        }
+        success
       }
     }
 "#;
@@ -726,7 +738,7 @@ pub async fn send_parallax_command_for_vehicle(
     .await
 }
 
-/// Register a generated P-256 public key with Rivian via `enrollPhone`.
+/// Register a generated P-256 public key with Rivian via `EnrollPhone`.
 pub async fn enroll_phone_key(
     vehicle_id: Uuid,
     public_key_pem: &str,
@@ -748,37 +760,100 @@ pub async fn enroll_phone_key(
             let pub_key = pub_key.clone();
             let device_name = device_name.clone();
             Box::pin(async move {
+                let user_info: Value = rivian_poll::gql_request(
+                    client,
+                    RIVIAN_GATEWAY_URL,
+                    tokens,
+                    "getUserInfo",
+                    GET_USER_ENROLLMENT_INFO_QUERY,
+                    json!({}),
+                )
+                .await
+                .map_err(|e| {
+                    tracing::warn!(vehicle_id = %ext_id, error = %e, "Rivian getUserInfo failed before EnrollPhone");
+                    anyhow!("Could not fetch Rivian account info for phone key enrollment: {e}")
+                })?;
+
+                let user_id = user_info
+                    .pointer("/currentUser/id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| anyhow!("Rivian account info missing user ID"))?;
+
+                let vas_vehicle_id_before = extract_vas_vehicle_id(&user_info, &ext_id);
+
                 let raw: Value = rivian_poll::gql_request(
                     client,
                     RIVIAN_GATEWAY_URL,
                     tokens,
-                    "enrollPhone",
+                    "EnrollPhone",
                     ENROLL_PHONE_MUTATION,
                     json!({
                         "attrs": {
+                            "userId": user_id,
                             "vehicleId": ext_id,
                             "publicKey": pub_key,
-                            "deviceName": device_name,
-                            "type": "PHONE_KEY",
+                            "type": "Android",
+                            "name": device_name,
                         }
                     }),
                 )
                 .await
-                .context("Rivian enrollPhone failed")?;
+                .map_err(|e| {
+                    tracing::warn!(vehicle_id = %ext_id, error = %e, "Rivian EnrollPhone mutation failed");
+                    anyhow!("Rivian EnrollPhone rejected: {e}")
+                })?;
+
+                let success = raw
+                    .pointer("/enrollPhone/success")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if !success {
+                    tracing::warn!(vehicle_id = %ext_id, response = %raw, "Rivian EnrollPhone returned non-success");
+                    return Err(anyhow!(
+                        "Rivian declined phone key enrollment. Make sure your vehicle has an open key slot."
+                    ));
+                }
+
+                // Re-query user info best-effort to capture the assigned vasVehicleId.
+                let vas_vehicle_id = match rivian_poll::gql_request(
+                    client,
+                    RIVIAN_GATEWAY_URL,
+                    tokens,
+                    "getUserInfo",
+                    GET_USER_ENROLLMENT_INFO_QUERY,
+                    json!({}),
+                )
+                .await
+                {
+                    Ok(after) => extract_vas_vehicle_id(&after, &ext_id).or(vas_vehicle_id_before),
+                    Err(_) => vas_vehicle_id_before,
+                };
+
                 let phone_id = raw
                     .pointer("/enrollPhone/phoneId")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
-                    .ok_or_else(|| anyhow!("enrollPhone response missing phoneId"))?;
-                let vas_vehicle_id = raw
-                    .pointer("/enrollPhone/vasVehicleId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
+                    .unwrap_or_else(|| format!("odx-{}", Uuid::new_v4()));
+
                 Ok((phone_id, vas_vehicle_id))
             })
         },
     )
     .await
+}
+
+fn extract_vas_vehicle_id(user_info: &Value, rivian_vehicle_id: &str) -> Option<String> {
+    user_info
+        .pointer("/currentUser/vehicles")
+        .and_then(Value::as_array)
+        .and_then(|vehicles| {
+            vehicles
+                .iter()
+                .find(|v| v.get("id").and_then(Value::as_str) == Some(rivian_vehicle_id))
+        })
+        .and_then(|v| v.pointer("/vas/vasVehicleId").and_then(Value::as_str))
+        .map(str::to_owned)
 }
 
 /// Best-effort `disenrollPhone` call when removing a phone key.

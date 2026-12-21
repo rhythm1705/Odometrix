@@ -134,9 +134,25 @@ object TelemetryLabelFormatter {
     )
 
     private val houseNumberPrefix = Regex("^\\d+[A-Za-z]?(?:-\\d+[A-Za-z]?)?\\s+")
+    private val bareNumberOnly = Regex("^\\d+(?:-\\d+)?$")
     private val postalCodeOnly = Regex("^(?:\\d{5}(?:-\\d{4})?|[A-Za-z]\\d[A-Za-z]\\s?\\d[A-Za-z]\\d)$")
     private val stateWithPostal = Regex("^[A-Za-z]{2,}(?:\\s+[A-Za-z]+)*\\s+(?:\\d{5}(?:-\\d{4})?|[A-Za-z]\\d[A-Za-z]\\s?\\d[A-Za-z]\\d)$")
     private val twoLetterRegion = Regex("^[A-Z]{2}$")
+    private val routeTokenPair = Regex("(?i)\\b(?:US|U\\.S\\.|SR|WA|State\\s+Route|I-?\\d+[A-Za-z]?)\\s+\\d+[A-Za-z]?\\b")
+    private val highwayWord = Regex("(?i)\\b(?:Highway|Hwy\\.?|Freeway|Fwy\\.?)\\b")
+    private val leadingUsWord = Regex("(?i)^(?:US|U\\.S\\.)\\s+")
+
+    private fun stripHighwayNoise(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val withoutRoutes = trimmed
+            .replace(routeTokenPair, " ")
+            .replace(leadingUsWord, "")
+            .replace(highwayWord, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return withoutRoutes.ifEmpty { trimmed }
+    }
 
     /**
      * Condenses full street/postal addresses for scannable list cards while keeping
@@ -145,6 +161,8 @@ object TelemetryLabelFormatter {
      * - `"Target, 555 Showers Dr, Mountain View, CA 94040, USA"` -> `"Target, Mountain View"`
      * - `"1600 Amphitheatre Pkwy, Mountain View, CA 94043, United States"` -> `"Amphitheatre Pkwy, Mountain View"`
      * - `"Mountain View, CA 94043, USA"` -> `"Mountain View, CA"`
+     * - `"US Stevens Pass US 2 Highway"` -> `"Stevens Pass"`
+     * - `"2, Stevens Pass Highway, King County, Washington, 98288, United States"` -> `"Stevens Pass"`
      */
     fun compactLocationLabel(raw: String?, fallback: String = "Location unavailable"): String {
         val trimmed = raw?.trim().orEmpty()
@@ -152,7 +170,7 @@ object TelemetryLabelFormatter {
 
         // Already a short saved name or bullet-joined label without commas
         if (',' !in trimmed) {
-            return trimmed
+            return stripHighwayNoise(trimmed)
         }
 
         val parts = trimmed.split(',')
@@ -177,8 +195,13 @@ object TelemetryLabelFormatter {
             parts.removeAt(parts.lastIndex)
             // If only a city remains (e.g., "Mountain View, CA 94043"), keep the 2-letter state for clarity
             if (parts.size == 1 && twoLetterRegion.matches(stateOnly)) {
-                return "${parts[0]}, $stateOnly"
+                return "${stripHighwayNoise(parts[0])}, $stateOnly"
             }
+        }
+
+        // Strip trailing full state name when preceded by a county (e.g. "King County, Washington")
+        if (parts.size >= 3 && parts[parts.lastIndex - 1].endsWith(" County", ignoreCase = true)) {
+            parts.removeAt(parts.lastIndex)
         }
 
         // Strip trailing standalone 2-letter state when we already have street/POI + city
@@ -186,24 +209,29 @@ object TelemetryLabelFormatter {
             parts.removeAt(parts.lastIndex)
         }
 
-        // Strip county segments if present (e.g., "Santa Clara County")
-        if (parts.size >= 3 && parts.last().endsWith(" County", ignoreCase = true)) {
+        // Strip county segments if present (e.g., "Santa Clara County", "King County")
+        while (parts.size >= 2 && parts.last().endsWith(" County", ignoreCase = true)) {
             parts.removeAt(parts.lastIndex)
+        }
+
+        // Drop leading bare route/house number segments (e.g., "2, Stevens Pass Highway")
+        while (parts.size >= 2 && bareNumberOnly.matches(parts.first())) {
+            parts.removeAt(0)
         }
 
         return when {
             parts.size >= 3 -> {
                 // e.g. [POI, Street, City] -> "POI, City"
-                val first = parts.first().replace(houseNumberPrefix, "").trim().ifEmpty { parts.first() }
-                val city = parts.last()
+                val first = stripHighwayNoise(parts.first().replace(houseNumberPrefix, "").trim().ifEmpty { parts.first() })
+                val city = stripHighwayNoise(parts.last())
                 if (first.equals(city, ignoreCase = true)) city else "$first, $city"
             }
             parts.size == 2 -> {
-                val first = parts[0].replace(houseNumberPrefix, "").trim().ifEmpty { parts[0] }
-                val second = parts[1]
+                val first = stripHighwayNoise(parts[0].replace(houseNumberPrefix, "").trim().ifEmpty { parts[0] })
+                val second = stripHighwayNoise(parts[1])
                 if (first.equals(second, ignoreCase = true)) second else "$first, $second"
             }
-            else -> parts.first().replace(houseNumberPrefix, "").trim().ifEmpty { parts.first() }
+            else -> stripHighwayNoise(parts.first().replace(houseNumberPrefix, "").trim().ifEmpty { parts.first() })
         }
     }
 

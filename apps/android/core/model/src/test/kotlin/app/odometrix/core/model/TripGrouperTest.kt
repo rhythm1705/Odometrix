@@ -296,7 +296,7 @@ class TripGrouperTest {
             startPlace = "Ski Lodge",
             endPlace = "Seattle Home",
         )
-        // Drive 4: Home -> Grocery 10 min later (MUST start a NEW trip)
+        // Drive 4: Home -> Grocery 10 min later (<= 1 hr at Home -> MUST stay in the same trip)
         val d4 = drive(
             id = "d4",
             startedAt = "2026-04-02T19:10:00Z",
@@ -305,18 +305,27 @@ class TripGrouperTest {
             startPlace = "Seattle Home",
             endPlace = "Grocery",
         )
+        // Drive 5: Home -> Work 61 min after returning home (> 1 hr at Home -> MUST start a NEW trip)
+        val d5 = drive(
+            id = "d5",
+            startedAt = "2026-04-02T20:26:00Z",
+            endedAt = "2026-04-02T20:45:00Z",
+            distanceMi = 8.0,
+            startPlace = "Seattle Home",
+            endPlace = "Work",
+        )
 
         val groups = TripGrouper.group(
-            drives = listOf(d1, d2, d3, d4),
+            drives = listOf(d1, d2, d3, d4, d5),
             homePlaces = listOf(home),
             groupUntilHome = true,
         )
         assertEquals(2, groups.size)
         // Newest-first
         assertEquals(1, groups[0].legCount)
-        assertEquals("d4", groups[0].tripId)
-        assertEquals(3, groups[1].legCount)
-        assertEquals(listOf("d1", "d2", "d3"), groups[1].drives.map { it.id })
+        assertEquals("d5", groups[0].tripId)
+        assertEquals(4, groups[1].legCount)
+        assertEquals(listOf("d1", "d2", "d3", "d4"), groups[1].drives.map { it.id })
     }
 
     @Test
@@ -340,10 +349,11 @@ class TripGrouperTest {
             startPlace = "Office",
             endPlace = "Home",
         )
+        // 65 min later at Home (> 1 hr -> MUST split)
         val oldDepart = drive(
             id = "old-2",
-            startedAt = "2026-03-01T11:00:00Z",
-            endedAt = "2026-03-01T11:20:00Z",
+            startedAt = "2026-03-01T11:35:00Z",
+            endedAt = "2026-03-01T11:55:00Z",
             distanceMi = 5.0,
             startPlace = "Home",
             endPlace = "Old Cafe",

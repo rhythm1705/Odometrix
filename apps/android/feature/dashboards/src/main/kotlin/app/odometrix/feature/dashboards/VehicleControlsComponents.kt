@@ -4,28 +4,43 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.ElectricalServices
 import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material.icons.rounded.Window
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +78,29 @@ import app.odometrix.core.designsystem.rememberAppHaptics
 import app.odometrix.core.model.UnitPreferences
 import app.odometrix.core.model.VehicleActionDescriptor
 import kotlin.math.roundToInt
+
+/**
+ * Maps every vehicle action identifier to a distinct, recognizable Material Rounded icon.
+ */
+fun iconForVehicleAction(action: String): ImageVector = when (action) {
+    "lock" -> Icons.Rounded.Lock
+    "unlock" -> Icons.Rounded.LockOpen
+    "precondition_now" -> Icons.Rounded.AcUnit
+    "send_location" -> Icons.Rounded.Navigation
+    "open_frunk", "close_frunk" -> Icons.Rounded.Inventory2
+    "open_liftgate", "close_liftgate" -> Icons.Rounded.Luggage
+    "open_charge_port", "close_charge_port" -> Icons.Rounded.ElectricalServices
+    "start_charging", "stop_charging" -> Icons.Rounded.EvStation
+    "set_charge_limit" -> Icons.Rounded.BatteryChargingFull
+    "climate_on", "climate_off" -> Icons.Rounded.Air
+    "defrost_on", "defrost_off" -> Icons.Rounded.Whatshot
+    "pet_mode_on", "pet_mode_off" -> Icons.Rounded.Pets
+    "wake" -> Icons.Rounded.PowerSettingsNew
+    "panic_alarm" -> Icons.Rounded.NotificationsActive
+    "refresh_state" -> Icons.Rounded.Refresh
+    "vent_windows", "close_windows" -> Icons.Rounded.Window
+    else -> Icons.Rounded.DirectionsCar
+}
 
 /**
  * Compact horizontal Quick Action Bar for the Vehicle tab (and subset on Home).
@@ -127,7 +165,7 @@ fun VehicleQuickActionBar(
         if (frunkAction != null && frunkAction.supported) {
             QuickActionChip(
                 label = "Frunk",
-                icon = Icons.Rounded.DirectionsCar,
+                icon = iconForVehicleAction("open_frunk"),
                 enabled = frunkAction.available && ui.executingAction == null,
                 loading = ui.executingAction == "open_frunk",
                 onClick = {
@@ -139,7 +177,7 @@ fun VehicleQuickActionBar(
         if (liftgateAction != null && liftgateAction.supported) {
             QuickActionChip(
                 label = "Liftgate",
-                icon = Icons.Rounded.DirectionsCar,
+                icon = iconForVehicleAction("open_liftgate"),
                 enabled = liftgateAction.available && ui.executingAction == null,
                 loading = ui.executingAction == "open_liftgate",
                 onClick = {
@@ -201,8 +239,13 @@ private fun QuickActionChip(
 }
 
 /**
- * Full Vehicle Controls Hub cards (R2-aware) shown on the Vehicle tab.
+ * Full Vehicle Controls Hub cards (R2-aware) with variable-sized controls based on
+ * frequency and importance:
+ * - Primary Hero Tiles (large 2-column): Precondition, Send Nav, Lock, Unlock
+ * - Secondary Tiles (medium 2-column): Frunk, Liftgate, Charge Port, Charging, Climate, Defrost
+ * - Utility / Occasional Pills (compact wrap): Pet Mode, Wake, Set Charge Limit, Panic Alarm
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VehicleControlsSection(
     vehicleId: String,
@@ -216,7 +259,26 @@ fun VehicleControlsSection(
 ) {
     if (!canControl) return
     val tokens = OdometrixTheme.tokens
+    val haptics = rememberAppHaptics()
     var pendingConfirm by remember { mutableStateOf<VehicleActionDescriptor?>(null) }
+
+    val signedActions = ui.capabilities?.actions
+        ?.filter { it.tier == "signed" && it.supported }
+        .orEmpty()
+    val primaryActionIds = remember { setOf("lock", "unlock") }
+    val secondaryActionIds = remember {
+        setOf(
+            "open_frunk", "close_frunk",
+            "open_liftgate", "close_liftgate",
+            "open_charge_port", "close_charge_port",
+            "start_charging", "stop_charging",
+            "climate_on", "climate_off",
+            "defrost_on", "defrost_off",
+        )
+    }
+    val primarySigned = signedActions.filter { it.action in primaryActionIds }
+    val secondarySigned = signedActions.filter { it.action in secondaryActionIds }
+    val utilitySigned = signedActions.filter { it.action !in primaryActionIds && it.action !in secondaryActionIds }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -227,97 +289,123 @@ fun VehicleControlsSection(
             subtitle = if (ui.capabilities?.phoneKeyPaired == true) {
                 "${ui.capabilities.model ?: "Rivian"} · Phone key paired"
             } else {
-                "Cloud actions ready · Pair phone key for direct controls"
+                "Climate & navigation ready · Pair phone key for doors & charging"
             },
         )
 
-        if (!ui.feedbackMessage.isNullOrBlank()) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = if (ui.feedbackIsError) {
-                    tokens.statusDanger.copy(alpha = 0.14f)
-                } else {
-                    tokens.statusPositive.copy(alpha = 0.14f)
+        // Feedback is surfaced once via the floating M3 Expressive snackbar host.
+
+        // Primary Hero Controls — large high-frequency tiles
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            HeroControlTile(
+                label = "Precondition",
+                subtitle = "Cabin climate",
+                icon = Icons.Rounded.AcUnit,
+                enabled = ui.executingAction == null,
+                loading = ui.executingAction == "precondition_now",
+                emphasized = true,
+                onClick = {
+                    haptics.click()
+                    onOpenPrecondition()
                 },
+                modifier = Modifier.weight(1f),
+            )
+            HeroControlTile(
+                label = "Send Nav",
+                subtitle = "Push destination",
+                icon = Icons.Rounded.Navigation,
+                enabled = ui.executingAction == null,
+                loading = ui.executingAction == "send_location",
+                emphasized = true,
+                onClick = {
+                    haptics.click()
+                    onOpenSendLocation()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (primarySigned.isNotEmpty()) {
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = ui.feedbackMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (ui.feedbackIsError) tokens.statusDanger else tokens.statusPositive,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+                primarySigned.forEach { descriptor ->
+                    HeroControlTile(
+                        label = descriptor.label,
+                        subtitle = if (descriptor.available) "Tap to send" else "Needs phone key",
+                        icon = iconForVehicleAction(descriptor.action),
+                        enabled = descriptor.available && ui.executingAction == null,
+                        loading = ui.executingAction == descriptor.action,
+                        emphasized = false,
+                        onClick = {
+                            haptics.click()
+                            if (descriptor.requiresConfirmation) {
+                                pendingConfirm = descriptor
+                            } else {
+                                onExecute(descriptor)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (primarySigned.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
 
-        // Tier A — Climate & Navigation (work immediately without phone key)
-        ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        if (ui.capabilities?.phoneKeyPaired != true) {
+            ExpressiveCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenPhoneKeySettings() },
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(
-                        onClick = onOpenPrecondition,
-                        enabled = ui.executingAction == null,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Precondition", maxLines = 1)
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenSendLocation,
-                        enabled = ui.executingAction == null,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Send Nav", maxLines = 1)
-                    }
-                }
-                if (ui.capabilities?.phoneKeyPaired != true) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenPhoneKeySettings() }
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        ExpressiveIconBadge(
+                            icon = Icons.Rounded.Lock,
+                            modifier = Modifier.size(32.dp),
+                        )
                         Text(
-                            text = "Pair a Rivian phone key to unlock Lock, Frunk, Liftgate & Charging",
+                            text = "Pair a phone key to unlock Lock, Frunk, Liftgate & Charging",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onOpenPhoneKeySettings) {
-                            Text("Pair")
-                        }
+                    }
+                    TextButton(onClick = onOpenPhoneKeySettings) {
+                        Text("Pair")
                     }
                 }
             }
         }
 
-        // Tier B — R2-aware Direct Controls (only supported actions shown)
-        val signedActions = ui.capabilities?.actions
-            ?.filter { it.tier == "signed" && it.supported }
-            .orEmpty()
-        if (signedActions.isNotEmpty()) {
+        // Secondary Frequent Controls — medium 2-column icon tiles
+        if (secondarySigned.isNotEmpty()) {
             ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Closures, Security & Charging",
+                        text = "Closures, Climate & Charging",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    signedActions.chunked(2).forEach { pair ->
+                    secondarySigned.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -325,6 +413,7 @@ fun VehicleControlsSection(
                             pair.forEach { descriptor ->
                                 FilledTonalButton(
                                     onClick = {
+                                        haptics.click()
                                         if (descriptor.requiresConfirmation) {
                                             pendingConfirm = descriptor
                                         } else {
@@ -332,8 +421,21 @@ fun VehicleControlsSection(
                                         }
                                     },
                                     enabled = descriptor.available && ui.executingAction == null,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                                 ) {
+                                    if (ui.executingAction == descriptor.action) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = iconForVehicleAction(descriptor.action),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = descriptor.label,
                                         maxLines = 1,
@@ -344,6 +446,67 @@ fun VehicleControlsSection(
                             if (pair.size == 1) {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Utility / Occasional Controls — compact pill chips
+        if (utilitySigned.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                utilitySigned.forEach { descriptor ->
+                    val isPanic = descriptor.action == "panic_alarm"
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = when {
+                            isPanic && descriptor.available -> tokens.statusDanger.copy(alpha = 0.16f)
+                            descriptor.available -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+                        },
+                        modifier = Modifier.clickable(enabled = descriptor.available && ui.executingAction == null) {
+                            haptics.click()
+                            if (descriptor.requiresConfirmation || isPanic) {
+                                pendingConfirm = descriptor
+                            } else {
+                                onExecute(descriptor)
+                            }
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (ui.executingAction == descriptor.action) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = iconForVehicleAction(descriptor.action),
+                                    contentDescription = null,
+                                    tint = when {
+                                        isPanic -> tokens.statusDanger
+                                        descriptor.available -> MaterialTheme.colorScheme.onSurface
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                    },
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = descriptor.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = when {
+                                    isPanic -> tokens.statusDanger
+                                    descriptor.available -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -425,8 +588,74 @@ fun VehicleControlsSection(
     }
 }
 
+@Composable
+private fun HeroControlTile(
+    label: String,
+    subtitle: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    loading: Boolean,
+    emphasized: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = OdometrixTheme.tokens
+    val containerColor = when {
+        emphasized && enabled -> MaterialTheme.colorScheme.primaryContainer
+        enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+    }
+    val contentColor = when {
+        emphasized && enabled -> MaterialTheme.colorScheme.onPrimaryContainer
+        enabled -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+    }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = containerColor,
+        modifier = modifier
+            .height(82.dp)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (emphasized && enabled) tokens.accent else contentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 /**
- * Standardized bottom sheet (Close X icon) for Precondition Now.
+ * Standardized bottom sheet (handle-only dismiss) for Precondition Now.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -519,6 +748,8 @@ fun SendLocationSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

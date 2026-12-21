@@ -124,7 +124,7 @@ fun OverviewVehicleWidget(
                         Text(
                             text = listOfNotNull(vehicle?.year?.toString(), vehicle?.model, vehicle?.trim)
                                 .joinToString(" · ")
-                                .ifBlank { status?.powerState?.humanizeTelemetry() ?: "Live telemetry" },
+                                .ifBlank { status?.powerState?.humanizeTelemetry() ?: "Live updates" },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -312,11 +312,11 @@ fun OverviewVehicleWidget(
                         }
                     }
 
-                    // 10-segment rounded pill battery bar with target limit indicator
+                    // M3 Expressive wavy green bar when charging, red < 20%, blue otherwise
                     SegmentedBatteryBar(
                         socPct = soc,
                         chargeLimitPct = limit,
-                        activeColor = socTone,
+                        isCharging = isCharging,
                     )
                 }
 
@@ -373,8 +373,8 @@ fun OverviewVehicleWidget(
             val locationTitle = activeStop?.name?.takeIf { it.isNotBlank() } ?: "Parked location"
             val coordsFallback = "${"%.4f".format(vehicleGeoPoint.latitude)}, ${"%.4f".format(vehicleGeoPoint.longitude)}"
             val locationSubtitle = when {
-                status?.isDriving == true -> "Driving · Live telemetry"
-                isCharging -> "Charging · Live telemetry"
+                status?.isDriving == true -> "Driving · Live updates"
+                isCharging -> "Charging · Live updates"
                 else -> coordsFallback
             }
 
@@ -631,7 +631,7 @@ fun ChargingConnectionWidget(
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SoC ${soc.roundToInt()}% / Limit ${(status?.batteryLimit ?: 80.0).roundToInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${soc.roundToInt()}% · Limit ${(status?.batteryLimit ?: 80.0).roundToInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Added ${UnitConverter.formatEnergy(liveSession?.resolvedEnergyKwh, fallback = "—")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Left ${liveSession?.resolvedTimeRemainingMin?.roundToInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

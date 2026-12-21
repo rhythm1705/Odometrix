@@ -788,7 +788,7 @@ async fn list_trips(
         trip_search_predicate(6),
         sql_predicate("t", 8, 9, 10),
     );
-    let rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
+    let mut rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
         .bind(vid)
         .bind(from)
         .bind(to)
@@ -801,6 +801,16 @@ async fn list_trips(
         .bind(tag_filter.untagged)
         .fetch_all(&mut *tx)
         .await?;
+    for row in &mut rows {
+        row.start_place = row
+            .start_place
+            .take()
+            .map(|p| crate::services::address_label::clean_location_label(&p));
+        row.end_place = row
+            .end_place
+            .take()
+            .map(|p| crate::services::address_label::clean_location_label(&p));
+    }
 
     let total_sql = format!(
         "SELECT COUNT(*) \

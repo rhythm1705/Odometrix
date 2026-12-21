@@ -2,6 +2,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_closures_status_description"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_closures_status"
     android:minWidth="110dp"
     android:minHeight="110dp"
     android:minResizeWidth="110dp"

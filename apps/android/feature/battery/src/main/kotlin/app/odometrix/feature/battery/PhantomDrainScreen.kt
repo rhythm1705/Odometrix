@@ -645,32 +645,15 @@ fun LazyListScope.phantomDrainSectionItems(
     }
     }
 
-    // Search row (with optional inline Excluded chip only in standalone mode)
-    item(key = "phantom-filter") {
-        val haptics = rememberAppHaptics()
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = ui.searchQuery,
-                onValueChange = onUpdateSearch,
-                placeholder = { Text("Search idle periods") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = if (ui.searchQuery.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onUpdateSearch("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                        }
-                    }
-                } else null,
-                singleLine = true,
-                shape = RoundedCornerShape(999.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.weight(1f),
-            )
-            if (onToggleExcluded != null) {
+    // Optional excluded filter chip row (search bar removed per UX polish)
+    if (onToggleExcluded != null) {
+        item(key = "phantom-filter") {
+            val haptics = rememberAppHaptics()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 FilterChip(
                     selected = ui.includeExcluded,
                     onClick = {

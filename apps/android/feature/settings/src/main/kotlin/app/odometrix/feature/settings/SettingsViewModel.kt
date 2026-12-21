@@ -120,6 +120,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun clearFeedback() {
+        _ui.update { it.copy(error = null, message = null) }
+    }
+
     fun enrollPhoneKey(vehicleId: String) {
         viewModelScope.launch {
             _ui.update { it.copy(phoneKeyBusy = true, error = null, message = null) }
@@ -129,7 +133,7 @@ class SettingsViewModel @Inject constructor(
                         it.copy(
                             phoneKeyBusy = false,
                             phoneKeyStatus = status,
-                            message = "Phone key enrolled. Complete in-vehicle BLE pairing next.",
+                            message = "Phone key enrolled. Finish pairing on your vehicle's touchscreen.",
                         )
                     }
                 }

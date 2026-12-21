@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <!-- Round watch dark background -->
+    <path
+        android:fillColor="#FF0E1216"
+        android:pathData="M120,0 A120,120 0 1,1 119.99,0 Z" />
+    <!-- Top Lock primary pill -->
+    <path
+        android:fillColor="#FF1F3B4D"
+        android:pathData="M44,68 h152 a20,20 0 0,1 0,40 h-152 a20,20 0 0,1 0,-40 z" />
+    <!-- Middle left Climate pill -->
+    <path
+        android:fillColor="#FF1B232B"
+        android:pathData="M34,120 h78 a18,18 0 0,1 0,36 h-78 a18,18 0 0,1 0,-36 z" />
+    <!-- Middle right Liftgate pill -->
+    <path
+        android:fillColor="#FF1B232B"
+        android:pathData="M128,120 h78 a18,18 0 0,1 0,36 h-78 a18,18 0 0,1 0,-36 z" />
+    <!-- Bottom Frunk pill -->
+    <path
+        android:fillColor="#FF263038"
+        android:pathData="M70,168 h100 a15,15 0 0,1 0,30 h-100 a15,15 0 0,1 0,-30 z" />
+</vector>

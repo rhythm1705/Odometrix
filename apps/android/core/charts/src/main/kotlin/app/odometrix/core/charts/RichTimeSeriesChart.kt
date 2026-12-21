@@ -896,6 +896,7 @@ fun RichTimeSeriesChart(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ChartScrubReadoutPill(
     syncState: ChartCursorSyncState,
@@ -913,16 +914,19 @@ private fun ChartScrubReadoutPill(
         visible = inspectedX != null && readoutSeries.isNotEmpty(),
         enter = fadeIn(tween(120)),
         exit = fadeOut(tween(120)),
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
     ) {
         if (inspectedX != null && readoutSeries.isNotEmpty()) {
             val nearestTimeline = timelineSamples.minByOrNull { abs(it.x - inspectedX) }
-            val xHeader = xLabelFormatter?.invoke(inspectedX)
+            // Never show raw datapoint index numbers (e.g. "0", "14", "23").
+            val rawHeader = xLabelFormatter?.invoke(inspectedX)
                 ?: (if (inspectedX > 1_000_000_000_000.0) {
                     formatEpochMsForSpan(inspectedX.toLong(), xMax - xMin).ifBlank { null }
                 } else null)
                 ?: formatSampleLabel(nearestTimeline?.label)
-                ?: "%.0f".format(inspectedX)
+            val xHeader = rawHeader?.trim()?.takeIf { header ->
+                header.isNotEmpty() && !header.all { it.isDigit() }
+            }
 
             val evaluatedEntries = readoutSeries.take(4).mapIndexedNotNull { idx, s ->
                 val eval = readoutEvaluators.getOrNull(idx)
@@ -932,23 +936,26 @@ private fun ChartScrubReadoutPill(
             }
 
             Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 2.dp,
+                shadowElevation = 3.dp,
+                modifier = Modifier.padding(end = 6.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text(
-                        text = xHeader,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (xHeader != null) {
+                        Text(
+                            text = xHeader,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     evaluatedEntries.forEach { (s, eval) ->
                         val valText = buildString {
                             if (evaluatedEntries.size > 1) {
@@ -961,9 +968,11 @@ private fun ChartScrubReadoutPill(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Box(Modifier
-                                .size(8.dp)
-                                .padding(1.dp)) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .padding(1.dp),
+                            ) {
                                 Canvas(Modifier.fillMaxSize()) { drawCircle(s.color) }
                             }
                             Text(

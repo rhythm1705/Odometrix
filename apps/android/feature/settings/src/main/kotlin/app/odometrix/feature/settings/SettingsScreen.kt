@@ -223,6 +223,18 @@ fun SettingsScreen(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = {
+                val snackState = remember { androidx.compose.material3.SnackbarHostState() }
+                LaunchedEffect(ui.error, ui.message) {
+                    val msg = ui.error?.takeIf { it.isNotBlank() }
+                        ?: ui.message?.takeIf { it.isNotBlank() }
+                    if (msg != null) {
+                        snackState.showSnackbar(msg)
+                        viewModel.clearFeedback()
+                    }
+                }
+                app.odometrix.core.designsystem.ExpressiveSnackbarHost(snackState)
+            },
             topBar = {
                 TopAppBar(
                     modifier = Modifier.riviamigoHazeBar(
@@ -265,7 +277,7 @@ fun SettingsScreen(
                     UnsavedChangesBar(
                         visible = ui.dirty,
                         saving = ui.saving,
-                        errorMessage = ui.error,
+                        errorMessage = null,
                         onSave = viewModel::saveStagedDraft,
                         onDiscard = viewModel::discardStagedDraft,
                     )
@@ -378,49 +390,6 @@ fun SettingsScreen(
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                     modifier = Modifier.padding(bottom = 4.dp),
                                                 )
-                                            }
-                                        }
-                                        ui.message?.let { msg ->
-                                            item(key = "msg", contentType = "settings-banner") {
-                                                Surface(
-                                                    shape = MaterialTheme.shapes.medium,
-                                                    color = tokens.statusPositive.copy(alpha = 0.14f),
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(12.dp),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = tokens.statusPositive, modifier = Modifier.size(18.dp))
-                                                        Text(msg, color = tokens.statusPositive, style = MaterialTheme.typography.bodySmall)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        ui.error?.let { err ->
-                                            item(key = "err", contentType = "settings-banner") {
-                                                Surface(
-                                                    shape = MaterialTheme.shapes.medium,
-                                                    color = MaterialTheme.colorScheme.errorContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(12.dp),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Rounded.Error,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                        Text(err, style = MaterialTheme.typography.bodySmall)
-                                                    }
-                                                }
                                             }
                                         }
 
@@ -783,12 +752,6 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.odometrix.co
                             )
                         }
                     }
-                }
-                ui.error?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-                ui.message?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -1207,7 +1170,7 @@ private fun VehiclesSectionContent(
                 val keyStatus = settingsUi.phoneKeyStatus
                 val statusLabel = when {
                     keyStatus?.paired == true -> "Paired — direct vehicle controls unlocked"
-                    keyStatus?.enrolled == true -> "Enrolled — waiting for in-vehicle BLE pairing"
+                    keyStatus?.enrolled == true -> "Enrolled — finish pairing on your vehicle's touchscreen"
                     else -> "Not enrolled — pair to unlock Lock, Frunk, Liftgate & Charging"
                 }
                 Text(
@@ -1220,20 +1183,6 @@ private fun VehiclesSectionContent(
                         text = "Phone ID: ${keyStatus.phoneId}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (!settingsUi.message.isNullOrBlank()) {
-                    Text(
-                        text = settingsUi.message.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (!settingsUi.error.isNullOrBlank()) {
-                    Text(
-                        text = settingsUi.error.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
