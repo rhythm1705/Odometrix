@@ -182,7 +182,7 @@ pub(crate) async fn load_vehicle_tokens(
     Ok((rivian_vehicle_id, tokens))
 }
 
-async fn with_vehicle_auth_retry<T, F>(
+pub(crate) async fn with_vehicle_auth_retry<T, F>(
     vehicle_id: Uuid,
     pool: &PgPool,
     client: &reqwest::Client,

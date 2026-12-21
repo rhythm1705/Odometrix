@@ -1,0 +1,5 @@
+<resources>
+    <string name="tile_label">Odometrix Status</string>
+    <string name="complication_battery_label">Vehicle Battery</string>
+    <string name="complication_battery_desc">Shows your Rivian battery percentage</string>
+</resources>

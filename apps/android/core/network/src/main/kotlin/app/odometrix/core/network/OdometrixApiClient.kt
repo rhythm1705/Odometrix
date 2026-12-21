@@ -934,4 +934,29 @@ class OdometrixApiClient(
             setBody(ByteArrayContent(payload, ContentType.Application.Json))
         }.unwrap()
     }
+
+    // --- Vehicle Actions & Rivian Phone Key ---
+
+    suspend fun getVehicleActions(vehicleId: String): VehicleActionCapabilities =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/actions").unwrap()
+
+    suspend fun executeVehicleAction(
+        vehicleId: String,
+        request: ExecuteVehicleActionRequest,
+    ): VehicleCommandExecution =
+        httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/actions") {
+            setBody(request)
+        }.unwrap()
+
+    suspend fun getVehicleActionExecution(
+        vehicleId: String,
+        executionId: String,
+    ): VehicleCommandExecution =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/actions/$executionId").unwrap()
+
+    suspend fun getVehicleActionHistory(vehicleId: String): List<VehicleCommandExecution> =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/actions/history").unwrap()
+
+    suspend fun getRivianPhoneKeyStatus(vehicleId: String): RivianPhoneKeyStatus =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/rivian/phone-key").unwrap()
 }

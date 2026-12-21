@@ -65,6 +65,7 @@ pub mod trip_tags;
 pub mod trips;
 pub mod users;
 pub mod users_support;
+pub mod vehicle_actions;
 pub mod vehicles;
 
 async fn log_server_errors(
@@ -268,6 +269,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(backfill::router())
         .merge(maintenance_jobs::router())
         .merge(vehicles::router())
+        .merge(vehicle_actions::router())
         .merge(battery::router())
         .merge(trips::router())
         .merge(trip_tags::router())
