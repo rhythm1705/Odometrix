@@ -48,8 +48,8 @@ jobs:
             echo "No backend inputs changed; reporting a successful no-op."
           fi
 
-  backend-checks:
-    name: Run backend suite
+  backend-lint:
+    name: Backend lint & SQLx
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
@@ -64,52 +64,20 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U odometrix -d odometrix"
-          --health-interval 10s
+          --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      redis:
-        image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     defaults:
       run:
         working-directory: apps/api
     env:
       DATABASE_URL: postgresql://odometrix:devpassword@127.0.0.1:5432/odometrix
-      REDIS_URL: redis://localhost:6379
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      RUSTFLAGS: '-C link-arg=-fuse-ld=mold'
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
-      - name: Install PostgreSQL 18 client
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes ca-certificates curl
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl --fail --silent --show-error \
-            --output /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-            https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          . /etc/os-release
-          printf '%s\n' \
-            'Types: deb' \
-            'URIs: https://apt.postgresql.org/pub/repos/apt' \
-            "Suites: ${VERSION_CODENAME}-pgdg" \
-            "Architectures: $(dpkg --print-architecture)" \
-            'Components: main' \
-            'Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc' \
-            | sudo tee /etc/apt/sources.list.d/pgdg.sources >/dev/null
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client-18
-          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
-          export PATH="/usr/lib/postgresql/18/bin:$PATH"
-          pg_dump --version
-          pg_restore --version
       - name: Verify migration integrity
         working-directory: .
         shell: bash
@@ -130,11 +98,11 @@ jobs:
       - uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
         with:
           workspaces: apps/api
-          shared-key: odometrix-api
-      - name: Install sqlx-cli and cargo-nextest
+          shared-key: odometrix-api-mold
+      - name: Install sqlx-cli and mold
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: sqlx-cli,nextest
+          tool: sqlx-cli,mold
       - name: Format
         run: cargo fmt --all --check
       - name: Run migrations for SQLx metadata validation
@@ -143,9 +111,80 @@ jobs:
         run: cargo sqlx prepare --check --workspace -- --all-targets --all-features
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
+
+  backend-tests:
+    name: Backend tests
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    services:
+      timescaledb:
+        image: postgres:18
+        env:
+          POSTGRES_DB: odometrix
+          POSTGRES_USER: odometrix
+          POSTGRES_PASSWORD: devpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U odometrix -d odometrix"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      DATABASE_URL: postgresql://odometrix:devpassword@127.0.0.1:5432/odometrix
+      REDIS_URL: redis://localhost:6379
+      RUSTFLAGS: '-C link-arg=-fuse-ld=mold'
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Install PostgreSQL 18 client and tune ephemeral DB
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl --fail --silent --show-error \
+            --output /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          printf '%s\n' \
+            'Types: deb' \
+            'URIs: https://apt.postgresql.org/pub/repos/apt' \
+            "Suites: ${VERSION_CODENAME}-pgdg" \
+            "Architectures: $(dpkg --print-architecture)" \
+            'Components: main' \
+            'Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc' \
+            | sudo tee /etc/apt/sources.list.d/pgdg.sources >/dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          export PATH="/usr/lib/postgresql/18/bin:$PATH"
+          pg_dump --version
+          pg_restore --version
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET synchronous_commit = off; ALTER SYSTEM SET full_page_writes = off; SELECT pg_reload_conf();"
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
+        with:
+          workspaces: apps/api
+          shared-key: odometrix-api-mold
+      - name: Install cargo-nextest and mold
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: nextest,mold
       - name: Test
         run: |
-          cargo nextest run --all --all-features
+          cargo nextest run --all --all-features --test-threads 8
           cargo test --doc --all-features
       - name: Test disposable migration ledger repair
         run: >-
@@ -155,7 +194,7 @@ jobs:
   backend:
     name: Backend checks
     runs-on: ubuntu-latest
-    needs: [changes, backend-checks]
+    needs: [changes, backend-lint, backend-tests]
     if: always()
     steps:
       - name: Check backend status
@@ -165,7 +204,7 @@ jobs:
             echo "Change detection failed."
             exit 1
           fi
-          if [[ "${{ needs.changes.outputs.run }}" == "true" && "${{ needs.backend-checks.result }}" != "success" ]]; then
+          if [[ "${{ needs.changes.outputs.run }}" == "true" && ( "${{ needs.backend-lint.result }}" != "success" || "${{ needs.backend-tests.result }}" != "success" ) ]]; then
             echo "Backend checks failed."
             exit 1
           fi

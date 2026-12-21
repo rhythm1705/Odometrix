@@ -3,6 +3,7 @@ package app.odometrix.core.designsystem
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -79,6 +81,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -645,6 +648,503 @@ private fun isUnavailableMetricValue(value: String): Boolean {
         trimmed == "—"
 }
 
+private fun normalizeCalmMetricValue(value: String): String =
+    if (isUnavailableMetricValue(value)) "—" else value
+
+/**
+ * Single column entry for [InlineMetricStrip].
+ */
+@Immutable
+data class InlineMetricItem(
+    val label: String,
+    val value: String,
+    val valueColor: Color? = null,
+    val supportingText: String? = null,
+)
+
+/**
+ * Borderless tonal horizontal metric strip (Material 3 Expressive decluttered summary row)
+ * with equal-weight columns separated by subtle `1.dp` vertical hairlines and tabular numerals.
+ */
+@Composable
+fun InlineMetricStrip(
+    items: List<InlineMetricItem>,
+    modifier: Modifier = Modifier,
+    showDividers: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+) {
+    if (items.isEmpty()) return
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = containerColor,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { idx, item ->
+                if (showDividers && idx > 0) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(26.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    )
+                }
+                val displayValue = normalizeCalmMetricValue(item.value)
+                val unavailable = isUnavailableMetricValue(displayValue)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = displayValue,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (unavailable) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            item.valueColor ?: MaterialTheme.colorScheme.onSurface
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!item.supportingText.isNullOrBlank()) {
+                        Text(
+                            text = item.supportingText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Secondary stat column inside a [CompactHeroCard].
+ */
+@Immutable
+data class CompactHeroStat(
+    val label: String,
+    val value: String,
+    val valueColor: Color? = null,
+)
+
+/**
+ * Tonal pill action button inside a [CompactHeroCard].
+ */
+@Immutable
+data class CompactHeroAction(
+    val label: String,
+    val icon: ImageVector,
+    val primary: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/**
+ * Stitch-aligned compact Material 3 Expressive hero card (`28.dp` borderless tonal card):
+ * - Optional top banner (e.g. live charging strip)
+ * - Single compact metrics row: left-aligned primary numeral, right-aligned 2–3 stat columns
+ * - Equal-weight bottom tonal pill action buttons (`Details` sheets)
+ */
+@Composable
+fun CompactHeroCard(
+    label: String,
+    value: String,
+    stats: List<CompactHeroStat>,
+    modifier: Modifier = Modifier,
+    actions: List<CompactHeroAction> = emptyList(),
+    valueColor: Color? = null,
+    topBanner: (@Composable () -> Unit)? = null,
+) {
+    val haptics = rememberAppHaptics()
+    val displayValue = normalizeCalmMetricValue(value)
+    val valueMissing = isUnavailableMetricValue(displayValue)
+
+    ExpressiveCard(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (topBanner != null) {
+                topBanner()
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(end = 10.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = displayValue,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (valueMissing) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            valueColor ?: MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    stats.forEach { stat ->
+                        val statVal = normalizeCalmMetricValue(stat.value)
+                        val statMissing = isUnavailableMetricValue(statVal)
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stat.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = statVal,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = if (statMissing) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    stat.valueColor ?: MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (actions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    actions.forEachIndexed { idx, action ->
+                        val weight = if (actions.size == 2 && idx == 0) 1.15f else 1f
+                        Surface(
+                            shape = CircleShape,
+                            color = if (action.primary) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            contentColor = if (action.primary) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            onClick = {
+                                haptics.click()
+                                action.onClick()
+                            },
+                            modifier = Modifier.weight(weight),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = action.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Borderless tonal stat tile matching Stitch 2×2 and 3×2 detail grids (`16.dp` radius, tabular numerals).
+ */
+@Composable
+fun CompactStatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    unitOrSubtitle: String? = null,
+    valueColor: Color? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+) {
+    val displayValue = normalizeCalmMetricValue(value)
+    val missing = isUnavailableMetricValue(displayValue)
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = containerColor,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = displayValue,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = if (missing) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    valueColor ?: MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!unitOrSubtitle.isNullOrBlank()) {
+                Text(
+                    text = unitOrSubtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact horizontal row of borderless tonal filter pills (matches Stitch `All | AC | DC` and chart tabs).
+ */
+@Composable
+fun TonalFilterPillRow(
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberAppHaptics()
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { (key, label) ->
+            val selected = selectedKey == key
+            Surface(
+                shape = CircleShape,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                contentColor = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                onClick = {
+                    if (!selected) {
+                        haptics.toggle(true)
+                        onSelect(key)
+                    }
+                },
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Borderless tonal collapsible card for secondary diagnostics/details that stay tucked away
+ * by default until the user expands them.
+ */
+@Composable
+fun CollapsibleSectionCard(
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    icon: ImageVector,
+    iconContainerColor: Color,
+    iconContentColor: Color,
+    modifier: Modifier = Modifier,
+    badgeText: String? = null,
+    badgeColor: Color? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val haptics = rememberAppHaptics()
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "collapsible-chevron-$title",
+    )
+    ExpressiveCard(
+        modifier = modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ),
+        onClick = {
+            haptics.toggle(!expanded)
+            onToggle()
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ExpressiveIconBadge(
+                    icon = icon,
+                    containerColor = iconContainerColor,
+                    contentColor = iconContentColor,
+                    modifier = Modifier.size(38.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (!badgeText.isNullOrBlank()) {
+                            val resolvedBadgeColor = badgeColor ?: MaterialTheme.colorScheme.primary
+                            Surface(
+                                shape = CircleShape,
+                                color = resolvedBadgeColor.copy(alpha = 0.16f),
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = resolvedBadgeColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (summary.isNotBlank()) {
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer { rotationZ = chevronRotation },
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    content()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun BentoHeroCard(
     title: String,
@@ -750,9 +1250,10 @@ fun BentoHeroCard(
                     },
                     label = "bento-hero-$title",
                 ) { currentValue ->
-                    val isUnavailable = isUnavailableMetricValue(currentValue)
+                    val displayValue = normalizeCalmMetricValue(currentValue)
+                    val isUnavailable = isUnavailableMetricValue(displayValue)
                     Text(
-                        text = currentValue,
+                        text = displayValue,
                         style = if (isUnavailable) {
                             MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
                         } else {
@@ -772,49 +1273,30 @@ fun BentoHeroCard(
                 }
 
                 if (secondaryStats.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        secondaryStats.forEach { stat ->
-                            val statUnavailable = isUnavailableMetricValue(stat.value)
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stat.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = stat.value,
-                                        style = if (statUnavailable) {
-                                            MaterialTheme.typography.labelSmall
-                                        } else {
-                                            MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontFeatureSettings = "tnum",
-                                            )
-                                        },
-                                        color = if (statUnavailable) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            stat.valueColor ?: MaterialTheme.colorScheme.onSurface
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                    val stripItems = secondaryStats.map { stat ->
+                        InlineMetricItem(
+                            label = stat.label,
+                            value = stat.value,
+                            valueColor = stat.valueColor,
+                        )
+                    }
+                    val stripColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
+                    if (stripItems.size == 4) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InlineMetricStrip(
+                                items = stripItems.take(2),
+                                containerColor = stripColor,
+                            )
+                            InlineMetricStrip(
+                                items = stripItems.drop(2),
+                                containerColor = stripColor,
+                            )
                         }
+                    } else {
+                        InlineMetricStrip(
+                            items = stripItems,
+                            containerColor = stripColor,
+                        )
                     }
                 }
             }

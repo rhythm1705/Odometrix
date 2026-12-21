@@ -3,6 +3,7 @@ package app.odometrix.core.data
 import app.odometrix.core.model.AppEnvironmentConfig
 import app.odometrix.core.model.ServerProfile
 import app.odometrix.core.network.InMemoryAuthSessionStore
+import app.odometrix.core.network.SavedAccountSession
 import app.odometrix.core.network.StoredAuthState
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -128,5 +129,56 @@ class SessionEnvironmentBootstrapTest {
         assertEquals("https://pi5.local", state.activeServer?.baseUrl)
         assertEquals("lan-jwt", state.accessToken)
         assertEquals("user-lan", state.userId)
+    }
+
+    @Test
+    fun `default server change clears saved accounts tied to default server only`() = runTest {
+        val defaultAcct = SavedAccountSession(
+            id = "${OdometrixSessionRepository.DEFAULT_SERVER_ID}:u1",
+            serverId = OdometrixSessionRepository.DEFAULT_SERVER_ID,
+            userId = "u1",
+            email = "rhythm.goel.17@gmail.com",
+            role = "super_user",
+            accessToken = "stale-token",
+            lastUsedEpochMs = 200L,
+        )
+        val otherAcct = SavedAccountSession(
+            id = "custom-server:u2",
+            serverId = "custom-server",
+            userId = "u2",
+            email = "demo@odometrix.local",
+            role = "user",
+            accessToken = "other-token",
+            lastUsedEpochMs = 100L,
+        )
+        val existing = StoredAuthState(
+            activeServerId = OdometrixSessionRepository.DEFAULT_SERVER_ID,
+            servers = listOf(
+                ServerProfile(
+                    id = OdometrixSessionRepository.DEFAULT_SERVER_ID,
+                    baseUrl = "https://odometrix-staging.up.railway.app",
+                    label = "Odometrix (Staging)",
+                ),
+            ),
+            activeAccountId = defaultAcct.id,
+            accounts = listOf(defaultAcct, otherAcct),
+            accessToken = "stale-token",
+            userId = "u1",
+        )
+        val updated = OdometrixSessionRepository.reconcileDefaultServerState(existing, stagingConfig)
+        assertNull(updated.activeAccountId)
+        assertEquals(listOf(otherAcct), updated.accounts)
+    }
+
+    @Test
+    fun `toAccountSummaries filters to active server sorted by last used`() {
+        val s1 = ServerProfile(id = "srv-a", baseUrl = "https://a.example")
+        val aOld = SavedAccountSession(id = "srv-a:1", serverId = "srv-a", userId = "1", email = "old@example.com", lastUsedEpochMs = 10L)
+        val aNew = SavedAccountSession(id = "srv-a:2", serverId = "srv-a", userId = "2", email = "new@example.com", lastUsedEpochMs = 50L)
+        val aOther = SavedAccountSession(id = "srv-b:3", serverId = "srv-b", userId = "3", email = "other@example.com", lastUsedEpochMs = 99L)
+        val stored = StoredAuthState(activeServerId = "srv-a", servers = listOf(s1), accounts = listOf(aOld, aNew, aOther))
+
+        val summaries = OdometrixSessionRepository.toAccountSummaries(stored)
+        assertEquals(listOf("new@example.com", "old@example.com"), summaries.map { it.email })
     }
 }

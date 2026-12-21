@@ -282,5 +282,24 @@ class SettingsViewModel @Inject constructor(
             }
     }
 
+    fun switchAccount(accountId: String) = viewModelScope.launch {
+        _ui.update { it.copy(saving = true, error = null, message = null) }
+        val ok = sessionRepo.switchAccount(accountId)
+        _ui.update {
+            it.copy(
+                saving = false,
+                error = if (ok) null else "Saved account not found",
+            )
+        }
+    }
+
+    fun addAccount() = viewModelScope.launch {
+        sessionRepo.beginAddAccount()
+    }
+
+    fun removeSavedAccount(accountId: String) = viewModelScope.launch {
+        sessionRepo.removeSavedAccount(accountId)
+    }
+
     fun signOut() = viewModelScope.launch { sessionRepo.signOut() }
 }

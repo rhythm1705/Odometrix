@@ -48,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.EvStation
@@ -136,6 +137,7 @@ import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.data.TelemetryRepository
 import app.odometrix.core.designsystem.AppIcon
 import app.odometrix.core.designsystem.AppStatusBanner
+import app.odometrix.core.designsystem.CompactHeroStat
 import app.odometrix.core.designsystem.ExpressiveEmptyState
 import app.odometrix.core.designsystem.ExpressiveLoadingIndicator
 import app.odometrix.core.designsystem.ExpressiveSectionHeader
@@ -157,6 +159,7 @@ import app.odometrix.feature.auth.ActivateAccountScreen
 import app.odometrix.feature.auth.AuthViewModel
 import app.odometrix.feature.auth.LoginScreen
 import app.odometrix.feature.auth.ServerSetupScreen
+import app.odometrix.feature.battery.PhantomDrainAnalyticsSheetContent
 import app.odometrix.feature.battery.PhantomDrainScreen
 import app.odometrix.feature.battery.PhantomDrainViewModel
 import app.odometrix.feature.battery.buildIdleDrainFastScrollEntries
@@ -1126,12 +1129,37 @@ private fun RiviamigoRootApp(
                                         buildIdleDrainFastScrollEntries(phantomUi.periods, phantomUi.searchQuery)
                                     }
 
+                                    val tokens = OdometrixTheme.tokens
+                                    val avgDrainPerHr = phantomUi.periods.mapNotNull { it.drainPctPerHour }.takeIf { it.isNotEmpty() }?.average()
+                                    val drainTone = when {
+                                        avgDrainPerHr == null -> null
+                                        avgDrainPerHr <= 0.15 -> tokens.statusPositive
+                                        avgDrainPerHr <= 0.40 -> tokens.statusWarning
+                                        else -> tokens.statusDanger
+                                    }
+
                                     DashboardPageShell(
                                         slug = "battery",
                                         title = "Battery",
                                         viewModel = dashboardVm,
                                         showTitle = false,
                                         fastScrollEntries = idleFastScrollEntries,
+                                        heroExtraStats = listOf(
+                                            CompactHeroStat(
+                                                label = "Drain",
+                                                value = avgDrainPerHr?.let { "${"%.2f".format(it)}%/h" } ?: "—",
+                                                valueColor = drainTone,
+                                            ),
+                                        ),
+                                        secondaryDetailsLabel = "Drain Details",
+                                        secondaryDetailsIcon = Icons.Rounded.BarChart,
+                                        secondaryDetailsSheetContent = {
+                                            PhantomDrainAnalyticsSheetContent(
+                                                ui = phantomUi,
+                                                units = units,
+                                                onSelectWindow = phantomVm::selectParkedWindow,
+                                            )
+                                        },
                                         extraFilterSummary = if (phantomUi.includeExcluded) "Excluded shown" else null,
                                         extraFilterVisibleForKeys = { keys ->
                                             keys.any { (it as? String)?.startsWith("phantom-") == true }
@@ -1197,6 +1225,7 @@ private fun RiviamigoRootApp(
                                                     }
                                                 },
                                                 showSectionHeader = true,
+                                                showAnalyticsInline = false,
                                             )
                                         },
                                     )

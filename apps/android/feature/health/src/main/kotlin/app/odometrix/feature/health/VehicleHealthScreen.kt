@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.TireRepair
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +55,7 @@ import androidx.lifecycle.viewModelScope
 import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.data.TelemetryRepository
 import app.odometrix.core.designsystem.AuthenticatedVehicleArtwork
+import app.odometrix.core.designsystem.CollapsibleSectionCard
 import app.odometrix.core.designsystem.ExpressiveCard
 import app.odometrix.core.designsystem.ExpressiveErrorCard
 import app.odometrix.core.designsystem.ExpressiveIconBadge
@@ -59,6 +63,8 @@ import app.odometrix.core.designsystem.ExpressiveLoadingIndicator
 import app.odometrix.core.designsystem.ExpressiveLoadingSkeleton
 import app.odometrix.core.designsystem.ExpressivePullToRefreshBox
 import app.odometrix.core.designsystem.ExpressiveSectionHeader
+import app.odometrix.core.designsystem.InlineMetricItem
+import app.odometrix.core.designsystem.InlineMetricStrip
 import app.odometrix.core.designsystem.NonShiftingTopProgressBar
 import app.odometrix.core.designsystem.OdometrixTheme
 import app.odometrix.core.designsystem.SensorChipCard
@@ -175,14 +181,6 @@ fun LazyListScope.vehicleHealthSectionItems(
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-    } else if (!showHeroAndTires) {
-        item(key = "health-section-header") {
-            ExpressiveSectionHeader(
-                title = "Vehicle Diagnostics",
-                subtitle = "Collector, 12V, connectivity & firmware",
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
     }
 
     if (ui.error != null) {
@@ -205,6 +203,185 @@ fun LazyListScope.vehicleHealthSectionItems(
                     contentAlignment = Alignment.Center,
                 ) {
                     ExpressiveLoadingIndicator(compact = true, delayed = false)
+                }
+            }
+        }
+        return
+    }
+
+    // Embedded Vehicle Overview hub: single collapsible Vehicle Diagnostics card (matches Stitch Vehicle.html)
+    if (!showHeroAndTires) {
+        item(key = "health-diagnostics-collapsed") {
+            val tokens = OdometrixTheme.tokens
+            val haptics = rememberAppHaptics()
+            var expanded by rememberSaveable { mutableStateOf(false) }
+
+            val collectorState = runtime?.workerHealth ?: ext?.collector?.status ?: "ok"
+            val isHealthy = collectorState.lowercase() in setOf("ok", "healthy", "online", "running", "connected")
+            val isWarning = collectorState.lowercase() in setOf("stale", "degraded", "warning")
+            val collectorTone = when {
+                isHealthy -> tokens.statusPositive
+                isWarning -> tokens.statusWarning
+                else -> tokens.statusDanger
+            }
+            val collectorLabel = collectorState.humanizeTelemetry("Connected")
+            val twelveV = latest?.twelveVoltHealth ?: "Nominal"
+            val twelveVTone = when {
+                twelveV.contains("ok", true) || twelveV.contains("nom", true) || twelveV.contains("good", true) -> tokens.statusPositive
+                twelveV.contains("warn", true) || twelveV.contains("low", true) -> tokens.statusWarning
+                twelveV.contains("fault", true) || twelveV.contains("crit", true) || twelveV.contains("bad", true) -> tokens.statusDanger
+                else -> tokens.accent
+            }
+            val swVersion = ui.data?.currentSoftwareVersion ?: latest?.otaCurrentVersion
+            val thermalCount = ui.data?.thermalEvents30d ?: 0
+            val summaryText = listOfNotNull(
+                collectorLabel,
+                "12V ${twelveV.humanizeTelemetry("Nominal")}",
+                swVersion?.let { "SW $it" },
+            ).joinToString(" · ")
+            val net = ext?.network
+            val eff = ext?.efficiency
+            val mass = ext?.mass
+            val learnedWhPerMi = eff?.learnedWhPerKm?.let { it * UnitConverter.MILES_TO_KM }
+            val history = ui.data?.softwareHistory.orEmpty()
+
+            CollapsibleSectionCard(
+                title = "Vehicle Diagnostics",
+                summary = summaryText,
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+                icon = if (isHealthy) Icons.Rounded.VerifiedUser else Icons.Rounded.Warning,
+                iconContainerColor = collectorTone.copy(alpha = if (tokens.isDark) 0.20f else 0.14f),
+                iconContentColor = collectorTone,
+                badgeText = if (!isHealthy) collectorLabel else null,
+                badgeColor = collectorTone,
+            ) {
+                InlineMetricStrip(
+                    items = listOf(
+                        InlineMetricItem("Collector", collectorLabel, valueColor = collectorTone),
+                        InlineMetricItem("12V", twelveV.humanizeTelemetry("Nominal"), valueColor = twelveVTone),
+                        InlineMetricItem(
+                            "Thermal 30d",
+                            thermalCount.toString(),
+                            valueColor = if (thermalCount == 0) tokens.statusPositive else tokens.statusWarning,
+                        ),
+                    ),
+                )
+
+                InlineMetricStrip(
+                    items = listOf(
+                        InlineMetricItem(
+                            "Wi-Fi",
+                            net?.wifiRssiDbm?.let { "$it dBm" } ?: "—",
+                            supportingText = when (net?.wifiConnected) {
+                                true -> "Connected"
+                                false -> "Offline"
+                                null -> null
+                            },
+                        ),
+                        InlineMetricItem(
+                            "Est. Eff.",
+                            UnitConverter.formatEfficiencyFromWhPerMi(learnedWhPerMi, units),
+                            valueColor = efficiencyStatusColor(learnedWhPerMi),
+                        ),
+                        InlineMetricItem(
+                            "Mass",
+                            mass?.estimatedMassKg?.let { kg ->
+                                if (units.distanceUnit == "kilometers") "${kg.toInt()} kg"
+                                else "${(kg * UnitConverter.KG_TO_LBS).toInt()} lbs"
+                            } ?: "—",
+                        ),
+                    ),
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Signal freshness",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Last event: ${UnitConverter.formatHumanDateTime(runtime?.lastEventAt ?: ext?.collector?.lastEventAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "API snapshot: ${UnitConverter.formatHumanDateTime(ui.data?.generatedAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Parallax: ${ext?.parallax?.status.humanizeTelemetry("Standby")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (!latest?.otaAvailableVersion.isNullOrBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Update available: ${latest!!.otaAvailableVersion}",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+
+                if (history.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Firmware history (${history.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (history.size > 3) {
+                                TextButton(onClick = {
+                                    haptics.click()
+                                    onToggleFullHistory()
+                                }) {
+                                    Text(if (showFullHistory) "Show less" else "Show all")
+                                }
+                            }
+                        }
+                        val visible = if (showFullHistory) history else history.take(3)
+                        visible.forEachIndexed { idx, fw ->
+                            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = fw.version?.takeIf { it.isNotBlank() } ?: "Unknown version",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                    text = UnitConverter.formatHumanDate(fw.installedAt ?: fw.firstSeenAt, includeYear = true),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
