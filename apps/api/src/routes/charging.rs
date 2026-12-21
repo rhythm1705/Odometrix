@@ -1173,7 +1173,7 @@ async fn list_sessions_response(
         .execute(&mut *tx)
         .await?;
 
-    let rows = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(format!(
+    let mut rows = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(format!(
         "SELECT cs.id, cs.started_at, \
             TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local, \
             cs.ended_at, cs.location_lat, cs.location_lng, \
@@ -1214,6 +1214,12 @@ async fn list_sessions_response(
         .bind(p.session_day_local.clone())
         .fetch_all(&mut *tx)
         .await?;
+    for row in &mut rows {
+        row.location_name = row
+            .location_name
+            .take()
+            .map(|n| crate::services::address_label::clean_location_label(&n));
+    }
 
     let total: i64 = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM odometrix.charge_sessions cs \

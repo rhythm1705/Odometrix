@@ -459,7 +459,7 @@ fun LazyListScope.vehicleHealthSectionItems(
                     SuggestionChip(
                         onClick = {},
                         icon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = collectorTone) },
-                        label = { Text("Collector: ${collectorState.humanizeTelemetry("Healthy")}", color = collectorTone) },
+                        label = { Text("Connection: ${collectorState.humanizeTelemetry("Healthy")}", color = collectorTone) },
                     )
                     val twelveV = latest?.twelveVoltHealth ?: "Nominal"
                     val twelveVTone = when {
@@ -724,7 +724,7 @@ fun LazyListScope.vehicleHealthSectionItems(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     leadingContent = { Icon(Icons.Rounded.Sensors, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary) },
-                    headlineContent = { Text("Parallax acquisition") },
+                    headlineContent = { Text("Live vehicle data") },
                     supportingContent = { Text(ext?.parallax?.status.humanizeTelemetry("Standby")) },
                 )
             }

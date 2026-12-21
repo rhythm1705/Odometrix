@@ -80,6 +80,8 @@ class OdometrixSessionRepository(
     private val _state = MutableStateFlow(SessionUiState())
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
 
+    fun currentAccessToken(): String? = sessionStore.state.value.accessToken
+
     companion object {
         const val DEFAULT_SERVER_ID = "odometrix-default"
 

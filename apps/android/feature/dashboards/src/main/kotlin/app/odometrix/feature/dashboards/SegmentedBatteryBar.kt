@@ -7,16 +7,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -26,64 +29,88 @@ import app.odometrix.core.designsystem.OdometrixTheme
 import kotlin.math.roundToInt
 
 /**
- * Shared 10-segment rounded pill battery bar with optional charge-limit indicator
- * and optional cold-weather unavailable reserve hatched stripe.
+ * Shared Material 3 Expressive battery bar:
+ * - **Charging:** green `LinearWavyProgressIndicator`
+ * - **Below 20% (not charging):** plain rounded red bar
+ * - **Driving / Parked (≥ 20%):** plain rounded blue bar
+ *
+ * Also renders an optional charge-limit tick and cold-weather reserve caption.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SegmentedBatteryBar(
     socPct: Double?,
     modifier: Modifier = Modifier,
     chargeLimitPct: Double? = null,
     coldReservePct: Double? = null,
-    activeColor: Color = OdometrixTheme.tokens.accent,
+    isCharging: Boolean = false,
+    activeColor: Color? = null,
     totalSegments: Int = 10,
 ) {
-    val filledSegments = (((socPct ?: 0.0) / 100.0) * totalSegments)
-        .roundToInt()
-        .coerceIn(0, totalSegments)
+    val tokens = OdometrixTheme.tokens
+    val safeSoc = (socPct ?: 0.0).coerceIn(0.0, 100.0)
+    val fraction = (safeSoc / 100.0).toFloat()
+    val isLowBattery = !isCharging && socPct != null && safeSoc < 20.0
+
+    val targetColor = when {
+        isCharging -> tokens.statusPositive
+        isLowBattery -> tokens.statusDanger
+        activeColor != null -> activeColor
+        else -> tokens.statusInfo
+    }
+    val barColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(320),
+        label = "battery-bar-color",
+    )
+    val trackColor = barColor.copy(alpha = if (tokens.isDark) 0.22f else 0.16f)
     val reserve = (coldReservePct ?: 0.0).coerceAtLeast(0.0)
-    val reserveSegments = if (reserve > 0.5) {
-        ((reserve / 100.0) * totalSegments).roundToInt().coerceAtLeast(1)
-    } else {
-        0
-    }
-    val reserveStart = (totalSegments - reserveSegments).coerceIn(filledSegments, totalSegments)
-    val limitIndex = chargeLimitPct?.let {
-        (((it / 100.0) * totalSegments).roundToInt() - 1).coerceIn(0, totalSegments - 1)
-    }
-    val coldColor = OdometrixTheme.tokens.statusInfo
+    val coldColor = tokens.statusInfo
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            repeat(totalSegments) { idx ->
-                val isLit = idx < filledSegments
-                val isColdReserve = !isLit && idx >= reserveStart && reserveSegments > 0
-                val isLimitBoundary = limitIndex != null && idx == limitIndex && !isLit && !isColdReserve
-                val segColor by animateColorAsState(
-                    targetValue = when {
-                        isLit -> activeColor
-                        isLimitBoundary -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    animationSpec = tween(240),
-                    label = "soc-seg-$idx",
+        if (isCharging) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                LinearWavyProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp),
+                    color = barColor,
+                    trackColor = trackColor,
                 )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(CircleShape)
+                    .background(trackColor),
+            ) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth(fraction.coerceIn(0f, 1f))
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(segColor),
-                ) {
-                    if (isColdReserve) {
+                        .background(barColor),
+                )
+                if (reserve > 0.5) {
+                    val reserveFrac = (reserve / 100.0).toFloat().coerceIn(0f, 0.5f)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxWidth(reserveFrac)
+                            .fillMaxHeight()
+                            .clip(CircleShape),
+                    ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val step = 6.dp.toPx()
                             var x = -size.height
@@ -97,6 +124,22 @@ fun SegmentedBatteryBar(
                                 x += step
                             }
                         }
+                    }
+                }
+                chargeLimitPct?.let { limit ->
+                    val limitFrac = (limit / 100.0).toFloat().coerceIn(0.05f, 0.99f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(limitFrac)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)),
+                        )
                     }
                 }
             }

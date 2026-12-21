@@ -492,7 +492,10 @@ fun ChargingDashboardScreen(
     val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(vehicle?.id, localPrefs.selectedTimeframePreset) {
-        vehicle?.id?.let { chargingViewModel.loadSessions(it, localPrefs.selectedTimeframePreset) }
+        vehicle?.id?.let {
+            chargingViewModel.loadSessions(it, localPrefs.selectedTimeframePreset)
+            dashboardViewModel.loadEvInsights(it)
+        }
     }
 
     var chargerTypeFilter by rememberSaveable { mutableStateOf("all") }
@@ -543,6 +546,18 @@ fun ChargingDashboardScreen(
             vehicle?.id?.let { chargingViewModel.loadSessions(it, localPrefs.selectedTimeframePreset, forceRefresh = true) }
         },
         extraBottomItems = {
+            item(key = "charging-personal-bests", contentType = "charging-personal-bests") {
+                val records by dashboardViewModel.vehicleRecords.collectAsState()
+                records?.let { rec ->
+                    app.odometrix.core.designsystem.PersonalBestsStrip(
+                        records = rec,
+                        units = units,
+                        scope = app.odometrix.core.designsystem.PersonalBestsScope.CHARGING,
+                        onOpenTrip = {},
+                        onOpenCharge = onOpenSession,
+                    )
+                }
+            }
             item(key = "charging-sessions-header", contentType = "charging-header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveSectionHeader(
@@ -775,11 +790,9 @@ fun ChargingDashboardScreen(
             }
         },
     )
-    SnackbarHost(
+    app.odometrix.core.designsystem.ExpressiveSnackbarHost(
         hostState = snackbarHostState,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(16.dp),
+        modifier = Modifier.align(Alignment.BottomCenter),
     )
     }
 }
@@ -981,7 +994,7 @@ fun ChargeSessionDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(detailSnackbarHost) },
+        snackbarHost = { app.odometrix.core.designsystem.ExpressiveSnackbarHost(detailSnackbarHost) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -1609,12 +1622,8 @@ fun ChargeSessionDetailScreen(
             title = { Text("Session Source Info") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Source: ${s.source.humanizeTelemetry("Telemetry")}")
-                    Text("Telemetry samples: ${s.telemetrySampleCount ?: ui.curve.size}")
                     Text("Network: ${s.networkVendor ?: "Unknown"}")
                     Text("City: ${s.rivianCity ?: "Unknown"}")
-                    Text("Cost mode: ${s.costOverrideMode.humanizeTelemetry("Automatic")}")
-                    Text("Location mode: ${s.locationOverrideMode.humanizeTelemetry("Automatic")}")
                 }
             },
             confirmButton = { TextButton(onClick = { showSourceInfo = false }) { Text("Close") } },

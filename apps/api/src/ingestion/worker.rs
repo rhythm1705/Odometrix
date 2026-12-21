@@ -3860,6 +3860,20 @@ async fn reverse_geocode_and_store(pool: &PgPool, lat: f64, lon: f64) -> Option<
     let osm_id = raw.get("osm_id").and_then(|v| v.as_i64());
     let addr = raw.get("address").and_then(|v| v.as_object());
 
+    let raw_name: Option<&str> = raw
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty());
+    let landmark: Option<&str> = raw_name.or_else(|| {
+        addr.and_then(|a| {
+            a.get("tourism")
+                .or_else(|| a.get("amenity"))
+                .or_else(|| a.get("leisure"))
+                .or_else(|| a.get("natural"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+        })
+    });
     let road: Option<String> = addr
         .and_then(|a| {
             a.get("road")
@@ -3867,15 +3881,24 @@ async fn reverse_geocode_and_store(pool: &PgPool, lat: f64, lon: f64) -> Option<
                 .or_else(|| a.get("footway"))
         })
         .and_then(|v| v.as_str())
-        .map(str::to_string);
+        .map(str::to_string)
+        .or_else(|| landmark.map(str::to_string));
     let city: Option<String> = addr
         .and_then(|a| {
             a.get("city")
                 .or_else(|| a.get("town"))
                 .or_else(|| a.get("village"))
+                .or_else(|| a.get("hamlet"))
+                .or_else(|| a.get("locality"))
+                .or_else(|| a.get("tourism"))
+                .or_else(|| a.get("natural"))
         })
         .and_then(|v| v.as_str())
-        .map(str::to_string);
+        .map(str::to_string)
+        .or_else(|| {
+            // Avoid losing named mountain passes / parks when Nominatim omits city.
+            landmark.map(str::to_string)
+        });
     let state: Option<String> = addr
         .and_then(|a| a.get("state"))
         .and_then(|v| v.as_str())

@@ -182,7 +182,7 @@ fun DailyTimelineScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("10-State Daily Timeline") },
+                title = { Text("Daily Activity") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -237,40 +237,58 @@ fun DailyTimelineScreen(
                     ExpressiveEmptyState(
                         icon = Icons.Rounded.Timeline,
                         title = "No timeline data yet",
-                        message = ui.error ?: "Vehicle state periods and SoC samples will appear here as Odometrix collects telemetry.",
+                        message = ui.error ?: "Your vehicle's daily activity and battery history will appear here.",
                     )
                 }
                 return@LazyColumn
             }
 
-            if (data.granularity == "raw" && data.socPoints.size >= 2) {
-                item(key = "timeline-soc-curve") {
-                    TenStateSocCurveCard(data = data)
-                }
-            } else if (data.aggregateBars.isNotEmpty()) {
-                item(key = "timeline-bars") {
-                    TenStateStackedBarsCard(data = data)
-                }
-            }
-
-            item(key = "timeline-legend") {
+            item(key = "timeline-summary-bar") {
+                val activeStates = tenStateOrder
+                    .map { it to (data.totalsByState[it] ?: 0L) }
+                    .filter { it.second > 0L }
+                val totalSecs = activeStates.sumOf { it.second }.coerceAtLeast(1L)
                 ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "State Durations",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Time Breakdown",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "How your vehicle spent its time and how battery changed.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (activeStates.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(14.dp)
+                                    .clip(CircleShape),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                activeStates.forEach { (st, secs) ->
+                                    val w = (secs.toFloat() / totalSecs.toFloat()).coerceAtLeast(0.02f)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(w)
+                                            .height(14.dp)
+                                            .background(stateColor(st)),
+                                    )
+                                }
+                            }
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            tenStateOrder.forEach { st ->
-                                val secs = data.totalsByState[st] ?: 0L
-                                if (secs <= 0L) return@forEach
+                            activeStates.forEach { (st, secs) ->
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -291,6 +309,66 @@ fun DailyTimelineScreen(
                                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (data.granularity == "raw" && data.socPoints.size >= 2) {
+                item(key = "timeline-soc-curve") {
+                    TenStateSocCurveCard(data = data)
+                }
+            } else if (data.aggregateBars.isNotEmpty()) {
+                item(key = "timeline-bars") {
+                    TenStateStackedBarsCard(data = data)
+                }
+            }
+
+            if (data.spans.isNotEmpty()) {
+                item(key = "timeline-activity-feed") {
+                    ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Activity Feed",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            data.spans.asReversed().take(25).forEach { span ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(stateColor(span.state)),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stateDisplayName(span.state),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        val startLbl = span.startedAt.substringAfter('T').take(5)
+                                        val endLbl = span.endedAt?.substringAfter('T')?.take(5) ?: "Now"
+                                        Text(
+                                            text = "$startLbl – $endLbl",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        text = formatDurationCompact(span.durationSeconds),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -414,12 +492,12 @@ private fun TenStateSocCurveCard(data: DailyTimelineResponse) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = points.firstOrNull()?.ts?.take(16)?.replace('T', ' ').orEmpty(),
+                    text = points.firstOrNull()?.ts?.let { app.odometrix.core.model.UnitConverter.formatHumanTime(it) }.orEmpty(),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = points.lastOrNull()?.ts?.take(16)?.replace('T', ' ').orEmpty(),
+                    text = points.lastOrNull()?.ts?.let { app.odometrix.core.model.UnitConverter.formatHumanTime(it) }.orEmpty(),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

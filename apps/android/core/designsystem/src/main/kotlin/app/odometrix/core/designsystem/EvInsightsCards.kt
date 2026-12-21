@@ -28,8 +28,10 @@ import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -179,14 +181,9 @@ fun OtaTrackerCard(
             }
 
             if (progressPct != null) {
+                val frac = (progressPct / 100.0).toFloat().coerceIn(0f, 1f)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LinearProgressIndicator(
-                        progress = { (progressPct / 100.0).toFloat().coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape),
-                    )
+                    OtaProgressBar(progress = frac)
                     Text(
                         text = "${progressPct.roundToInt()}% ${if (tracker.stage == "downloading") "downloaded" else "installed"}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
@@ -255,22 +252,51 @@ fun DriveModeRangesCard(
     }
 }
 
+private val parallaxDriveModeNames = mapOf(
+    "1" to "All-Purpose",
+    "2" to "Conserve",
+    "3" to "Sport",
+    "4" to "Snow",
+    "5" to "All-Terrain",
+    "6" to "Soft Sand",
+    "7" to "Rock Crawl",
+    "8" to "Rally",
+    "9" to "Drift",
+    "10" to "Towing",
+)
+
+fun resolveDriveModeName(raw: String): String =
+    parallaxDriveModeNames[raw.trim()] ?: TelemetryLabelFormatter.humanize(raw)
+
 private fun parseModeRangesKm(element: JsonElement?): List<Pair<String, Double>> {
     if (element == null) return emptyList()
     return when (element) {
         is JsonObject -> element.entries.mapNotNull { (key, value) ->
             val km = value.jsonPrimitive.doubleOrNull ?: return@mapNotNull null
-            if (km > 0.0) key to km else null
+            if (km > 0.0) resolveDriveModeName(key) to km else null
         }
         is JsonArray -> element.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
             val mode = (obj["mode"] ?: obj["drive_mode"] ?: obj["name"])?.jsonPrimitive?.content ?: return@mapNotNull null
             val km = (obj["full_charge_range_km"] ?: obj["range_km"] ?: obj["km"])?.jsonPrimitive?.doubleOrNull
                 ?: return@mapNotNull null
-            if (km > 0.0) mode to km else null
+            if (km > 0.0) resolveDriveModeName(mode) to km else null
         }
         else -> emptyList()
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun OtaProgressBar(progress: Float) {
+    LinearWavyProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(10.dp),
+        color = OdometrixTheme.tokens.accent,
+        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    )
 }
 
 /**
@@ -318,7 +344,7 @@ fun ChargeLevelHistoryChart(
             }
 
             Text(
-                text = "SoC (%)",
+                text = "Battery (%)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -421,6 +447,12 @@ fun ChargeLevelHistoryChart(
     }
 }
 
+enum class PersonalBestsScope {
+    ALL,
+    CHARGING,
+    TRIPS,
+}
+
 /**
  * Horizontal Personal Bests strip tapping directly into TripDetail or ChargeSessionDetail.
  */
@@ -431,11 +463,16 @@ fun PersonalBestsStrip(
     onOpenTrip: (String) -> Unit,
     onOpenCharge: (String) -> Unit,
     modifier: Modifier = Modifier,
+    scope: PersonalBestsScope = PersonalBestsScope.ALL,
 ) {
-    val hasAny = records.longestTrip != null ||
-        records.bestEfficiencyTrip != null ||
-        records.highestPeakChargeRate != null ||
-        records.largestEnergyCharge != null
+    val showTrips = scope == PersonalBestsScope.ALL || scope == PersonalBestsScope.TRIPS
+    val showCharges = scope == PersonalBestsScope.ALL || scope == PersonalBestsScope.CHARGING
+    val hasAny = (showTrips && (records.longestTrip != null || records.bestEfficiencyTrip != null)) ||
+        (showCharges && (
+            records.highestPeakChargeRate != null ||
+                records.largestEnergyCharge != null ||
+                records.longestChargeDuration != null
+            ))
     if (!hasAny) return
 
     Column(
@@ -464,37 +501,51 @@ fun PersonalBestsStrip(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            records.longestTrip?.let { best ->
-                PersonalBestCard(
-                    icon = Icons.Rounded.Route,
-                    label = "Longest Trip",
-                    value = UnitConverter.formatDistance(best.distanceMiles, units, decimals = 1, fallback = "—"),
-                    onClick = { onOpenTrip(best.tripId) },
-                )
+            if (showTrips) {
+                records.longestTrip?.let { best ->
+                    PersonalBestCard(
+                        icon = Icons.Rounded.Route,
+                        label = "Longest Trip",
+                        value = UnitConverter.formatDistance(best.distanceMiles, units, decimals = 1, fallback = "—"),
+                        onClick = { onOpenTrip(best.tripId) },
+                    )
+                }
+                records.bestEfficiencyTrip?.let { best ->
+                    PersonalBestCard(
+                        icon = Icons.Rounded.Speed,
+                        label = "Best Efficiency",
+                        value = UnitConverter.formatEfficiencyFromWhPerMi(best.efficiencyWhPerMile, units, fallback = "—"),
+                        onClick = { onOpenTrip(best.tripId) },
+                    )
+                }
             }
-            records.bestEfficiencyTrip?.let { best ->
-                PersonalBestCard(
-                    icon = Icons.Rounded.Speed,
-                    label = "Best Efficiency",
-                    value = UnitConverter.formatEfficiencyFromWhPerMi(best.efficiencyWhPerMile, units, fallback = "—"),
-                    onClick = { onOpenTrip(best.tripId) },
-                )
-            }
-            records.highestPeakChargeRate?.let { best ->
-                PersonalBestCard(
-                    icon = Icons.Rounded.Bolt,
-                    label = "Peak Charge",
-                    value = UnitConverter.formatPower(best.maxChargeRateKw, fallback = "—"),
-                    onClick = { onOpenCharge(best.sessionId) },
-                )
-            }
-            records.largestEnergyCharge?.let { best ->
-                PersonalBestCard(
-                    icon = Icons.Rounded.EvStation,
-                    label = "Largest Charge",
-                    value = UnitConverter.formatEnergy(best.kwhAdded, fallback = "—"),
-                    onClick = { onOpenCharge(best.sessionId) },
-                )
+            if (showCharges) {
+                records.highestPeakChargeRate?.let { best ->
+                    PersonalBestCard(
+                        icon = Icons.Rounded.Bolt,
+                        label = "Peak Charge",
+                        value = UnitConverter.formatPower(best.maxChargeRateKw, fallback = "—"),
+                        onClick = { onOpenCharge(best.sessionId) },
+                    )
+                }
+                records.largestEnergyCharge?.let { best ->
+                    PersonalBestCard(
+                        icon = Icons.Rounded.EvStation,
+                        label = "Largest Charge",
+                        value = UnitConverter.formatEnergy(best.kwhAdded, fallback = "—"),
+                        onClick = { onOpenCharge(best.sessionId) },
+                    )
+                }
+                records.longestChargeDuration?.takeIf { (it.durationMinutes ?: 0) > 0 }?.let { best ->
+                    val mins = best.durationMinutes ?: 0
+                    val durText = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins} min"
+                    PersonalBestCard(
+                        icon = Icons.Rounded.EvStation,
+                        label = "Longest Charge",
+                        value = durText,
+                        onClick = { onOpenCharge(best.sessionId) },
+                    )
+                }
             }
         }
     }
@@ -509,7 +560,7 @@ private fun PersonalBestCard(
 ) {
     ExpressiveCard(
         modifier = Modifier
-            .width(148.dp)
+            .width(168.dp)
             .clickable(onClick = onClick),
     ) {
         Column(

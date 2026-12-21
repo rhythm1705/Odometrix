@@ -1024,6 +1024,20 @@ private fun RiviamigoRootApp(
                                         onOpenBatteryTab = { navigateTopLevel(OdometrixKey.Battery) },
                                         onOpenChargingTab = { navigateTopLevel(OdometrixKey.Charging) },
                                         onOpenTripsTab = { navigateTopLevel(OdometrixKey.Trips) },
+                                        onOpenActiveCharge = { sessionId ->
+                                            if (sessionId != null) {
+                                                pushRoute(OdometrixKey.ChargeSessionDetail(sessionId))
+                                            } else {
+                                                navigateTopLevel(OdometrixKey.Charging)
+                                            }
+                                        },
+                                        onOpenActiveDrive = { tripId ->
+                                            if (tripId != null) {
+                                                pushRoute(OdometrixKey.TripDetail(tripId))
+                                            } else {
+                                                navigateTopLevel(OdometrixKey.Trips)
+                                            }
+                                        },
                                     )
                                 }
 
@@ -1558,7 +1572,7 @@ private fun RiviamigoRootApp(
                 } else {
                     WindowInsets(0, 0, 0, 0)
                 },
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = { app.odometrix.core.designsystem.ExpressiveSnackbarHost(snackbarHostState) },
                 topBar = {
                     if (isTopLevel) {
                         TopAppBar(

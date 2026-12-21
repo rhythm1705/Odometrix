@@ -7,6 +7,22 @@ import android.os.VibratorManager
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.ElectricalServices
+import androidx.compose.material.icons.rounded.EvStation
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Luggage
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,12 +42,31 @@ import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import app.odometrix.core.model.VehicleActionDescriptor
+import kotlin.math.roundToInt
+
+private fun wearIconForAction(action: String): ImageVector = when (action) {
+    "lock" -> Icons.Rounded.Lock
+    "unlock" -> Icons.Rounded.LockOpen
+    "precondition_now", "climate_on", "climate_off" -> Icons.Rounded.AcUnit
+    "send_location" -> Icons.Rounded.Navigation
+    "open_frunk", "close_frunk" -> Icons.Rounded.Inventory2
+    "open_liftgate", "close_liftgate" -> Icons.Rounded.Luggage
+    "open_charge_port", "close_charge_port" -> Icons.Rounded.ElectricalServices
+    "start_charging", "stop_charging" -> Icons.Rounded.EvStation
+    "defrost_on", "defrost_off" -> Icons.Rounded.Whatshot
+    "pet_mode_on", "pet_mode_off" -> Icons.Rounded.Pets
+    "wake" -> Icons.Rounded.PowerSettingsNew
+    "panic_alarm" -> Icons.Rounded.NotificationsActive
+    "refresh_state" -> Icons.Rounded.Refresh
+    else -> Icons.Rounded.DirectionsCar
+}
 
 @Composable
 fun WearActionsScreen(
@@ -48,6 +84,14 @@ fun WearActionsScreen(
         }
     }
 
+    val socLabel = state.status?.batteryLevel?.roundToInt()?.let { "$it%" }
+    val lockLabel = when (state.status?.doorsLocked) {
+        true -> "Locked"
+        false -> "Unlocked"
+        null -> null
+    }
+    val subline = listOfNotNull(socLabel, lockLabel).joinToString(" · ")
+
     ScreenScaffold(
         scrollState = listState,
         timeText = { TimeText() },
@@ -60,7 +104,10 @@ fun WearActionsScreen(
             item {
                 ListHeader {
                     Text(
-                        text = state.selectedVehicle?.effectiveName ?: "Controls",
+                        text = buildString {
+                            append(state.selectedVehicle?.effectiveName ?: "Controls")
+                            if (subline.isNotEmpty()) append(" · $subline")
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -110,17 +157,23 @@ fun WearActionsScreen(
                             isExecuting -> Text("Sending…")
                             !descriptor.available && !descriptor.unavailableReason.isNullOrBlank() ->
                                 Text(
-                                    text = descriptor.unavailableReason?.takeIf { it.isNotBlank() } ?: "Pair phone key in app",
+                                    text = "Pair phone key in app",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             descriptor.tier == "cloud" -> Text("Ready")
                         }
                     },
-                    icon = if (isExecuting) {
-                        { CircularProgressIndicator() }
-                    } else {
-                        null
+                    icon = {
+                        if (isExecuting) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        } else {
+                            Icon(
+                                imageVector = wearIconForAction(descriptor.action),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     },
                 )
             }

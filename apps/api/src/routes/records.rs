@@ -230,7 +230,8 @@ async fn get_ev_insights(
     .await
     .ok()
     .flatten()
-    .flatten();
+    .flatten()
+    .map(normalize_mode_ranges_keys);
 
     let latest_row = sqlx::query_as::<_, LatestOtaAndPackRow>(
         r#"SELECT ota_current_version, ota_available_version, ota_status, ota_current_status,
@@ -307,4 +308,33 @@ async fn get_ev_insights(
         free_ran_active,
         ota_tracker,
     }))
+}
+
+fn parallax_drive_mode_label(key: &str) -> &str {
+    match key {
+        "1" => "All-Purpose",
+        "2" => "Conserve",
+        "3" => "Sport",
+        "4" => "Snow",
+        "5" => "All-Terrain",
+        "6" => "Soft Sand",
+        "7" => "Rock Crawl",
+        "8" => "Rally",
+        "9" => "Drift",
+        "10" => "Towing",
+        other => other,
+    }
+}
+
+fn normalize_mode_ranges_keys(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::with_capacity(map.len());
+            for (k, v) in map {
+                out.insert(parallax_drive_mode_label(&k).to_owned(), v);
+            }
+            serde_json::Value::Object(out)
+        }
+        other => other,
+    }
 }

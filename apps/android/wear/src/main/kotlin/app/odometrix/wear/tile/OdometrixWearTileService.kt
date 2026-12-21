@@ -33,8 +33,14 @@ class OdometrixWearTileService : TileService() {
     ): ListenableFuture<TileBuilders.Tile> {
         val snapshot = runBlocking { snapshotStore.load() }
         val socText = snapshot?.batteryLevel?.roundToInt()?.let { "$it%" } ?: "--%"
-        val rangeText = snapshot?.rangeMiles?.roundToInt()?.let { "$it mi" } ?: "Open app"
-        val titleText = snapshot?.name ?: "Odometrix"
+        val rangeText = snapshot?.rangeMiles?.roundToInt()?.let { "$it mi" } ?: "-- mi"
+        val statusText = when {
+            snapshot?.chargerState?.contains("charg", ignoreCase = true) == true -> "Charging"
+            snapshot?.powerState.equals("go", ignoreCase = true) -> "Driving"
+            snapshot?.powerState.equals("sleep", ignoreCase = true) -> "Asleep"
+            else -> "Ready"
+        }
+        val titleText = "${snapshot?.name ?: "Odometrix"} · $statusText"
 
         val openAppAction = ActionBuilders.LaunchAction.Builder()
             .setAndroidActivity(

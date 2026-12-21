@@ -396,12 +396,17 @@ fun TripsDashboardScreen(
     var showBatchTagDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(vehicle?.id, localPrefs.selectedTimeframePreset) {
-        vehicle?.id?.let { tripsViewModel.load(it, localPrefs.selectedTimeframePreset) }
+        vehicle?.id?.let {
+            tripsViewModel.load(it, localPrefs.selectedTimeframePreset)
+            dashboardViewModel.loadEvInsights(it)
+        }
     }
 
     val snapshots by dashboardViewModel.snapshots.collectAsState()
     val liveStatus by dashboardViewModel.liveStatus.collectAsState()
     val liveNavigation by dashboardViewModel.liveNavigation.collectAsState()
+    val evInsights by dashboardViewModel.evInsights.collectAsState()
+    val vehicleRecords by dashboardViewModel.vehicleRecords.collectAsState()
     val effectiveUnits = remember(units, localPrefs.efficiencyDisplayOverride) {
         localPrefs.efficiencyDisplayOverride?.let { units.copy(efficiencyDisplay = it) } ?: units
     }
@@ -511,49 +516,62 @@ fun TripsDashboardScreen(
         secondaryDetailsLabel = "Drive Modes",
         secondaryDetailsIcon = Icons.Rounded.Tune,
         secondaryDetailsSheetContent = {
-            val modes = dashUi?.efficiencyByMode.orEmpty()
-            if (modes.isEmpty()) {
-                Text(
-                    text = "No drive mode breakdown recorded for this timeframe.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    modes.forEach { mode ->
-                        val label = mode.driveMode.humanizeTelemetry()
-                        val effText = UnitConverter.formatEfficiencyFromWhPerMi(mode.resolvedEfficiencyWhMi, effectiveUnits)
-                        val tone = efficiencyStatusColor(mode.resolvedEfficiencyWhMi)
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                evInsights?.modeRangesKm?.let { modeRanges ->
+                    app.odometrix.core.designsystem.DriveModeRangesCard(
+                        modeRangesJson = modeRanges,
+                        units = effectiveUnits,
+                    )
+                }
+                val modes = dashUi?.efficiencyByMode.orEmpty()
+                if (modes.isEmpty() && evInsights?.modeRangesKm == null) {
+                    Text(
+                        text = "No drive mode breakdown recorded for this timeframe.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (modes.isNotEmpty()) {
+                    Text(
+                        text = "Recorded Efficiency",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        modes.forEach { mode ->
+                            val label = app.odometrix.core.designsystem.resolveDriveModeName(mode.driveMode)
+                            val effText = UnitConverter.formatEfficiencyFromWhPerMi(mode.resolvedEfficiencyWhMi, effectiveUnits)
+                            val tone = efficiencyStatusColor(mode.resolvedEfficiencyWhMi)
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = effText,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = tone,
-                                )
-                                Text(
-                                    text = "(${mode.tripCount})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = effText,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = tone,
+                                    )
+                                    Text(
+                                        text = "(${mode.tripCount})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -636,14 +654,26 @@ fun TripsDashboardScreen(
                 }
             }
 
+            item(key = "trips-personal-bests", contentType = "trips-personal-bests") {
+                vehicleRecords?.let { rec ->
+                    app.odometrix.core.designsystem.PersonalBestsStrip(
+                        records = rec,
+                        units = effectiveUnits,
+                        scope = app.odometrix.core.designsystem.PersonalBestsScope.TRIPS,
+                        onOpenTrip = onOpenTrip,
+                        onOpenCharge = onOpenChargeSession,
+                    )
+                }
+            }
+
             item(key = "trips-list-header", contentType = "trips-list-header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val activeDrive = liveStatus?.takeIf { it.isDriving }
                     if (activeDrive != null) {
                         Surface(
                             shape = MaterialTheme.shapes.large,
-                            color = tokens.accent.copy(alpha = if (tokens.isDark) 0.16f else 0.10f),
-                            border = BorderStroke(2.dp, tokens.accent),
+                            color = tokens.statusInfo.copy(alpha = if (tokens.isDark) 0.16f else 0.10f),
+                            border = BorderStroke(2.dp, tokens.statusInfo),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -1727,7 +1757,7 @@ fun TripDetailScreen(
             ExpressiveLoadingSkeleton(
                 showHeroCard = true,
                 cardCount = 2,
-                loadingLabel = "Loading trip telemetry…",
+                loadingLabel = "Loading trip details…",
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -2049,7 +2079,7 @@ fun TripDetailScreen(
                         ExpressiveEmptyState(
                             icon = Icons.AutoMirrored.Rounded.ShowChart,
                             title = "No high-resolution samples",
-                            message = "Summary statistics are available above, but per-second telemetry trace points were not recorded for this trip.",
+                            message = "Summary statistics are available above, but detailed route points weren't recorded for this trip.",
                         )
                     }
                 } else {

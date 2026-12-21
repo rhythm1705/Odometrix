@@ -2431,3 +2431,131 @@ fun OklchColorPickerSheet(
         }
     }
 }
+
+/**
+ * Animated pulsing status indicator dot for live Driving, Charging, and Preconditioning banners.
+ */
+@Composable
+fun PulsingStatusDot(
+    color: Color,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 10.dp,
+) {
+    val transition = rememberInfiniteTransition(label = "pulsing-status-dot")
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulse-alpha",
+    )
+    val pulseScale by transition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 2.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulse-scale",
+    )
+    Box(
+        modifier = modifier.size(size * 2f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                    alpha = pulseAlpha
+                }
+                .clip(CircleShape)
+                .background(color),
+        )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(color),
+        )
+    }
+}
+
+/**
+ * Material 3 specification floating snackbar host:
+ * anchored popup at bottom, 4dp rounded corner, 6dp elevation, inverseSurface / inverseOnSurface,
+ * 48dp minimum height, optional action in inversePrimary, and subtle leading status icon.
+ */
+@Composable
+fun ExpressiveSnackbarHost(
+    hostState: androidx.compose.material3.SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = OdometrixTheme.tokens
+    androidx.compose.material3.SnackbarHost(
+        hostState = hostState,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+    ) { data ->
+        val message = data.visuals.message
+        val lower = message.lowercase()
+        val isError = lower.contains("couldn't") ||
+            lower.contains("can't") ||
+            lower.contains("failed") ||
+            lower.contains("error") ||
+            lower.contains("expired") ||
+            lower.contains("permission") ||
+            lower.contains("timed out") ||
+            lower.contains("unavailable") ||
+            lower.contains("wrong") ||
+            lower.contains("declined") ||
+            lower.contains("not available")
+        val iconColor = if (isError) tokens.statusDanger else tokens.statusPositive
+
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = if (isError) {
+                        androidx.compose.material.icons.Icons.Rounded.Warning
+                    } else {
+                        androidx.compose.material.icons.Icons.Rounded.CheckCircle
+                    },
+                    contentDescription = null,
+                    tint = iconColor,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                data.visuals.actionLabel?.let { label ->
+                    TextButton(
+                        onClick = { data.performAction() },
+                    ) {
+                        Text(
+                            text = label,
+                            color = MaterialTheme.colorScheme.inversePrimary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

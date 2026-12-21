@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::location::valid_location_pair;
 
 const STOPPED_SPEED_MPH: f64 = 2.0;
-const STOPPED_DURATION_SECS: i64 = 300; // 5 min
+const STOPPED_DURATION_SECS: i64 = 600; // 10 min
 #[allow(dead_code)]
 const MIN_TRIP_DISTANCE_MI: f64 = 0.1;
 
@@ -861,12 +861,20 @@ mod tests {
     }
 
     #[test]
-    fn trip_ends_after_5min_stopped() {
+    fn trip_ends_after_10min_stopped() {
         let mut d = TripDetectorState::new(Uuid::nil());
         d.process(&mk_event(PowerState::Drive, 35.0, 0));
         d.process(&mk_event(PowerState::Ready, 1.5, 60));
+        assert_eq!(
+            d.process(&mk_event(PowerState::Ready, 0.0, 300)),
+            TripEvent::NoChange
+        );
+        assert_eq!(
+            d.process(&mk_event(PowerState::Ready, 0.0, 540)),
+            TripEvent::NoChange
+        );
         assert!(matches!(
-            d.process(&mk_event(PowerState::Ready, 0.0, 400)),
+            d.process(&mk_event(PowerState::Ready, 0.0, 601)),
             TripEvent::TripEnded { .. }
         ));
     }
@@ -910,17 +918,17 @@ mod tests {
         let mut first = mk_event(PowerState::Drive, 30.0, 60);
         first.odometer_miles = Some(101.0);
         d.process(&first);
-        let mut stopped = mk_event(PowerState::Drive, 0.0, 400);
+        let mut stopped = mk_event(PowerState::Drive, 0.0, 700);
         stopped.odometer_miles = Some(101.0);
         let TripEvent::TripEnded { trip } = d.process(&stopped) else {
             panic!("expected TripEnded");
         };
         assert_eq!(trip.start_odometer_mi, Some(100.0));
 
-        let mut resumed = mk_event(PowerState::Drive, 30.0, 500);
+        let mut resumed = mk_event(PowerState::Drive, 30.0, 800);
         resumed.odometer_miles = Some(101.6);
         d.process(&resumed);
-        let TripEvent::TripEnded { trip } = d.process(&mk_event(PowerState::Sleep, 0.0, 600))
+        let TripEvent::TripEnded { trip } = d.process(&mk_event(PowerState::Sleep, 0.0, 900))
         else {
             panic!("expected TripEnded");
         };

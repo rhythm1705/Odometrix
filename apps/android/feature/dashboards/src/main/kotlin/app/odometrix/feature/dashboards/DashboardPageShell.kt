@@ -1405,17 +1405,6 @@ fun DashboardPageShell(
                             app.odometrix.core.designsystem.ChargeLevelHistoryChart(history = history)
                         }
                     }
-                    item(key = "battery-personal-bests") {
-                        val records by viewModel.vehicleRecords.collectAsState()
-                        records?.let { rec ->
-                            app.odometrix.core.designsystem.PersonalBestsStrip(
-                                records = rec,
-                                units = units,
-                                onOpenTrip = { id -> onOpenTrip?.invoke(id) },
-                                onOpenCharge = { id -> onOpenCharge?.invoke(id) },
-                            )
-                        }
-                    }
                     if (onOpenDailyTimeline != null) {
                         item(key = "battery-daily-timeline-cta") {
                             FilledTonalButton(
@@ -1425,7 +1414,7 @@ fun DashboardPageShell(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Open 10-State Daily Timeline")
+                                Text("Open Daily Activity")
                             }
                         }
                     }

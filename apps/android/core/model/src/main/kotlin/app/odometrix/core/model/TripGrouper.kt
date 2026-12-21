@@ -55,6 +55,8 @@ data class TripGroup(
 object TripGrouper {
     const val DEFAULT_GAP_MINUTES = 180
     val PRESET_GAP_MINUTES = listOf(60, 120, 180, 360)
+    /** A stop at Home longer than 1 hour ends the current trip. */
+    const val HOME_TRIP_END_SECONDS = 3600L
     /** Safety cap when grouping drives until the vehicle returns home (protects against deleted/moved old home). */
     const val MAX_AWAY_STOP_SECONDS = 7L * 24L * 3600L
 
@@ -162,7 +164,12 @@ object TripGrouper {
                 val shouldMerge = if (hasHomeSignal) {
                     val prevEndedHome = isDriveAtHome(prev.drive.endLat, prev.drive.endLng, prev.drive.endPlace, homePlaces)
                     val nextStartedHome = isDriveAtHome(item.drive.startLat, item.drive.startLng, item.drive.startPlace, homePlaces)
-                    !prevEndedHome && !nextStartedHome && gapSeconds != null && gapSeconds in 0L..MAX_AWAY_STOP_SECONDS
+                    val atHomeStop = prevEndedHome || nextStartedHome
+                    when {
+                        gapSeconds == null || gapSeconds < 0L -> false
+                        atHomeStop -> gapSeconds <= HOME_TRIP_END_SECONDS
+                        else -> gapSeconds <= MAX_AWAY_STOP_SECONDS
+                    }
                 } else {
                     gapSeconds != null && gapSeconds in 0L..maxGapSeconds
                 }
