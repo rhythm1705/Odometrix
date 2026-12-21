@@ -97,19 +97,32 @@ class WidgetSyncWorker @AssistedInject constructor(
         val recentTrip = runCatching {
             api.listTrips(vehicle.id, perPage = 1).data.firstOrNull()
         }.getOrNull()
-        val recentCharge = runCatching {
-            api.listChargeSessions(vehicle.id, perPage = 1).resolvedSessions.firstOrNull()
-        }.getOrNull()
+        val recentCharges = runCatching {
+            api.listChargeSessions(vehicle.id, perPage = 3).resolvedSessions
+        }.getOrNull().orEmpty()
+        val recentCharge = recentCharges.firstOrNull { (it.resolvedEnergyKwh ?: 0.0) > 0.0 }
+            ?: recentCharges.firstOrNull()
 
         val lastTripText = recentTrip?.let { trip ->
             val dist = UnitConverter.formatDistance(trip.distanceMiles, units)
             "Trip: $dist · ${trip.endLabel}"
         } ?: WidgetSnapshotStore.read(applicationContext).lastTripSummary
 
-        val lastChargeText = recentCharge?.let { charge ->
-            val energy = UnitConverter.formatEnergy(charge.resolvedEnergyKwh, fallback = "—")
-            "Charge: $energy · ${charge.displayLocation}"
-        } ?: WidgetSnapshotStore.read(applicationContext).lastChargeSummary
+        val lastChargeText = if (status.isCharging) {
+            val liveEnergy = liveCharge?.resolvedEnergyKwh?.takeIf { it > 0.0 }
+            val livePower = status.chargePowerKw?.takeIf { it > 0.0 }
+            val location = recentCharge?.displayLocation ?: "Active"
+            when {
+                liveEnergy != null -> "Charging: ${UnitConverter.formatEnergy(liveEnergy)} · $location"
+                livePower != null -> "Charging: ${UnitConverter.formatPower(livePower)} · $location"
+                else -> "Charging · $location"
+            }
+        } else {
+            recentCharge?.takeIf { (it.resolvedEnergyKwh ?: 0.0) > 0.0 }?.let { charge ->
+                val energy = UnitConverter.formatEnergy(charge.resolvedEnergyKwh, fallback = "—")
+                "Charge: $energy · ${charge.displayLocation}"
+            } ?: WidgetSnapshotStore.read(applicationContext).lastChargeSummary
+        }
 
         val snapshot = buildSnapshot(
             vehicle = vehicle,

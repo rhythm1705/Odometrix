@@ -38,6 +38,8 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -176,6 +178,55 @@ class DashboardViewModel @Inject constructor(
 
     private val _snapshots = MutableStateFlow<Map<String, DashboardUiState>>(emptyMap())
     val snapshots: StateFlow<Map<String, DashboardUiState>> = _snapshots.asStateFlow()
+
+    private val _evInsights = MutableStateFlow<app.odometrix.core.model.EvInsightsResponse?>(null)
+    val evInsights: StateFlow<app.odometrix.core.model.EvInsightsResponse?> = _evInsights.asStateFlow()
+
+    private val _chargeLevelHistory = MutableStateFlow<app.odometrix.core.model.ChargeLevelHistoryResponse?>(null)
+    val chargeLevelHistory: StateFlow<app.odometrix.core.model.ChargeLevelHistoryResponse?> = _chargeLevelHistory.asStateFlow()
+
+    private val _vehicleRecords = MutableStateFlow<app.odometrix.core.model.VehicleRecordsResponse?>(null)
+    val vehicleRecords: StateFlow<app.odometrix.core.model.VehicleRecordsResponse?> = _vehicleRecords.asStateFlow()
+
+    private val _latestTrip = MutableStateFlow<app.odometrix.core.model.TripSummary?>(null)
+    val latestTrip: StateFlow<app.odometrix.core.model.TripSummary?> = _latestTrip.asStateFlow()
+
+    private val _latestCharge = MutableStateFlow<app.odometrix.core.model.ChargeSessionSummary?>(null)
+    val latestCharge: StateFlow<app.odometrix.core.model.ChargeSessionSummary?> = _latestCharge.asStateFlow()
+
+    fun loadEvInsights(vehicleId: String) {
+        viewModelScope.launch {
+            runCatching { telemetryRepo.api.getEvInsights(vehicleId) }
+                .onSuccess { _evInsights.value = it }
+        }
+        viewModelScope.launch {
+            runCatching { telemetryRepo.api.listTrips(vehicleId, perPage = 1).data.firstOrNull() }
+                .onSuccess { _latestTrip.value = it }
+        }
+        viewModelScope.launch {
+            runCatching {
+                telemetryRepo.api.listChargeSessions(vehicleId, perPage = 3).resolvedSessions
+                    .let { list -> list.firstOrNull { (it.resolvedEnergyKwh ?: 0.0) > 0.0 } ?: list.firstOrNull() }
+            }.onSuccess { _latestCharge.value = it }
+        }
+    }
+
+    fun loadBatteryExtras(vehicleId: String, bounds: TimeframeBounds) {
+        viewModelScope.launch {
+            runCatching {
+                telemetryRepo.api.getChargeLevelHistory(
+                    vehicleId = vehicleId,
+                    from = bounds.resolvedFromIso,
+                    to = bounds.resolvedToIso,
+                    lifetime = bounds.lifetime,
+                )
+            }.onSuccess { _chargeLevelHistory.value = it }
+        }
+        viewModelScope.launch {
+            runCatching { telemetryRepo.api.getVehicleRecords(vehicleId) }
+                .onSuccess { _vehicleRecords.value = it }
+        }
+    }
 
     val isBackgroundSyncing: StateFlow<Boolean> = telemetryRepo.isBackgroundSyncing
     val sessionState = sessionRepo.state
@@ -721,6 +772,9 @@ fun DashboardPageShell(
     onRefreshExtra: (() -> Unit)? = null,
     onOpenPhantomDrain: (() -> Unit)? = null,
     onOpenVehicleStatus: (() -> Unit)? = null,
+    onOpenTrip: ((String) -> Unit)? = null,
+    onOpenCharge: ((String) -> Unit)? = null,
+    onOpenDailyTimeline: (() -> Unit)? = null,
 ) {
     val snapshots by viewModel.snapshots.collectAsState()
     val session by viewModel.sessionState.collectAsState()
@@ -763,6 +817,9 @@ fun DashboardPageShell(
     LaunchedEffect(slug, vehicle?.id, timeframe.preset) {
         if (vehicle != null) {
             viewModel.loadDashboard(slug, vehicle.id, timeframe)
+            if (slug == "battery") {
+                viewModel.loadBatteryExtras(vehicle.id, timeframe)
+            }
         }
     }
 
@@ -770,7 +827,7 @@ fun DashboardPageShell(
     var showFilterSheet by remember { mutableStateOf(false) }
     var showChartPicker by remember { mutableStateOf(false) }
     var showChartSettings by remember { mutableStateOf(false) }
-    var showFullscreenChart by remember { mutableStateOf(false) }
+    var showNetworksSheet by remember { mutableStateOf(false) }
     var showPrimaryDetailsSheet by remember { mutableStateOf(false) }
     var showSecondaryDetailsSheet by remember { mutableStateOf(false) }
     var smoothing by remember { mutableStateOf(SmoothingLevel.MIN_15) }
@@ -1027,10 +1084,7 @@ fun DashboardPageShell(
                                 showPrimaryDetailsSheet = true
                             },
                             onOpenCurveDetails = {
-                                vehicle?.id?.let { vid ->
-                                    viewModel.loadChartData(slug, "charging-curve-analysis", vid, timeframe)
-                                }
-                                showPrimaryDetailsSheet = true
+                                showNetworksSheet = true
                             },
                             onOpenSecondaryDetails = {
                                 showSecondaryDetailsSheet = true
@@ -1301,19 +1355,6 @@ fun DashboardPageShell(
                                                             modifier = Modifier.weight(1f, fill = false),
                                                         )
                                                     }
-                                                    IconButton(
-                                                        onClick = {
-                                                            haptics.click()
-                                                            showFullscreenChart = true
-                                                        },
-                                                        modifier = Modifier.size(36.dp),
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Rounded.OpenInFull,
-                                                            contentDescription = "Fullscreen chart",
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    }
                                                 }
                                                 if (curatedCharts.size > 1) {
                                                     androidx.compose.foundation.lazy.LazyRow(
@@ -1336,12 +1377,17 @@ fun DashboardPageShell(
                                                         }
                                                     }
                                                 }
-                                                RichTimeSeriesChart(
-                                                    series = themedChartSeries,
-                                                    smoothing = smoothing,
-                                                    showReadings = showReadings,
-                                                    yBounds = yBounds,
-                                                )
+                                                val hasRenderableChartData = themedChartSeries.sumOf { s ->
+                                                    s.samples.count { it.y?.isFinite() == true }
+                                                } >= 2
+                                                if (hasRenderableChartData) {
+                                                    RichTimeSeriesChart(
+                                                        series = themedChartSeries,
+                                                        smoothing = smoothing,
+                                                        showReadings = showReadings,
+                                                        yBounds = yBounds,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1350,6 +1396,39 @@ fun DashboardPageShell(
                         }
                     }
                 }
+                }
+
+                if (slug == "battery") {
+                    item(key = "battery-charge-level-history") {
+                        val chargeHistory by viewModel.chargeLevelHistory.collectAsState()
+                        chargeHistory?.let { history ->
+                            app.odometrix.core.designsystem.ChargeLevelHistoryChart(history = history)
+                        }
+                    }
+                    item(key = "battery-personal-bests") {
+                        val records by viewModel.vehicleRecords.collectAsState()
+                        records?.let { rec ->
+                            app.odometrix.core.designsystem.PersonalBestsStrip(
+                                records = rec,
+                                units = units,
+                                onOpenTrip = { id -> onOpenTrip?.invoke(id) },
+                                onOpenCharge = { id -> onOpenCharge?.invoke(id) },
+                            )
+                        }
+                    }
+                    if (onOpenDailyTimeline != null) {
+                        item(key = "battery-daily-timeline-cta") {
+                            FilledTonalButton(
+                                onClick = {
+                                    haptics.click()
+                                    onOpenDailyTimeline()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Open 10-State Daily Timeline")
+                            }
+                        }
+                    }
                 }
 
                 if (extraBottomItems != null) {
@@ -1472,17 +1551,6 @@ fun DashboardPageShell(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(onClick = {
-                            haptics.click()
-                            showFullscreenChart = true
-                        }) {
-                            Icon(Icons.Rounded.OpenInFull, contentDescription = "Fullscreen chart")
-                        }
-                        TextButton(onClick = { showPrimaryDetailsSheet = false }) {
-                            Text("Done")
-                        }
-                    }
                 }
                 if (curatedCharts.size > 1) {
                     TonalFilterPillRow(
@@ -1510,8 +1578,42 @@ fun DashboardPageShell(
                         )
                     }
                 }
-                if (slug == "charging" && ui.chargingSummary?.networks?.isNotEmpty() == true) {
-                    NetworkBreakdownWidget(networks = ui.chargingSummary.networks)
+            }
+        }
+    }
+
+    if (showNetworksSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showNetworksSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Networks",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                val networks = ui.chargingSummary?.networks.orEmpty()
+                if (networks.isNotEmpty()) {
+                    NetworkBreakdownWidget(networks = networks)
+                } else {
+                    Text(
+                        text = "No charging network breakdown is available for this timeframe yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -1539,9 +1641,6 @@ fun DashboardPageShell(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    TextButton(onClick = { showSecondaryDetailsSheet = false }) {
-                        Text("Done")
-                    }
                 }
                 secondaryDetailsSheetContent()
             }
@@ -1560,20 +1659,11 @@ fun DashboardPageShell(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Filters & Display",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    TextButton(onClick = { showFilterSheet = false }) {
-                        Text("Done")
-                    }
-                }
+                Text(
+                    text = "Filters & Display",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
 
                 if (timeframeAppliesToVisible) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1693,36 +1783,6 @@ fun DashboardPageShell(
             onDismiss = { showChartSettings = false },
         )
     }
-
-    if (showFullscreenChart) {
-        val chartTitle = BundledCatalogs.bundledChartSlugs.firstOrNull { it.first == ui.selectedChartSlug }?.second ?: ui.selectedChartSlug
-        FullscreenChartViewer(
-            title = chartTitle,
-            onDismiss = { showFullscreenChart = false },
-            actions = {
-                FilledTonalIconButton(
-                    onClick = {
-                        haptics.click()
-                        showChartSettings = true
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Chart display options",
-                    )
-                }
-            },
-        ) { mod ->
-            RichTimeSeriesChart(
-                series = themedChartSeries,
-                height = 380.dp,
-                smoothing = smoothing,
-                showReadings = showReadings,
-                yBounds = yBounds,
-                modifier = mod,
-            )
-        }
-    }
 }
 
 @Composable
@@ -1749,35 +1809,35 @@ private fun RenderBentoHeroForSlug(
         "battery" -> {
             val b = ui.batteryHealth
             val resolvedMaxRange = b?.maxRangeMiles ?: ui.projectedMaxRangeMiles ?: liveProjectedMaxRangeMiles
-            val actions = buildList {
-                add(
-                    CompactHeroAction(
-                        label = "Battery Details",
-                        icon = Icons.AutoMirrored.Rounded.ShowChart,
-                        primary = true,
-                        onClick = onOpenPrimaryDetails,
-                    ),
-                )
+            val actions = listOf(
+                CompactHeroAction(
+                    label = "Battery Details",
+                    icon = Icons.AutoMirrored.Rounded.ShowChart,
+                    primary = true,
+                    onClick = onOpenPrimaryDetails,
+                ),
+            )
+            val resolvedStats = buildList {
+                add(CompactHeroStat("Usable", UnitConverter.formatEnergy(b?.usableCapacityKwh, fallback = "—")))
+                add(CompactHeroStat("Max", UnitConverter.formatDistance(resolvedMaxRange, units, decimals = 0, fallback = "—")))
                 if (hasSecondarySheet) {
                     add(
-                        CompactHeroAction(
-                            label = secondaryDetailsLabel ?: "Drain Details",
-                            icon = secondaryDetailsIcon ?: Icons.Rounded.BarChart,
-                            primary = false,
+                        CompactHeroStat(
+                            label = "Drain",
+                            value = heroExtraStats.firstOrNull { it.label.contains("Drain", ignoreCase = true) }?.value ?: "View",
                             onClick = onOpenSecondaryDetails,
                         ),
                     )
+                    addAll(heroExtraStats.filterNot { it.label.contains("Drain", ignoreCase = true) })
+                } else {
+                    addAll(heroExtraStats)
                 }
             }
             CompactHeroCard(
                 label = "Battery Health",
                 value = b?.healthPct?.let { "${"%.1f".format(it)}%" } ?: "—",
                 valueColor = batteryHealthStatusColor(b?.healthPct),
-                stats = buildList {
-                    add(CompactHeroStat("Usable", UnitConverter.formatEnergy(b?.usableCapacityKwh, fallback = "—")))
-                    add(CompactHeroStat("Max", UnitConverter.formatDistance(resolvedMaxRange, units, decimals = 0, fallback = "—")))
-                    addAll(heroExtraStats)
-                },
+                stats = resolvedStats,
                 actions = actions,
             )
         }
@@ -1848,8 +1908,8 @@ private fun RenderBentoHeroForSlug(
                         onClick = onOpenPrimaryDetails,
                     ),
                     CompactHeroAction(
-                        label = "Charge Curve",
-                        icon = Icons.AutoMirrored.Rounded.ShowChart,
+                        label = "Networks",
+                        icon = Icons.Rounded.EvStation,
                         primary = false,
                         onClick = onOpenCurveDetails,
                     ),

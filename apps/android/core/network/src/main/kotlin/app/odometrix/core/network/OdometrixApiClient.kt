@@ -934,4 +934,82 @@ class OdometrixApiClient(
             setBody(ByteArrayContent(payload, ContentType.Application.Json))
         }.unwrap()
     }
+
+    // --- Vehicle Actions & Rivian Phone Key ---
+
+    suspend fun getVehicleActions(vehicleId: String): VehicleActionCapabilities =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/actions").unwrap()
+
+    suspend fun executeVehicleAction(
+        vehicleId: String,
+        request: ExecuteVehicleActionRequest,
+    ): VehicleCommandExecution =
+        httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/actions") {
+            setBody(request)
+        }.unwrap()
+
+    suspend fun getVehicleActionExecution(
+        vehicleId: String,
+        executionId: String,
+    ): VehicleCommandExecution =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/actions/$executionId").unwrap()
+
+    suspend fun getVehicleActionHistory(vehicleId: String): List<VehicleCommandExecution> =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/actions/history").unwrap()
+
+    suspend fun getRivianPhoneKeyStatus(vehicleId: String): RivianPhoneKeyStatus =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/rivian/phone-key").unwrap()
+
+    suspend fun enrollRivianPhoneKey(
+        vehicleId: String,
+        deviceName: String = "Odometrix Android",
+    ): RivianPhoneKeyStatus =
+        httpClientProvider().post("${baseUrl()}/v1/vehicles/$vehicleId/rivian/phone-key/enroll") {
+            setBody(buildJsonObject { put("device_name", deviceName) })
+        }.unwrap()
+
+    suspend fun deleteRivianPhoneKey(vehicleId: String) {
+        httpClientProvider().delete("${baseUrl()}/v1/vehicles/$vehicleId/rivian/phone-key").ensureSuccess()
+    }
+
+    suspend fun getEvInsights(vehicleId: String): EvInsightsResponse =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/ev-insights").unwrap()
+
+    suspend fun getChargeLevelHistory(
+        vehicleId: String,
+        from: String? = null,
+        to: String? = null,
+        lifetime: Boolean? = null,
+    ): ChargeLevelHistoryResponse =
+        httpClientProvider().get("${baseUrl()}/v1/battery/charge-level-history") {
+            parameter("vehicle_id", vehicleId)
+            from?.let { parameter("from", it) }
+            to?.let { parameter("to", it) }
+            lifetime?.let { parameter("lifetime", it) }
+        }.unwrap()
+
+    suspend fun getVehicleRecords(vehicleId: String): VehicleRecordsResponse =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/records").unwrap()
+
+    suspend fun getDailyTimeline(
+        vehicleId: String,
+        from: String? = null,
+        to: String? = null,
+        bucket: String? = null,
+    ): DailyTimelineResponse =
+        httpClientProvider().get("${baseUrl()}/v1/vehicles/$vehicleId/daily-timeline") {
+            from?.let { parameter("from", it) }
+            to?.let { parameter("to", it) }
+            bucket?.let { parameter("bucket", it) }
+        }.unwrap()
+
+    suspend fun updateTrip(tripId: String, request: TripUpdateRequest) {
+        httpClientProvider().patch("${baseUrl()}/v1/trips/$tripId") {
+            setBody(request)
+        }.ensureSuccess()
+    }
+
+    suspend fun deleteTrip(tripId: String) {
+        httpClientProvider().delete("${baseUrl()}/v1/trips/$tripId").ensureSuccess()
+    }
 }

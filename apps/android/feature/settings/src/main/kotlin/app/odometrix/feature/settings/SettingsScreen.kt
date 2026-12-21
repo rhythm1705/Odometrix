@@ -1165,6 +1165,27 @@ private fun UnitsSectionContent(ui: SettingsUiState, session: app.odometrix.core
             modifier = Modifier.fillMaxWidth(),
         )
     }
+    val localPrefs by vm.localPrefs.collectAsState()
+    SectionCard("Trip Grouping Gap") {
+        Text(
+            text = "Merge consecutive drives separated by a stop shorter than this gap into one multi-leg trip.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            app.odometrix.core.model.TripGrouper.PRESET_GAP_MINUTES.forEach { gapMinutes ->
+                val selected = localPrefs.tripGroupGapMinutes == gapMinutes
+                FilterChip(
+                    selected = selected,
+                    onClick = { vm.setTripGroupGapMinutes(gapMinutes) },
+                    label = { Text("${gapMinutes / 60}h") },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1175,7 +1196,66 @@ private fun VehiclesSectionContent(
     onOpenConnect: (String?) -> Unit,
 ) {
     var deleteCandidate by remember { mutableStateOf<VehicleSummary?>(null) }
+    val settingsUi by vm.ui.collectAsState()
+    val activeVehicle = session.selectedVehicle
+    LaunchedEffect(activeVehicle?.id) {
+        activeVehicle?.id?.let { vm.loadPhoneKeyStatus(it) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (activeVehicle != null && !activeVehicle.isDemo) {
+            SectionCard("Rivian Phone Key") {
+                val keyStatus = settingsUi.phoneKeyStatus
+                val statusLabel = when {
+                    keyStatus?.paired == true -> "Paired — direct vehicle controls unlocked"
+                    keyStatus?.enrolled == true -> "Enrolled — waiting for in-vehicle BLE pairing"
+                    else -> "Not enrolled — pair to unlock Lock, Frunk, Liftgate & Charging"
+                }
+                Text(
+                    text = "${activeVehicle.effectiveName} · $statusLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!keyStatus?.phoneId.isNullOrBlank()) {
+                    Text(
+                        text = "Phone ID: ${keyStatus.phoneId}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!settingsUi.message.isNullOrBlank()) {
+                    Text(
+                        text = settingsUi.message.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (!settingsUi.error.isNullOrBlank()) {
+                    Text(
+                        text = settingsUi.error.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.enrollPhoneKey(activeVehicle.id) },
+                        enabled = !settingsUi.phoneKeyBusy,
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text(if (keyStatus?.enrolled == true) "Re-enroll Key" else "Enroll Phone Key")
+                    }
+                    if (keyStatus?.enrolled == true) {
+                        OutlinedButton(
+                            onClick = { vm.removePhoneKey(activeVehicle.id) },
+                            enabled = !settingsUi.phoneKeyBusy,
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text("Remove")
+                        }
+                    }
+                }
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onOpenConnect(null) }, shape = RoundedCornerShape(999.dp)) { Text("Add Vehicle") }
             if (session.me?.isAdmin == true) {

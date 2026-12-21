@@ -15,6 +15,7 @@ object TelemetryLabelFormatter {
         "charging" to "Charging",
         "offline" to "Offline",
         "all_purpose" to "All-Purpose",
+        "allpurpose" to "All-Purpose",
         "everyday" to "All-Purpose",
         "sport" to "Sport",
         "conserve" to "Conserve",
@@ -204,6 +205,27 @@ object TelemetryLabelFormatter {
             }
             else -> parts.first().replace(houseNumberPrefix, "").trim().ifEmpty { parts.first() }
         }
+    }
+
+    fun formatVehicleSubtitle(
+        year: Int?,
+        model: String?,
+        trim: String?,
+        fallback: String = "",
+    ): String {
+        val cleanModel = model?.trim().orEmpty()
+        val cleanTrim = trim?.trim().orEmpty()
+        val modelAndTrim = when {
+            cleanModel.isNotEmpty() && cleanTrim.isNotEmpty() &&
+                cleanTrim.startsWith(cleanModel, ignoreCase = true) -> cleanTrim
+            cleanModel.isNotEmpty() && cleanTrim.isNotEmpty() -> "$cleanModel · $cleanTrim"
+            cleanTrim.isNotEmpty() -> cleanTrim
+            else -> cleanModel
+        }
+        return listOfNotNull(
+            year?.toString(),
+            modelAndTrim.takeIf { it.isNotEmpty() },
+        ).joinToString(" · ").ifBlank { fallback }
     }
 
     fun formatGearLabel(rawGear: String?): String {

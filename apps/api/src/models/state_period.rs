@@ -17,16 +17,22 @@ pub struct VehicleStatePeriod {
     pub duration_seconds: Option<i32>,
 }
 
-/// Valid state values (mirrors the CHECK constraint in migration 0009).
+/// Valid state values (mirrors the CHECK constraint in migration 0057).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum VehicleState {
     Drive,
     Charging,
+    Camping,
+    PetMode,
+    Preconditioning,
+    GearGuard,
+    ServiceMode,
+    Updating,
+    Idle,
     Ready,
     Sleep,
     Offline,
-    Updating,
     Unknown,
 }
 
@@ -35,10 +41,16 @@ impl std::fmt::Display for VehicleState {
         let s = match self {
             VehicleState::Drive => "drive",
             VehicleState::Charging => "charging",
+            VehicleState::Camping => "camping",
+            VehicleState::PetMode => "pet_mode",
+            VehicleState::Preconditioning => "preconditioning",
+            VehicleState::GearGuard => "gear_guard",
+            VehicleState::ServiceMode => "service_mode",
+            VehicleState::Updating => "updating",
+            VehicleState::Idle => "idle",
             VehicleState::Ready => "ready",
             VehicleState::Sleep => "sleep",
             VehicleState::Offline => "offline",
-            VehicleState::Updating => "updating",
             VehicleState::Unknown => "unknown",
         };
         f.write_str(s)
@@ -52,10 +64,16 @@ impl std::str::FromStr for VehicleState {
         match value {
             "drive" => Ok(Self::Drive),
             "charging" => Ok(Self::Charging),
+            "camping" => Ok(Self::Camping),
+            "pet_mode" => Ok(Self::PetMode),
+            "preconditioning" => Ok(Self::Preconditioning),
+            "gear_guard" => Ok(Self::GearGuard),
+            "service_mode" => Ok(Self::ServiceMode),
+            "updating" => Ok(Self::Updating),
+            "idle" => Ok(Self::Idle),
             "ready" => Ok(Self::Ready),
             "sleep" => Ok(Self::Sleep),
             "offline" => Ok(Self::Offline),
-            "updating" => Ok(Self::Updating),
             "unknown" => Ok(Self::Unknown),
             _ => Err(format!("unknown vehicle state {value:?}")),
         }

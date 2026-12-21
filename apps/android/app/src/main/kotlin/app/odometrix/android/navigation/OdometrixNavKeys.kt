@@ -10,9 +10,11 @@ sealed interface OdometrixKey : NavKey {
     @Serializable data class Activate(val token: String? = null) : OdometrixKey
     @Serializable data class Connect(val refreshVehicleId: String? = null) : OdometrixKey
 
+    @Serializable data object Home : OdometrixKey
     @Serializable data object Overview : OdometrixKey
     @Serializable data class VehicleSpatialStatus(val vehicleId: String) : OdometrixKey
     @Serializable data object Battery : OdometrixKey
+    @Serializable data object DailyTimeline : OdometrixKey
     @Serializable data object PhantomDrain : OdometrixKey
     @Serializable data object Charging : OdometrixKey
     @Serializable data class ChargeSessionDetail(val sessionId: String) : OdometrixKey

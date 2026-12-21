@@ -650,29 +650,32 @@ private fun RiviamigoRootApp(
     // Authenticated App Shell — 4 cohesive Bottom Navigation hubs with independent preserved
     // back-stacks and scroll state (Now in Android multi-tab pattern).
     // Settings, detail screens, and editors hide the bottom navigation and shell TopAppBar.
-    var activeTabKey by rememberSaveable { mutableStateOf("tab_overview") }
+    var activeTabKey by rememberSaveable { mutableStateOf("tab_home") }
     val activeTab: OdometrixKey = when (activeTabKey) {
+        "tab_overview" -> OdometrixKey.Overview
         "tab_battery" -> OdometrixKey.Battery
         "tab_charging" -> OdometrixKey.Charging
         "tab_trips" -> OdometrixKey.Trips
-        else -> OdometrixKey.Overview
+        else -> OdometrixKey.Home
     }
     fun tabKeyFor(dest: OdometrixKey): String = when (dest) {
+        OdometrixKey.Home -> "tab_home"
         OdometrixKey.Overview -> "tab_overview"
         OdometrixKey.Battery -> "tab_battery"
         OdometrixKey.Charging -> "tab_charging"
         OdometrixKey.Trips -> "tab_trips"
-        else -> "tab_overview"
+        else -> "tab_home"
     }
     val tabBackStacks = remember {
         mapOf<OdometrixKey, androidx.compose.runtime.snapshots.SnapshotStateList<OdometrixKey>>(
+            OdometrixKey.Home to mutableStateListOf(OdometrixKey.Home),
             OdometrixKey.Overview to mutableStateListOf(OdometrixKey.Overview),
             OdometrixKey.Battery to mutableStateListOf(OdometrixKey.Battery),
             OdometrixKey.Charging to mutableStateListOf(OdometrixKey.Charging),
             OdometrixKey.Trips to mutableStateListOf(OdometrixKey.Trips),
         )
     }
-    val activeBackStack = tabBackStacks[activeTab] ?: tabBackStacks.getValue(OdometrixKey.Overview)
+    val activeBackStack = tabBackStacks[activeTab] ?: tabBackStacks.getValue(OdometrixKey.Home)
     val currentKey = activeBackStack.lastOrNull() ?: activeTab
     val saveableStateHolder = rememberSaveableStateHolder()
     val haptics = rememberAppHaptics()
@@ -682,6 +685,7 @@ private fun RiviamigoRootApp(
     val isPickup = VehicleCapabilities.isPickup(vehicle?.model)
 
     val dashboardVm: DashboardViewModel = hiltViewModel()
+    val controlsVm: app.odometrix.feature.dashboards.VehicleControlsViewModel = hiltViewModel()
     val healthVm: VehicleHealthViewModel = hiltViewModel()
     val ownershipVm: OwnershipViewModel = hiltViewModel()
     val phantomVm: PhantomDrainViewModel = hiltViewModel()
@@ -723,12 +727,13 @@ private fun RiviamigoRootApp(
     fun popBack() {
         when {
             activeBackStack.size > 1 -> activeBackStack.removeAt(activeBackStack.lastIndex)
-            activeTab != OdometrixKey.Overview -> activeTabKey = "tab_overview"
+            activeTab != OdometrixKey.Home -> activeTabKey = "tab_home"
         }
     }
 
     val topLevelKeys = remember {
         setOf<OdometrixKey>(
+            OdometrixKey.Home,
             OdometrixKey.Overview,
             OdometrixKey.Battery,
             OdometrixKey.Charging,
@@ -744,6 +749,7 @@ private fun RiviamigoRootApp(
     )
 
     val primaryNavItems = listOf(
+        BottomNavSpec(OdometrixKey.Home, "Home", "home"),
         BottomNavSpec(OdometrixKey.Overview, "Vehicle", if (isPickup) "pickup" else "suv"),
         BottomNavSpec(OdometrixKey.Battery, "Battery", "battery"),
         BottomNavSpec(OdometrixKey.Charging, "Charging", "zap"),
@@ -1009,19 +1015,54 @@ private fun RiviamigoRootApp(
                                     } + fadeOut())
                             },
                             entryProvider = entryProvider {
-                                // 1. Vehicle Hub — single unified scrollable page (Overview + deduplicated Diagnostics + optional Ownership)
+                                // 0. Home Hub — executive cross-tab summary landing screen
+                                entry<OdometrixKey.Home> {
+                                    app.odometrix.feature.dashboards.HomeSummaryScreen(
+                                        dashboardViewModel = dashboardVm,
+                                        controlsViewModel = controlsVm,
+                                        onOpenVehicleTab = { navigateTopLevel(OdometrixKey.Overview) },
+                                        onOpenBatteryTab = { navigateTopLevel(OdometrixKey.Battery) },
+                                        onOpenChargingTab = { navigateTopLevel(OdometrixKey.Charging) },
+                                        onOpenTripsTab = { navigateTopLevel(OdometrixKey.Trips) },
+                                    )
+                                }
+
+                                // 1. Vehicle Hub — detailed status, R2 controls, diagnostics, optional ownership
                                 entry<OdometrixKey.Overview> {
                                     val healthUi by healthVm.ui.collectAsState()
                                     val ownershipUi by ownershipVm.ui.collectAsState()
+                                    val controlsUi by controlsVm.uiState.collectAsState()
                                     var showFullFirmwareHistory by rememberSaveable { mutableStateOf(false) }
+                                    var showPreconditionSheet by remember { mutableStateOf(false) }
+                                    var showSendLocationSheet by remember { mutableStateOf(false) }
+                                    val canControl = vehicle != null && !vehicle.isDemo && vehicle.membershipRole in setOf("owner", "manager")
 
                                     LaunchedEffect(vehicle?.id, session.preferences.ownershipEnabled) {
                                         vehicle?.id?.let { vid ->
+                                            controlsVm.loadForVehicle(vid)
                                             healthVm.load(vid)
                                             if (session.preferences.ownershipEnabled) {
                                                 ownershipVm.load(vid)
                                             }
                                         }
+                                    }
+
+                                    if (showPreconditionSheet && vehicle != null) {
+                                        app.odometrix.feature.dashboards.PreconditionSheet(
+                                            units = units,
+                                            isSending = controlsUi.executingAction == "precondition_now",
+                                            onDismiss = { showPreconditionSheet = false },
+                                            onConfirm = { tempC, defrost -> controlsVm.preconditionNow(vehicle.id, tempC, defrost) },
+                                        )
+                                    }
+
+                                    if (showSendLocationSheet && vehicle != null) {
+                                        app.odometrix.feature.dashboards.SendLocationSheet(
+                                            ui = controlsUi,
+                                            onSearch = controlsVm::searchPlaces,
+                                            onDismiss = { showSendLocationSheet = false },
+                                            onSend = { lat, lng, name, address -> controlsVm.sendLocation(vehicle.id, lat, lng, name, address) },
+                                        )
                                     }
 
                                     DashboardPageShell(
@@ -1074,6 +1115,19 @@ private fun RiviamigoRootApp(
                                             { pushRoute(OdometrixKey.VehicleSpatialStatus(vid)) }
                                         },
                                         extraBottomItems = {
+                                            if (vehicle != null && canControl) {
+                                                item(key = "vehicle-controls-section") {
+                                                    app.odometrix.feature.dashboards.VehicleControlsSection(
+                                                        vehicleId = vehicle.id,
+                                                        ui = controlsUi,
+                                                        canControl = canControl,
+                                                        onExecute = { d -> controlsVm.executeAction(vehicle.id, d.action, d.label) },
+                                                        onOpenPrecondition = { showPreconditionSheet = true },
+                                                        onOpenSendLocation = { showSendLocationSheet = true },
+                                                        onOpenPhoneKeySettings = { pushRoute(OdometrixKey.Settings("vehicles")) },
+                                                    )
+                                                }
+                                            }
                                             vehicleHealthSectionItems(
                                                 ui = healthUi,
                                                 vehicle = vehicle,
@@ -1106,6 +1160,8 @@ private fun RiviamigoRootApp(
                                     VehicleSpatialStatusScreen(
                                         vehicleId = key.vehicleId,
                                         dashboardViewModel = dashboardVm,
+                                        controlsViewModel = controlsVm,
+                                        onOpenPhoneKeySettings = { pushRoute(OdometrixKey.Settings("vehicles")) },
                                         onBack = ::popBack,
                                     )
                                 }
@@ -1205,8 +1261,15 @@ private fun RiviamigoRootApp(
                                                     preset = localPrefs.selectedTimeframePreset,
                                                     userRefresh = true,
                                                 )
+                                                dashboardVm.loadBatteryExtras(
+                                                    vid,
+                                                    app.odometrix.core.data.TimeframeBounds.fromPreset(localPrefs.selectedTimeframePreset),
+                                                )
                                             }
                                         },
+                                        onOpenTrip = { tripId -> pushRoute(OdometrixKey.TripDetail(tripId)) },
+                                        onOpenCharge = { sessionId -> pushRoute(OdometrixKey.ChargeSessionDetail(sessionId)) },
+                                        onOpenDailyTimeline = { pushRoute(OdometrixKey.DailyTimeline) },
                                         extraBottomItems = {
                                             phantomDrainSectionItems(
                                                 ui = phantomUi,
@@ -1228,6 +1291,12 @@ private fun RiviamigoRootApp(
                                                 showAnalyticsInline = false,
                                             )
                                         },
+                                    )
+                                }
+
+                                entry<OdometrixKey.DailyTimeline> {
+                                    app.odometrix.feature.battery.DailyTimelineScreen(
+                                        onBack = ::popBack,
                                     )
                                 }
 
@@ -1559,11 +1628,13 @@ private fun RiviamigoRootApp(
                                             }
                                         }
                                     }
-                                    TopBarLiveStatusPill(
-                                        shellVm = shellVm,
-                                        dashboardVm = dashboardVm,
-                                        collectionPaused = vehicle?.collectionPaused == true,
-                                    )
+                                    if (activeTab != OdometrixKey.Home) {
+                                        TopBarLiveStatusPill(
+                                            shellVm = shellVm,
+                                            dashboardVm = dashboardVm,
+                                            collectionPaused = vehicle?.collectionPaused == true,
+                                        )
+                                    }
                                 }
                             },
                             actions = {

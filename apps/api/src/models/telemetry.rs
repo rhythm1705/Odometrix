@@ -85,6 +85,32 @@ pub struct TelemetryEvent {
     pub ota_available_version: Option<String>,
     pub ota_status: Option<String>,
     pub ota_current_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ota_download_progress: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ota_install_progress: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ota_install_ready: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ota_install_time: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ota_install_duration: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ota_install_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_temp_min_c: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_temp_max_c: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camping_active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trailer_connected: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_driver_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge_slowdown_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheel_tire_config: Option<String>,
 
     pub hv_thermal_event: Option<String>,
     pub twelve_volt_health: Option<String>,
@@ -206,6 +232,19 @@ impl TelemetryEvent {
             ota_available_version: None,
             ota_status: None,
             ota_current_status: None,
+            ota_download_progress: None,
+            ota_install_progress: None,
+            ota_install_ready: None,
+            ota_install_time: None,
+            ota_install_duration: None,
+            ota_install_type: None,
+            pack_temp_min_c: None,
+            pack_temp_max_c: None,
+            camping_active: None,
+            trailer_connected: None,
+            active_driver_name: None,
+            charge_slowdown_reason: None,
+            wheel_tire_config: None,
             hv_thermal_event: None,
             twelve_volt_health: None,
             is_online: None,

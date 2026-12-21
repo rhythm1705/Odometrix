@@ -313,55 +313,38 @@ fun OverviewVehicleWidget(
                     }
 
                     // 10-segment rounded pill battery bar with target limit indicator
-                    val totalSegments = 10
-                    val filledSegments = (((soc ?: 0.0) / 100.0) * totalSegments).roundToInt().coerceIn(0, totalSegments)
-                    val limitIndex = limit?.let { (((it / 100.0) * totalSegments).roundToInt() - 1).coerceIn(0, totalSegments - 1) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        repeat(totalSegments) { idx ->
-                            val isLit = idx < filledSegments
-                            val isLimitBoundary = limitIndex != null && idx == limitIndex && !isLit
-                            val segColor by animateColorAsState(
-                                targetValue = when {
-                                    isLit -> socTone
-                                    isLimitBoundary -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
-                                },
-                                animationSpec = tween(240),
-                                label = "home-soc-seg-$idx",
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(CircleShape)
-                                    .background(segColor),
-                            )
-                        }
-                    }
+                    SegmentedBatteryBar(
+                        socPct = soc,
+                        chargeLimitPct = limit,
+                        activeColor = socTone,
+                    )
                 }
 
-                // Compact tonal 3-column summary strip (matches Stitch Vehicle.html)
+                // Compact tonal summary strip (hide Power when unavailable while charging)
                 val stripItems = if (isCharging) {
-                    listOf(
-                        InlineMetricItem(
-                            label = "Power",
-                            value = UnitConverter.formatPower(status?.chargePowerKw, fallback = "—"),
-                            valueColor = tokens.statusWarning,
-                        ),
-                        InlineMetricItem(
-                            label = "Drive mode",
-                            value = status?.driveMode.humanizeTelemetry("—"),
-                        ),
-                        InlineMetricItem(
-                            label = "Odometer",
-                            value = UnitConverter.formatDistance(status?.effectiveOdometerMiles, units, decimals = 0, fallback = "—"),
-                        ),
-                    )
+                    buildList {
+                        status?.chargePowerKw?.let { kw ->
+                            add(
+                                InlineMetricItem(
+                                    label = "Power",
+                                    value = UnitConverter.formatPower(kw, fallback = "—"),
+                                    valueColor = tokens.statusWarning,
+                                ),
+                            )
+                        }
+                        add(
+                            InlineMetricItem(
+                                label = "Drive mode",
+                                value = status?.driveMode.humanizeTelemetry("—"),
+                            ),
+                        )
+                        add(
+                            InlineMetricItem(
+                                label = "Odometer",
+                                value = UnitConverter.formatDistance(status?.effectiveOdometerMiles, units, decimals = 0, fallback = "—"),
+                            ),
+                        )
+                    }
                 } else {
                     listOf(
                         InlineMetricItem(
@@ -723,7 +706,7 @@ fun NetworkBreakdownWidget(
     ExpressiveCard(modifier = modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ExpressiveSectionHeader(
-                title = "Charging Networks",
+                title = "Networks",
                 leading = {
                     ExpressiveIconBadge(
                         icon = Icons.Rounded.EvStation,
@@ -735,19 +718,32 @@ fun NetworkBreakdownWidget(
             if (networks.isEmpty()) {
                 Text("No network data in timeframe", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                networks.forEachIndexed { idx, net ->
+                val sortedNetworks = remember(networks) {
+                    networks.sortedWith(
+                        compareByDescending<ChargingNetworkStat> { it.resolvedCostUsd }
+                            .thenByDescending { it.resolvedKwh },
+                    )
+                }
+                val totalSpend = remember(sortedNetworks) { sortedNetworks.sumOf { it.resolvedCostUsd.coerceAtLeast(0.0) } }
+                val totalKwh = remember(sortedNetworks) { sortedNetworks.sumOf { it.resolvedKwh.coerceAtLeast(0.0) } }
+                sortedNetworks.forEachIndexed { idx, net ->
                     val barColor = tokens.chartSeries[idx % tokens.chartSeries.size]
+                    val shareFraction = when {
+                        totalSpend > 0.0 -> (net.resolvedCostUsd / totalSpend).toFloat().coerceIn(0f, 1f)
+                        totalKwh > 0.0 -> (net.resolvedKwh / totalKwh).toFloat().coerceIn(0f, 1f)
+                        else -> (net.sharePct / 100.0).toFloat().coerceIn(0f, 1f)
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(net.label ?: net.vendor, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "${UnitConverter.formatEnergy(net.totalKwh)} · ${net.sessionCount}x · ${UnitConverter.formatCurrency(net.totalCostUsd)}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "${UnitConverter.formatCurrency(net.resolvedCostUsd)} · ${UnitConverter.formatEnergy(net.resolvedKwh)} · ${net.sessionCount}x",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         val animatedShare by animateFloatAsState(
-                            targetValue = (net.sharePct / 100.0).toFloat().coerceIn(0f, 1f),
+                            targetValue = shareFraction,
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessLow,

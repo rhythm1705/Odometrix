@@ -151,6 +151,8 @@ fun ChargeSessionTraceChart(
         showReadings = showReadings,
         yBounds = AxisManualBounds(min = 0.0, max = maxKw),
         y2Bounds = AxisManualBounds(min = socMin, max = socMax),
+        xAxisLabel = "Time (min)",
+        yAxisLabel = "Power (kW)",
         modifier = modifier,
     )
 }
@@ -519,16 +521,6 @@ fun ChartSettingsSheet(
                     valueRange = 0f..(levels.lastIndex.toFloat()),
                     steps = levels.size - 2,
                 )
-            }
-            if (supportsReadingsToggle) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Show readings", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = showReadings, onCheckedChange = onShowReadingsChange)
-                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

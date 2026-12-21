@@ -1,8 +1,10 @@
 package app.odometrix.feature.charging
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +52,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -135,6 +140,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -147,6 +153,7 @@ data class ChargingListUiState(
     val loadedKey: String? = null,
     val error: String? = null,
     val sessions: List<ChargeSessionSummary> = emptyList(),
+    val liveSession: LiveChargeSessionResponse? = null,
     val search: String = "",
     val dayFilter: String? = null,
 )
@@ -193,13 +200,20 @@ class ChargingViewModel @Inject constructor(
             }
             val tf = TimeframeBounds.fromPreset(preset)
             val res = telemetryRepo.listChargeSessions(vehicleId, tf, sessionDayLocal = dayLocal, forceRefresh = forceRefresh)
+            val resolvedSessions = res.getOrNull()?.resolvedSessions ?: _listUi.value.sessions
+            val liveSession = if (resolvedSessions.any { it.isLive }) {
+                runCatching { telemetryRepo.api.getLiveChargeSession(vehicleId) }.getOrNull()
+            } else {
+                null
+            }
             _listUi.update {
                 it.copy(
                     loading = false,
                     loadedAtMs = System.currentTimeMillis(),
                     loadedKey = key,
                     error = res.exceptionOrNull()?.message,
-                    sessions = res.getOrNull()?.resolvedSessions ?: it.sessions,
+                    sessions = resolvedSessions,
+                    liveSession = liveSession,
                 )
             }
         }
@@ -280,19 +294,23 @@ data class ChargeSessionDetailUiState(
 class ChargeSessionDetailViewModel @Inject constructor(
     private val telemetryRepo: TelemetryRepository,
     val sessionRepo: OdometrixSessionRepository,
+    val liveClient: app.odometrix.core.network.LiveTelemetryClient,
 ) : ViewModel() {
 
+    private var loadJob: Job? = null
     private val _ui = MutableStateFlow(ChargeSessionDetailUiState())
     val ui: StateFlow<ChargeSessionDetailUiState> = _ui.asStateFlow()
     val sessionState = sessionRepo.state
+    val liveStatus = liveClient.status
 
     fun load(sessionId: String, vehicleId: String?, isRefresh: Boolean = false) {
+        loadJob?.cancel()
         val resolvedVehicleId = vehicleId ?: sessionState.value.selectedVehicle?.id
         if (resolvedVehicleId.isNullOrBlank()) {
             _ui.update { it.copy(loading = false, isRefreshing = false, error = "No vehicle selected.") }
             return
         }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val switchingSession = _ui.value.loadedSessionId != sessionId
             _ui.update { cur ->
                 cur.copy(
@@ -337,18 +355,22 @@ class ChargeSessionDetailViewModel @Inject constructor(
                         )
                     }
 
-                    // Poll every 30s while active
-                    if (detail.isLive) {
+                    // Poll every 30s only while this exact viewed session is actively live
+                    if (detail.isLive && detail.id == sessionId) {
                         while (isActive) {
                             delay(30_000L)
                             val refreshed = runCatching { telemetryRepo.api.getChargeSessionDetail(sessionId, resolvedVehicleId) }.getOrNull()
                             val refreshedLive = runCatching { telemetryRepo.api.getLiveChargeSession(resolvedVehicleId) }.getOrNull()
                             _ui.update { cur ->
-                                cur.copy(
-                                    session = refreshed?.session ?: cur.session,
-                                    live = refreshedLive,
-                                    curve = refreshed?.curve?.takeIf { it.isNotEmpty() } ?: cur.curve,
-                                )
+                                if (cur.loadedSessionId != sessionId) {
+                                    cur
+                                } else {
+                                    cur.copy(
+                                        session = refreshed?.session?.takeIf { it.id == sessionId } ?: cur.session,
+                                        live = refreshedLive,
+                                        curve = refreshed?.curve?.takeIf { it.isNotEmpty() } ?: cur.curve,
+                                    )
+                                }
                             }
                             if (refreshed?.session?.isLive == false) break
                         }
@@ -390,6 +412,60 @@ class ChargeSessionDetailViewModel @Inject constructor(
                 )
             }.fold(
                 onSuccess = { updated -> _ui.update { it.copy(saving = false, session = updated) } },
+                onFailure = { e -> _ui.update { it.copy(saving = false, error = e.message) } },
+            )
+        }
+    }
+
+    fun updateCostInline(
+        sessionId: String,
+        vehicleId: String,
+        costMode: String,
+        costUsd: Double?,
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(saving = true, error = null) }
+            runCatching {
+                telemetryRepo.api.patchChargeSession(
+                    sessionId = sessionId,
+                    vehicleId = vehicleId,
+                    request = ChargeSessionCorrectionRequest(
+                        costMode = costMode,
+                        costUsd = if (costMode == "manual") costUsd else null,
+                    ),
+                )
+            }.fold(
+                onSuccess = { updated ->
+                    telemetryRepo.invalidate("charging_sessions:$vehicleId")
+                    telemetryRepo.invalidate("charging_summary:$vehicleId")
+                    _ui.update { it.copy(saving = false, session = updated) }
+                },
+                onFailure = { e -> _ui.update { it.copy(saving = false, error = e.message) } },
+            )
+        }
+    }
+
+    fun updateNetworkInline(
+        sessionId: String,
+        vehicleId: String,
+        networkVendor: String?,
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(saving = true, error = null) }
+            runCatching {
+                telemetryRepo.api.patchChargeSession(
+                    sessionId = sessionId,
+                    vehicleId = vehicleId,
+                    request = ChargeSessionCorrectionRequest(
+                        networkVendor = networkVendor.orEmpty(),
+                    ),
+                )
+            }.fold(
+                onSuccess = { updated ->
+                    telemetryRepo.invalidate("charging_sessions:$vehicleId")
+                    telemetryRepo.invalidate("charging_summary:$vehicleId")
+                    _ui.update { it.copy(saving = false, session = updated) }
+                },
                 onFailure = { e -> _ui.update { it.copy(saving = false, error = e.message) } },
             )
         }
@@ -563,28 +639,42 @@ fun ChargingDashboardScreen(
                     UnitConverter.formatDurationSeconds(s.durationSeconds, fallback = "")
                 }
                 val isSessionLive = s.id == activeLiveSessionId
-                val metaLine = remember(humanDate, durationLabel, costText, isSessionLive) {
+                val liveMatch = if (isSessionLive) listUi.liveSession else null
+                val effectiveEnergyKwh = s.resolvedEnergyKwh ?: liveMatch?.resolvedEnergyKwh
+                val livePowerKw = liveMatch?.resolvedPowerKw ?: s.maxChargeRateKw?.takeIf { isSessionLive && it > 0.0 }
+                val formattedEffectiveEnergy = remember(effectiveEnergyKwh) {
+                    UnitConverter.formatEnergy(effectiveEnergyKwh, fallback = "—")
+                }
+                val metaLine = remember(humanDate, durationLabel, costText, isSessionLive, livePowerKw) {
                     buildList {
+                        if (isSessionLive && livePowerKw != null && livePowerKw > 0.0) {
+                            add(UnitConverter.formatPower(livePowerKw))
+                        }
                         add(humanDate)
                         if (durationLabel.isNotBlank()) add(durationLabel)
                         if (costText.isNotBlank()) add(costText)
-                        if (isSessionLive) add("Live")
                     }.joinToString(" · ")
                 }
 
-                // Stitch-aligned compact 2-line charge session card
-                ExpressiveCard(
-                    emphasized = isSessionLive,
+                // Compact 2-line charge session card; emphasized & bold when actively charging
+                Surface(
                     shape = MaterialTheme.shapes.large,
+                    color = if (isSessionLive) {
+                        tokens.statusPositive.copy(alpha = if (tokens.isDark) 0.14f else 0.10f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (isSessionLive) BorderStroke(2.dp, tokens.statusPositive) else null,
                     onClick = { onOpenSession(s.id) },
                     modifier = Modifier
+                        .fillMaxWidth()
                         .animateItem()
                         .riviamigoSharedBounds("charge-session-${s.id}"),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 15.dp),
+                            .padding(horizontal = 18.dp, vertical = if (isSessionLive) 18.dp else 15.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -592,15 +682,43 @@ fun ChargingDashboardScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isSessionLive) 5.dp else 3.dp),
                         ) {
+                            if (isSessionLive) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = tokens.statusPositive,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Bolt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        Text(
+                                            text = "LIVE CHARGING",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                    }
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = s.compactLocation,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = if (isSessionLive) {
+                                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+                                    } else {
+                                        MaterialTheme.typography.titleMedium
+                                    },
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -616,7 +734,9 @@ fun ChargingDashboardScreen(
                                 ) {
                                     Text(
                                         text = if (isDc) "DC" else "AC",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSessionLive) FontWeight.Bold else FontWeight.Medium,
+                                        ),
                                         color = if (isDc) tokens.statusWarning else MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     )
@@ -624,20 +744,30 @@ fun ChargingDashboardScreen(
                             }
                             Text(
                                 text = metaLine,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = if (isSessionLive) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
                                 color = if (isSessionLive) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
 
+                        val energyText = when {
+                            effectiveEnergyKwh != null && effectiveEnergyKwh > 0.0 -> "+$formattedEffectiveEnergy"
+                            isSessionLive && livePowerKw != null && livePowerKw > 0.0 -> UnitConverter.formatPower(livePowerKw)
+                            isSessionLive -> "Charging"
+                            effectiveEnergyKwh != null -> "+$formattedEffectiveEnergy"
+                            else -> "—"
+                        }
                         Text(
-                            text = if (s.resolvedEnergyKwh != null) "+$formattedEnergy" else "—",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
+                            text = energyText,
+                            style = (if (isSessionLive) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(
+                                fontWeight = if (isSessionLive) FontWeight.ExtraBold else FontWeight.Bold,
                                 fontFeatureSettings = "tnum",
                             ),
-                            color = if (s.resolvedEnergyKwh != null) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (effectiveEnergyKwh != null || isSessionLive) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
                     }
@@ -838,12 +968,20 @@ fun ChargeSessionDetailScreen(
 
     var showCorrections by remember { mutableStateOf(false) }
     var showSourceInfo by remember { mutableStateOf(false) }
-    var showReadings by remember { mutableStateOf(true) }
+    val detailSnackbarHost = remember { SnackbarHostState() }
+    val liveStatus by viewModel.liveStatus.collectAsState()
+
+    LaunchedEffect(ui.error) {
+        ui.error?.takeIf { it.isNotBlank() }?.let { msg ->
+            detailSnackbarHost.showSnackbar(msg)
+        }
+    }
 
     val s = if (ui.loadedSessionId == sessionId) ui.session else null
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(detailSnackbarHost) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -877,20 +1015,12 @@ fun ChargeSessionDetailScreen(
                     }
                 },
                 actions = {
-                    if (s != null) {
+                    if (s != null && canManage) {
                         IconButton(onClick = {
                             haptics.click()
-                            showSourceInfo = true
+                            showCorrections = true
                         }) {
-                            Icon(Icons.Rounded.Info, contentDescription = "Source info", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (canManage) {
-                            IconButton(onClick = {
-                                haptics.click()
-                                showCorrections = true
-                            }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit corrections", tint = MaterialTheme.colorScheme.primary)
-                            }
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit corrections", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
@@ -970,8 +1100,253 @@ fun ChargeSessionDetailScreen(
                 } ?: "—"
                 val costDisplay = if (s.isFree) "Free" else UnitConverter.formatCurrency(effectiveCostUsd, fallback = "—")
 
-                // 1. Stitch-aligned Hero Map + Location Card FIRST (shared-element target)
+                // 1. Session Metrics Summary Card FIRST (above the map)
+                item(key = "session-metrics") {
+                    var editingCostInline by remember(s.id) { mutableStateOf(false) }
+                    var costDraft by remember(s.id, effectiveCostUsd) {
+                        mutableStateOf(effectiveCostUsd?.takeIf { it > 0.0 }?.let { "%.2f".format(it) }.orEmpty())
+                    }
+                    ExpressiveCard(shape = MaterialTheme.shapes.extraLarge) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Energy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = effectiveEnergyKwh?.let { "+${UnitConverter.formatEnergy(it, fallback = "—")}" } ?: "—",
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                                        color = if (effectiveEnergyKwh != null) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Range", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = rangeAddedText,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            haptics.click()
+                                            editingCostInline = !editingCostInline
+                                        }
+                                        .padding(2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text("Cost", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit cost",
+                                            modifier = Modifier.size(11.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        text = costDisplay,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                                        color = if (s.isFree) tokens.statusPositive else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            if (editingCostInline && vehicle != null) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = costDraft,
+                                            onValueChange = { costDraft = it },
+                                            label = { Text("Cost (USD)") },
+                                            placeholder = { Text("e.g. 14.50") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal,
+                                                imeAction = ImeAction.Done,
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    val parsed = costDraft.trim().toDoubleOrNull()
+                                                    if (parsed != null && parsed >= 0.0) {
+                                                        viewModel.updateCostInline(s.id, vehicle.id, if (parsed == 0.0) "free" else "manual", parsed)
+                                                        editingCostInline = false
+                                                    }
+                                                },
+                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    val parsed = costDraft.trim().toDoubleOrNull()
+                                                    if (parsed != null && parsed >= 0.0) {
+                                                        viewModel.updateCostInline(s.id, vehicle.id, if (parsed == 0.0) "free" else "manual", parsed)
+                                                        editingCostInline = false
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text("Save") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.updateCostInline(s.id, vehicle.id, "free", null)
+                                                    editingCostInline = false
+                                                },
+                                            ) { Text("Free") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.updateCostInline(s.id, vehicle.id, "automatic", null)
+                                                    costDraft = ""
+                                                    editingCostInline = false
+                                                },
+                                            ) { Text("Reset") }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (s.socStart != null || effectiveSocEnd != null) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = if (effectiveSocDelta != null && effectiveSocDelta > 0) "+$effectiveSocDelta% battery" else "Battery",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        val socRangeText = when {
+                                            s.socStart != null && effectiveSocEnd != null -> "${s.socStart!!.toInt()}% → ${effectiveSocEnd.toInt()}%"
+                                            effectiveSocEnd != null -> "${effectiveSocEnd.toInt()}%"
+                                            else -> "${s.socStart!!.toInt()}%"
+                                        }
+                                        Text(
+                                            text = socRangeText,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = if (isDc) tokens.statusWarning else socStatusColor(effectiveSocEnd ?: s.socStart),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(endSocFrac)
+                                                .fillMaxHeight()
+                                                .clip(CircleShape)
+                                                .background(if (isDc) tokens.statusWarning else tokens.statusPositive),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(startSocFrac)
+                                                .fillMaxHeight()
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.outlineVariant),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CompactStatTile(
+                                    label = "Peak",
+                                    value = UnitConverter.formatPower(peakPowerKw, fallback = "—"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                                CompactStatTile(
+                                    label = "Average",
+                                    value = UnitConverter.formatPower(avgPowerKw, fallback = "—"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                                CompactStatTile(
+                                    label = "Duration",
+                                    value = UnitConverter.formatDurationSeconds(effectiveDurationSeconds, fallback = "—"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Live Active Session Strip ABOVE the map (with Rate & Left fallbacks)
+                if (s.isLive && (live != null || liveStatus?.isCharging == true)) {
+                    item(key = "live") {
+                        val effectiveLivePower = live?.resolvedPowerKw ?: liveStatus?.chargePowerKw ?: avgPowerKw
+                        val effectiveRateMph = live?.resolvedChargeRateMph
+                            ?: effectiveLivePower?.takeIf { it > 0.2 }?.times(2.35)
+                        val liveRateLabel = effectiveRateMph?.let { mph ->
+                            val converted = UnitConverter.convertForDisplay(mph, "mph", units) ?: mph
+                            val unitLabel = if (units.speedUnit == "kmh") "km/hr" else "mi/hr"
+                            "${converted.toInt()} $unitLabel"
+                        } ?: "—"
+                        val effectiveLeftMin = live?.resolvedTimeRemainingMin
+                            ?: liveStatus?.timeToEndOfChargeMin?.toDouble()
+                        val leftLabel = effectiveLeftMin?.takeIf { it > 0 }?.let { mins ->
+                            val totalMin = mins.toInt()
+                            val h = totalMin / 60
+                            val m = totalMin % 60
+                            if (h > 0) "${h}hr ${m}m" else "${m} min"
+                        } ?: "—"
+                        ExpressiveCard(emphasized = true) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tokens.statusPositive)
+                                    Text("Live Charging Session", style = MaterialTheme.typography.titleMedium, color = tokens.statusPositive)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Power: ${UnitConverter.formatPower(effectiveLivePower, fallback = "—")}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                                    Text("Rate: $liveRateLabel", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                                    Text("Left: $leftLabel", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Hero Map + Location Card (shared-element target)
                 item(key = "meta") {
+                    var editingNetworkInline by remember(s.id) { mutableStateOf(false) }
+                    var networkDraft by remember(s.id, s.networkVendor) { mutableStateOf(s.networkVendor.orEmpty()) }
                     ExpressiveCard(
                         emphasized = s.isLive,
                         shape = MaterialTheme.shapes.extraLarge,
@@ -1056,13 +1431,104 @@ fun ChargeSessionDetailScreen(
                                         chargerTypeLabel,
                                     ).distinct().joinToString(" · ")
                                     if (sub.isNotBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    haptics.click()
+                                                    editingNetworkInline = !editingNetworkInline
+                                                },
+                                        ) {
+                                            Text(
+                                                text = sub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Edit network",
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    } else {
                                         Text(
-                                            text = sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            text = "Add network",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    haptics.click()
+                                                    editingNetworkInline = !editingNetworkInline
+                                                },
                                         )
+                                    }
+                                    if (editingNetworkInline && vehicle != null) {
+                                        val suggestedNetworks = remember {
+                                            listOf(
+                                                "Tesla",
+                                                "Rivian",
+                                                "Electrify America",
+                                                "EVgo",
+                                                "ChargePoint",
+                                                "IONNA",
+                                                "Blink",
+                                                "Home",
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                        ) {
+                                            suggestedNetworks.forEach { preset ->
+                                                val isSelected = networkDraft.trim().equals(preset, ignoreCase = true)
+                                                FilterChip(
+                                                    selected = isSelected,
+                                                    onClick = {
+                                                        haptics.click()
+                                                        networkDraft = preset
+                                                    },
+                                                    label = { Text(preset, maxLines = 1) },
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        OutlinedTextField(
+                                            value = networkDraft,
+                                            onValueChange = { networkDraft = it },
+                                            label = { Text("Network (or custom)") },
+                                            placeholder = { Text("Tesla, Rivian, Electrify America…") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    viewModel.updateNetworkInline(s.id, vehicle.id, networkDraft.trim().ifBlank { null })
+                                                    editingNetworkInline = false
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text("Save") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.updateNetworkInline(s.id, vehicle.id, null)
+                                                    networkDraft = ""
+                                                    editingNetworkInline = false
+                                                },
+                                            ) { Text("Reset") }
+                                        }
                                     }
                                 }
                                 if (canNavigate) {
@@ -1091,142 +1557,6 @@ fun ChargeSessionDetailScreen(
                     }
                 }
 
-                // 2. Stitch-aligned Session Metrics Card (Energy/Range/Cost + SoC bar + Peak/Average/Duration tiles)
-                item(key = "session-metrics") {
-                    ExpressiveCard(shape = MaterialTheme.shapes.extraLarge) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Energy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        text = effectiveEnergyKwh?.let { "+${UnitConverter.formatEnergy(it, fallback = "—")}" } ?: "—",
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                                        color = if (effectiveEnergyKwh != null) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Range", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        text = rangeAddedText,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Cost", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        text = costDisplay,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                                        color = if (s.isFree) tokens.statusPositive else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-
-                            if (s.socStart != null || effectiveSocEnd != null) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = if (effectiveSocDelta != null && effectiveSocDelta > 0) "+$effectiveSocDelta% battery" else "Battery",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        val socRangeText = when {
-                                            s.socStart != null && effectiveSocEnd != null -> "${s.socStart!!.toInt()}% → ${effectiveSocEnd.toInt()}%"
-                                            effectiveSocEnd != null -> "${effectiveSocEnd.toInt()}%"
-                                            else -> "${s.socStart!!.toInt()}%"
-                                        }
-                                        Text(
-                                            text = socRangeText,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                            color = if (isDc) tokens.statusWarning else socStatusColor(effectiveSocEnd ?: s.socStart),
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(8.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(endSocFrac)
-                                                .fillMaxHeight()
-                                                .clip(CircleShape)
-                                                .background(if (isDc) tokens.statusWarning else tokens.statusPositive),
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(startSocFrac)
-                                                .fillMaxHeight()
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.outlineVariant),
-                                        )
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                CompactStatTile(
-                                    label = "Peak",
-                                    value = UnitConverter.formatPower(peakPowerKw, fallback = "—"),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                CompactStatTile(
-                                    label = "Average",
-                                    value = UnitConverter.formatPower(avgPowerKw, fallback = "—"),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                CompactStatTile(
-                                    label = "Duration",
-                                    value = UnitConverter.formatDurationSeconds(effectiveDurationSeconds, fallback = "—"),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Live Active Session Strip
-                if (s.isLive && live != null) {
-                    item(key = "live") {
-                        val liveRateLabel = live.resolvedChargeRateMph?.let { mph ->
-                            val converted = UnitConverter.convertForDisplay(mph, "mph", units) ?: mph
-                            val unitLabel = if (units.speedUnit == "kmh") "km/hr" else "mi/hr"
-                            "${converted.toInt()} $unitLabel"
-                        } ?: "—"
-                        ExpressiveCard(emphasized = true) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tokens.statusPositive)
-                                    Text("Live Charging Session", style = MaterialTheme.typography.titleMedium, color = tokens.statusPositive)
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Power: ${UnitConverter.formatPower(live.resolvedPowerKw, fallback = "—")}", style = MaterialTheme.typography.bodyMedium)
-                                    Text("Rate: $liveRateLabel", style = MaterialTheme.typography.bodyMedium)
-                                    Text("Left: ${live.resolvedTimeRemainingMin?.toInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // ChargeSessionTraceChart
                 item(key = "curve") {
                     ExpressiveCard {
@@ -1249,13 +1579,6 @@ fun ChargeSessionDetailScreen(
                                     )
                                     Text("Charge Curve & Power Trace", style = MaterialTheme.typography.titleMedium)
                                 }
-                                if (ui.curve.isNotEmpty()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Readings", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Spacer(Modifier.width(8.dp))
-                                        Switch(checked = showReadings, onCheckedChange = { showReadings = it })
-                                    }
-                                }
                             }
                             if (ui.curve.isEmpty()) {
                                 Text(
@@ -1265,7 +1588,7 @@ fun ChargeSessionDetailScreen(
                                     modifier = Modifier.padding(vertical = 12.dp),
                                 )
                             } else {
-                                ChargeSessionTraceChart(points = ui.curve, showReadings = showReadings)
+                                ChargeSessionTraceChart(points = ui.curve, showReadings = false)
                             }
                         }
                     }

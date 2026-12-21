@@ -627,6 +627,7 @@ data class ChargeSessionCorrectionRequest(
     @SerialName("location_mode") val locationMode: String? = null,
     @SerialName("cost_mode") val costMode: String? = null,
     @SerialName("cost_usd") val costUsd: Double? = null,
+    @SerialName("network_vendor") val networkVendor: String? = null,
 )
 
 @Serializable
@@ -708,12 +709,17 @@ data class ChargingNetworkStat(
     @SerialName("network_vendor") val vendor: String = "Other",
     val label: String? = null,
     @SerialName("session_count") val sessionCount: Int = 0,
-    @SerialName("total_kwh") val totalKwh: Double = 0.0,
-    @SerialName("total_cost_usd") val totalCostUsd: Double = 0.0,
+    @SerialName("total_kwh") val totalKwh: Double? = null,
+    @SerialName("energy_kwh") val energyKwh: Double? = null,
+    @SerialName("total_cost_usd") val totalCostUsd: Double? = null,
+    @SerialName("cost_usd") val costUsd: Double? = null,
     @SerialName("share_pct") val sharePct: Double = 0.0,
     @SerialName("cost_mode") val costMode: String = "automatic",
     @SerialName("free_sessions") val freeSessions: Int = 0,
-)
+) {
+    val resolvedKwh: Double get() = totalKwh ?: energyKwh ?: 0.0
+    val resolvedCostUsd: Double get() = totalCostUsd ?: costUsd ?: 0.0
+}
 
 @Serializable
 data class EfficiencySummaryResponse(

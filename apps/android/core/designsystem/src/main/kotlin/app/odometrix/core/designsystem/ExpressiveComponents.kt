@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -750,6 +751,7 @@ data class CompactHeroStat(
     val label: String,
     val value: String,
     val valueColor: Color? = null,
+    val onClick: (() -> Unit)? = null,
 )
 
 /**
@@ -839,6 +841,17 @@ fun CompactHeroCard(
                         Column(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = if (stat.onClick != null) {
+                                Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable {
+                                        haptics.click()
+                                        stat.onClick.invoke()
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            } else {
+                                Modifier
+                            },
                         ) {
                             Text(
                                 text = stat.label,
@@ -869,8 +882,7 @@ fun CompactHeroCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    actions.forEachIndexed { idx, action ->
-                        val weight = if (actions.size == 2 && idx == 0) 1.15f else 1f
+                    actions.forEach { action ->
                         Surface(
                             shape = CircleShape,
                             color = if (action.primary) {
@@ -887,26 +899,30 @@ fun CompactHeroCard(
                                 haptics.click()
                                 action.onClick()
                             },
-                            modifier = Modifier.weight(weight),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
                                     imageVector = action.icon,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = action.label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = if (action.label.length > 14) {
+                                        MaterialTheme.typography.labelSmall
+                                    } else {
+                                        MaterialTheme.typography.labelMedium
+                                    },
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -939,19 +955,19 @@ fun CompactStatTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 11.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                softWrap = true,
             )
             Text(
                 text = displayValue,
-                style = MaterialTheme.typography.titleLarge.copy(
+                style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
@@ -961,7 +977,7 @@ fun CompactStatTile(
                     valueColor ?: MaterialTheme.colorScheme.onSurface
                 },
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
             if (!unitOrSubtitle.isNullOrBlank()) {
                 Text(
@@ -969,7 +985,6 @@ fun CompactStatTile(
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -988,7 +1003,7 @@ fun TonalFilterPillRow(
 ) {
     val haptics = rememberAppHaptics()
     Row(
-        modifier = modifier,
+        modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

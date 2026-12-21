@@ -3,6 +3,7 @@ package app.odometrix.android
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import app.odometrix.android.wear.WearAuthSyncManager
 import app.odometrix.android.widgets.WidgetSyncWorker
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -26,6 +27,9 @@ class OdometrixApplication : Application(), SingletonImageLoader.Factory, Config
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject
+    lateinit var wearAuthSyncManager: WearAuthSyncManager
+
     private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
@@ -38,6 +42,7 @@ class OdometrixApplication : Application(), SingletonImageLoader.Factory, Config
         // Defer periodic WorkManager scheduling off the main thread for instant cold start
         appInitScope.launch {
             runCatching { WidgetSyncWorker.schedulePeriodic(this@OdometrixApplication) }
+            runCatching { wearAuthSyncManager.startObserving() }
         }
     }
 
