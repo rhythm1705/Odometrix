@@ -14,7 +14,7 @@ class SessionEnvironmentBootstrapTest {
 
     private val stagingConfig = AppEnvironmentConfig(
         environment = "staging",
-        defaultServerUrl = "https://odometrix-staging.up.railway.app",
+        defaultServerUrl = "https://pi5.tailfb40bd.ts.net:8443",
         defaultServerLabel = "Odometrix (Staging)",
     )
 
@@ -31,8 +31,35 @@ class SessionEnvironmentBootstrapTest {
 
         val state = store.state.value
         assertEquals(OdometrixSessionRepository.DEFAULT_SERVER_ID, state.activeServerId)
-        assertEquals("https://odometrix-staging.up.railway.app", state.activeServer?.baseUrl)
+        assertEquals("https://pi5.tailfb40bd.ts.net:8443", state.activeServer?.baseUrl)
         assertEquals("Odometrix (Staging)", state.activeServer?.label)
+    }
+
+    @Test
+    fun `existing staging default pointing to railway reconciles to tailscale and clears tokens`() = runTest {
+        val existing = StoredAuthState(
+            activeServerId = OdometrixSessionRepository.DEFAULT_SERVER_ID,
+            servers = listOf(
+                ServerProfile(
+                    id = OdometrixSessionRepository.DEFAULT_SERVER_ID,
+                    baseUrl = "https://odometrix-staging.up.railway.app",
+                    label = "Odometrix (Staging)",
+                    lastUsedEpochMs = 50L,
+                ),
+            ),
+            accessToken = "old-railway-jwt",
+            accessTokenExpiresAtMs = 999999L,
+            refreshToken = "old-railway-refresh",
+            userId = "user-123",
+        )
+        val store = InMemoryAuthSessionStore(existing)
+        store.update { OdometrixSessionRepository.reconcileDefaultServerState(it, stagingConfig) }
+
+        val state = store.state.value
+        assertEquals("https://pi5.tailfb40bd.ts.net:8443", state.activeServer?.baseUrl)
+        assertNull(state.accessToken)
+        assertNull(state.refreshToken)
+        assertNull(state.userId)
     }
 
     @Test

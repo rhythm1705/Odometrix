@@ -67,7 +67,7 @@ class OdometrixSessionRepository(
     private val liveClient: LiveTelemetryClient,
     private val snapshotDao: OfflineSnapshotDao,
     private val appPrefs: AppPreferencesRepository,
-    private val envConfig: AppEnvironmentConfig,
+    val envConfig: AppEnvironmentConfig,
     private val json: Json,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -207,6 +207,61 @@ class OdometrixSessionRepository(
             )
         }
         return profile
+    }
+
+    suspend fun switchServerEndpoint(rawUrl: String, label: String = ""): Result<ServerProfile> {
+        if (!envConfig.isStaging) {
+            return Result.failure(IllegalStateException("Endpoint switching is only enabled in staging builds"))
+        }
+        val cleaned = rawUrl.trim().trimEnd('/').let {
+            when {
+                it.isBlank() -> return Result.failure(IllegalArgumentException("Backend URL cannot be empty"))
+                it.startsWith("http://") || it.startsWith("https://") -> it
+                else -> "https://$it"
+            }
+        }
+        val healthy = runCatching { api.health(cleaned) }.getOrElse { e ->
+            return Result.failure(e)
+        }
+        if (!healthy) {
+            return Result.failure(IllegalStateException("Health check failed at $cleaned/health"))
+        }
+
+        reconnectJob?.cancel()
+        reconnectJob = null
+        feedHealthJob?.cancel()
+        feedHealthJob = null
+        runCatching { liveClient.disconnect() }
+
+        val profile = saveServerProfile(cleaned, label.ifBlank { cleaned })
+        sessionStore.update { cur ->
+            cur.copy(
+                activeServerId = profile.id,
+                servers = sessionStore.state.value.servers,
+                accessToken = null,
+                accessTokenExpiresAtMs = 0L,
+                refreshToken = null,
+                cookieRefreshToken = null,
+                userId = null,
+                explicitLogout = false,
+            )
+        }
+        _state.update {
+            SessionUiState(
+                hydrated = true,
+                activeServer = profile,
+                servers = sessionStore.state.value.servers,
+                isAuthenticated = false,
+            )
+        }
+        return Result.success(profile)
+    }
+
+    suspend fun resetToDefaultEndpoint(): Result<ServerProfile> {
+        if (!envConfig.isStaging) {
+            return Result.failure(IllegalStateException("Endpoint switching is only enabled in staging builds"))
+        }
+        return switchServerEndpoint(envConfig.defaultServerUrl, envConfig.defaultServerLabel)
     }
 
     suspend fun onAuthenticated(tokens: AccessTokenResponse) {

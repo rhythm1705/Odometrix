@@ -254,5 +254,33 @@ class SettingsViewModel @Inject constructor(
             .onFailure { e -> _ui.update { it.copy(error = e.message) } }
     }
 
+    val isStagingEnvironment: Boolean
+        get() = sessionRepo.envConfig.isStaging
+
+    val defaultStagingUrl: String
+        get() = sessionRepo.envConfig.defaultServerUrl
+
+    fun switchBackendEndpoint(rawUrl: String, label: String = "") = viewModelScope.launch {
+        _ui.update { it.copy(saving = true, error = null, message = null) }
+        sessionRepo.switchServerEndpoint(rawUrl, label)
+            .onSuccess { profile ->
+                _ui.update { it.copy(saving = false, message = "Switched to ${profile.baseUrl}") }
+            }
+            .onFailure { e ->
+                _ui.update { it.copy(saving = false, error = e.message ?: "Failed to connect to endpoint") }
+            }
+    }
+
+    fun resetBackendEndpoint() = viewModelScope.launch {
+        _ui.update { it.copy(saving = true, error = null, message = null) }
+        sessionRepo.resetToDefaultEndpoint()
+            .onSuccess { profile ->
+                _ui.update { it.copy(saving = false, message = "Reset to ${profile.baseUrl}") }
+            }
+            .onFailure { e ->
+                _ui.update { it.copy(saving = false, error = e.message ?: "Failed to reset endpoint") }
+            }
+    }
+
     fun signOut() = viewModelScope.launch { sessionRepo.signOut() }
 }

@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface OdometrixKey : NavKey {
     @Serializable data object Login : OdometrixKey
+    @Serializable data object ServerConnect : OdometrixKey
     @Serializable data class Activate(val token: String? = null) : OdometrixKey
     @Serializable data class Connect(val refreshVehicleId: String? = null) : OdometrixKey
 

@@ -156,6 +156,7 @@ import app.odometrix.core.network.LocalNetworkHelper
 import app.odometrix.feature.auth.ActivateAccountScreen
 import app.odometrix.feature.auth.AuthViewModel
 import app.odometrix.feature.auth.LoginScreen
+import app.odometrix.feature.auth.ServerSetupScreen
 import app.odometrix.feature.battery.PhantomDrainScreen
 import app.odometrix.feature.battery.PhantomDrainViewModel
 import app.odometrix.feature.battery.buildIdleDrainFastScrollEntries
@@ -612,7 +613,23 @@ private fun RiviamigoRootApp(
                 entry<OdometrixKey.Login> {
                     LoginScreen(
                         viewModel = authVm,
+                        onChangeServer = if (shellVm.sessionRepo.envConfig.isStaging) {
+                            { authBackStack.add(OdometrixKey.ServerConnect) }
+                        } else {
+                            null
+                        },
                         onOpenActivate = { authBackStack.add(OdometrixKey.Activate()) },
+                    )
+                }
+                entry<OdometrixKey.ServerConnect> {
+                    ServerSetupScreen(
+                        viewModel = authVm,
+                        onConnected = {
+                            if (authBackStack.size > 1) {
+                                authBackStack.removeAt(authBackStack.lastIndex)
+                            }
+                            authVm.loadLoginMetadata()
+                        },
                     )
                 }
                 entry<OdometrixKey.Activate> { key ->
