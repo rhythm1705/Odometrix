@@ -7,17 +7,20 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".OdometrixWearApplication"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
 
         <meta-data
             android:name="com.google.android.wearable.standalone"
-            android:value="false" />
+            android:value="true" />
 
         <activity
             android:name=".WearMainActivity"
@@ -30,7 +33,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Receives auth session pushed from paired phone app -->
+        <!-- Receives auth session & native Live Activity synced from paired phone app -->
         <service
             android:name=".sync.WearSessionListenerService"
             android:exported="true">
@@ -41,9 +44,16 @@
                     android:host="*"
                     android:pathPrefix="/odometrix/auth/session" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:scheme="wear"
+                    android:host="*"
+                    android:pathPrefix="/odometrix/live_activity" />
+            </intent-filter>
         </service>
 
-        <!-- Glanceable Wear OS Tile -->
+        <!-- Glanceable Vehicle Status Tile -->
         <service
             android:name=".tile.OdometrixWearTileService"
             android:exported="true"
@@ -54,7 +64,21 @@
             </intent-filter>
             <meta-data
                 android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@android:drawable/sym_def_app_icon" />
+                android:resource="@mipmap/ic_launcher_round" />
+        </service>
+
+        <!-- Quick Actions Tile -->
+        <service
+            android:name=".tile.OdometrixActionsTileService"
+            android:exported="true"
+            android:label="Odometrix Controls"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@mipmap/ic_launcher_round" />
         </service>
 
         <!-- Battery % Watch Face Complication -->
@@ -69,6 +93,23 @@
             <meta-data
                 android:name="android.support.wearable.complications.SUPPORTED_TYPES"
                 android:value="RANGED_VALUE,SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="900" />
+        </service>
+
+        <!-- Remaining Range Watch Face Complication -->
+        <service
+            android:name=".complication.RangeComplicationService"
+            android:exported="true"
+            android:label="Vehicle Range"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT" />
             <meta-data
                 android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="900" />

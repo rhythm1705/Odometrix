@@ -18,7 +18,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.odometrix.android.MainActivity
 import app.odometrix.android.R
+import app.odometrix.android.wear.WearAuthSyncManager
 import app.odometrix.core.model.LiveNavigationState
+import app.odometrix.core.model.WearLiveActivityPayload
 import app.odometrix.core.model.TelemetryLabelFormatter
 import app.odometrix.core.model.UnitConverter
 import app.odometrix.core.model.UnitPreferences
@@ -40,6 +42,7 @@ import kotlin.math.roundToInt
 @Singleton
 class VehicleLiveUpdateManager @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val wearAuthSyncManager: WearAuthSyncManager,
 ) {
     private val notificationManager: NotificationManager =
         context.getSystemService(NotificationManager::class.java)
@@ -164,6 +167,23 @@ class VehicleLiveUpdateManager @Inject constructor(
         }
 
         notificationManager.notify(LIVE_NOTIFICATION_ID, notification)
+
+        // Sync native watch Live Activity so tapping it on Pixel Watch opens the watch app directly.
+        val socPct = status.batteryLevel?.roundToInt()?.coerceIn(0, 100)
+        wearAuthSyncManager.pushLiveActivity(
+            WearLiveActivityPayload(
+                active = true,
+                mode = if (isCharging) "charging" else "driving",
+                title = if (isCharging) "Charging ${vehicle.effectiveName}" else "Driving ${vehicle.effectiveName}",
+                subtitle = buildList {
+                    socPct?.let { add("$it%") }
+                    status.effectiveRangeMiles?.let { add(UnitConverter.formatDistance(it, units, 0)) }
+                    if (isCharging) status.chargePowerKw?.takeIf { it > 0.1 }?.let { add("${"%.1f".format(it)} kW") }
+                }.joinToString(" · "),
+                progressPct = if (isCharging) socPct else null,
+                vehicleId = vehicle.id,
+            ),
+        )
     }
 
     fun cancelLiveUpdate() {
@@ -171,6 +191,7 @@ class VehicleLiveUpdateManager @Inject constructor(
             coalescer.reset()
         }
         notificationManager.cancel(LIVE_NOTIFICATION_ID)
+        wearAuthSyncManager.pushLiveActivity(WearLiveActivityPayload(active = false))
     }
 
     private fun buildChargingNotification(
@@ -240,6 +261,7 @@ class VehicleLiveUpdateManager @Inject constructor(
                 .setStyle(style)
                 .setShortCriticalText(shortChip)
                 .setRequestPromotedOngoing(true)
+                .setLocalOnly(true)
 
             if (etaMillis != null) {
                 builder
@@ -258,6 +280,7 @@ class VehicleLiveUpdateManager @Inject constructor(
             .setContentText(body)
             .setContentIntent(contentIntent)
             .setDeleteIntent(dismissIntent)
+            .setLocalOnly(true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setProgress(100, socInt, false)
@@ -323,6 +346,7 @@ class VehicleLiveUpdateManager @Inject constructor(
                 .setStyle(style)
                 .setShortCriticalText(shortChip)
                 .setRequestPromotedOngoing(true)
+                .setLocalOnly(true)
 
             if (etaMillis != null && etaMillis > System.currentTimeMillis()) {
                 builder

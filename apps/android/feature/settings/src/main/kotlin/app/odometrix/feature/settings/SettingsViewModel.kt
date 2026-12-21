@@ -7,6 +7,8 @@ import app.odometrix.core.data.AppPreferencesRepository
 import app.odometrix.core.data.LocalAppPreferences
 import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.data.TelemetryRepository
+import app.odometrix.core.data.VehicleActionsRepository
+import app.odometrix.core.model.RivianPhoneKeyStatus
 import app.odometrix.core.model.ApiKeyRecord
 import app.odometrix.core.model.AuthIdentitiesResponse
 import app.odometrix.core.model.AuthenticationAdminSettings
@@ -80,11 +82,14 @@ data class SettingsUiState(
     val stagedMapStyle: String? = null,
     val stagedOwnershipEnabled: Boolean? = null,
     val stagedAuthAdmin: AuthenticationAdminSettings? = null,
+    val phoneKeyStatus: RivianPhoneKeyStatus? = null,
+    val phoneKeyBusy: Boolean = false,
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val telemetryRepo: TelemetryRepository,
+    private val vehicleActionsRepo: VehicleActionsRepository,
     val sessionRepo: OdometrixSessionRepository,
     val appPrefs: AppPreferencesRepository,
 ) : ViewModel() {
@@ -102,6 +107,78 @@ class SettingsViewModel @Inject constructor(
 
     fun refreshCurrentSection() {
         loadSectionData(_ui.value.selectedSection, userRefresh = true)
+    }
+
+    fun setTripGroupGapMinutes(minutes: Int) {
+        viewModelScope.launch { appPrefs.setTripGroupGapMinutes(minutes) }
+    }
+
+    fun loadPhoneKeyStatus(vehicleId: String) {
+        viewModelScope.launch {
+            val status = vehicleActionsRepo.getPhoneKeyStatus(vehicleId).getOrNull()
+            _ui.update { it.copy(phoneKeyStatus = status) }
+        }
+    }
+
+    fun enrollPhoneKey(vehicleId: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(phoneKeyBusy = true, error = null, message = null) }
+            vehicleActionsRepo.enrollPhoneKey(vehicleId)
+                .onSuccess { status ->
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            phoneKeyStatus = status,
+                            message = "Phone key enrolled. Complete in-vehicle BLE pairing next.",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            error = formatPhoneKeyError(error, "Phone key enrollment failed"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun removePhoneKey(vehicleId: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(phoneKeyBusy = true, error = null, message = null) }
+            vehicleActionsRepo.deletePhoneKey(vehicleId)
+                .onSuccess {
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            phoneKeyStatus = RivianPhoneKeyStatus(
+                                vehicleId = vehicleId,
+                                enrolled = false,
+                                paired = false,
+                            ),
+                            message = "Phone key removed",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            error = formatPhoneKeyError(error, "Failed to remove phone key"),
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun formatPhoneKeyError(error: Throwable, fallback: String): String {
+        val msg = error.message.orEmpty()
+        return if (msg.contains("405") || msg.contains("404") || msg.contains("Method Not Allowed", ignoreCase = true)) {
+            "This Odometrix server doesn't have Rivian vehicle actions enabled yet. Update the server to the latest build to enroll a phone key."
+        } else {
+            msg.ifBlank { fallback }
+        }
     }
 
     fun loadSectionData(section: SettingsSection, userRefresh: Boolean = false) {

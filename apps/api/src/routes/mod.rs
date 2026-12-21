@@ -54,6 +54,7 @@ pub mod parked_energy;
 pub mod places;
 pub mod provider_connections;
 pub mod range_normalization;
+pub mod records;
 pub mod rivian_stewardship;
 pub mod schedules;
 pub mod settings;
@@ -270,6 +271,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(maintenance_jobs::router())
         .merge(vehicles::router())
         .merge(vehicle_actions::router())
+        .merge(records::router())
         .merge(battery::router())
         .merge(trips::router())
         .merge(trip_tags::router())

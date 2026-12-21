@@ -3,10 +3,13 @@ package app.odometrix.wear.sync
 import android.content.Context
 import app.odometrix.core.model.ServerProfile
 import app.odometrix.core.model.WearAuthSyncPayload
+import app.odometrix.core.model.WearRpcRequest
+import app.odometrix.core.model.WearRpcResponse
 import app.odometrix.core.network.AuthSessionStore
 import com.google.android.gms.wearable.Wearable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.tasks.await
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,9 +60,21 @@ class WearSessionSyncClient @Inject constructor(
         }
     }
 
+    suspend fun sendRpc(request: WearRpcRequest): Result<WearRpcResponse> = runCatching {
+        val nodeClient = Wearable.getNodeClient(context)
+        val messageClient = Wearable.getMessageClient(context)
+        val nodes = nodeClient.connectedNodes.await()
+        val node = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull()
+            ?: error("No connected phone found")
+        val payload = json.encodeToString(request).encodeToByteArray()
+        val bytes = messageClient.sendRequest(node.id, RPC_PATH, payload).await()
+        json.decodeFromString<WearRpcResponse>(bytes.decodeToString())
+    }
+
     companion object {
         const val AUTH_SESSION_PATH = "/odometrix/auth/session"
         const val AUTH_REQUEST_PATH = "/odometrix/auth/request"
+        const val RPC_PATH = "/odometrix/rpc"
         const val KEY_PAYLOAD_JSON = "payload_json"
     }
 }

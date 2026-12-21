@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.MaterialTheme
@@ -23,46 +25,58 @@ fun WearAuthSyncScreen(
     state: WearUiState,
     onSyncClick: () -> Unit,
 ) {
-    ScreenScaffold(timeText = { TimeText() }) {
-        Column(
+    val listState = rememberTransformingLazyColumnState()
+    ScreenScaffold(
+        scrollState = listState,
+        timeText = { TimeText() },
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 16.dp),
         ) {
-            Text(
-                text = "Odometrix",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Sign in on your phone, then sync.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            if (state.isSyncingAuth) {
-                CircularProgressIndicator()
-            } else {
-                Button(onClick = onSyncClick) {
-                    Text("Sync from phone")
+            item {
+                Text(
+                    text = "Odometrix",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            item {
+                Text(
+                    text = "Sign in on your phone, then sync.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                if (state.isSyncingAuth) {
+                    CircularProgressIndicator()
+                } else {
+                    Button(onClick = onSyncClick) {
+                        Text("Sync from phone")
+                    }
                 }
             }
             if (!state.feedbackMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = state.feedbackMessage,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.feedbackIsError) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    textAlign = TextAlign.Center,
-                )
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = state.feedbackMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.feedbackIsError) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }

@@ -73,3 +73,36 @@ data class WearAuthSyncPayload(
     val userId: String? = null,
     val defaultVehicleId: String? = null,
 )
+
+@Serializable
+data class WearRpcRequest(
+    val method: String,
+    val vehicleId: String? = null,
+    val action: String? = null,
+    val paramsJson: String? = null,
+)
+
+@Serializable
+data class WearRpcSnapshotPayload(
+    val vehicles: List<VehicleSummary> = emptyList(),
+    val selectedVehicle: VehicleSummary? = null,
+    val status: VehicleStatus? = null,
+    val capabilities: VehicleActionCapabilities? = null,
+)
+
+@Serializable
+data class WearRpcResponse(
+    val ok: Boolean,
+    val payloadJson: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class WearLiveActivityPayload(
+    val active: Boolean,
+    val mode: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val progressPct: Int? = null,
+    val vehicleId: String? = null,
+)

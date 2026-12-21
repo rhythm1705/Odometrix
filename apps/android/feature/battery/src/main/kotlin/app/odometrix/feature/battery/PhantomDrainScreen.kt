@@ -1,6 +1,7 @@
 package app.odometrix.feature.battery
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -298,12 +301,41 @@ fun LazyListScope.phantomDrainSectionItems(
 ) {
     val filtered = filterIdleDrainPeriods(ui.periods, ui.searchQuery)
 
-    val avgDrainPerHr = ui.periods.mapNotNull { it.drainPctPerHour }.takeIf { it.isNotEmpty() }?.average()
-    val avgPowerWatts = ui.periods.mapNotNull { it.avgPowerW }.takeIf { it.isNotEmpty() }?.average()
+    val totalDurationHours = ui.periods.mapNotNull { p ->
+        p.durationHours?.takeIf { it.isFinite() && it > 0.0 }
+    }.sum()
+    val avgDrainPerHr = run {
+        val weightedPeriods = ui.periods.mapNotNull { p ->
+            val h = p.durationHours?.takeIf { it.isFinite() && it > 0.0 }
+            val rate = p.drainPctPerHour
+            if (h != null && rate != null && rate.isFinite()) rate * h to h else null
+        }
+        if (weightedPeriods.isNotEmpty()) {
+            weightedPeriods.sumOf { it.first } / weightedPeriods.sumOf { it.second }
+        } else {
+            ui.periods.mapNotNull { it.drainPctPerHour }.takeIf { it.isNotEmpty() }?.average()
+        }
+    }
     val totalLostKwh = if (ui.periods.any { it.energyDrainedKwh != null }) {
         ui.periods.sumOf { it.energyDrainedKwh ?: 0.0 }
     } else null
-    val avgSleepPct = ui.periods.mapNotNull { it.sleepSharePct }.takeIf { it.isNotEmpty() }?.average()
+    val avgPowerWatts = if (totalLostKwh != null && totalDurationHours > 0.0) {
+        (totalLostKwh * 1000.0) / totalDurationHours
+    } else {
+        ui.periods.mapNotNull { it.avgPowerW }.takeIf { it.isNotEmpty() }?.average()
+    }
+    val avgSleepPct = run {
+        val weightedSleep = ui.periods.mapNotNull { p ->
+            val h = p.durationHours?.takeIf { it.isFinite() && it > 0.0 }
+            val s = p.sleepSharePct
+            if (h != null && s != null && s.isFinite()) s * h to h else null
+        }
+        if (weightedSleep.isNotEmpty()) {
+            weightedSleep.sumOf { it.first } / weightedSleep.sumOf { it.second }
+        } else {
+            ui.periods.mapNotNull { it.sleepSharePct }.takeIf { it.isNotEmpty() }?.average()
+        }
+    }
 
     if (showSectionHeader) {
         item(key = "phantom-section-header") {
@@ -691,12 +723,41 @@ fun PhantomDrainAnalyticsSheetContent(
 ) {
     val tokens = OdometrixTheme.tokens
     val haptics = rememberAppHaptics()
-    val avgDrainPerHr = ui.periods.mapNotNull { it.drainPctPerHour }.takeIf { it.isNotEmpty() }?.average()
-    val avgPowerWatts = ui.periods.mapNotNull { it.avgPowerW }.takeIf { it.isNotEmpty() }?.average()
+    val totalDurationHours = ui.periods.mapNotNull { p ->
+        p.durationHours?.takeIf { it.isFinite() && it > 0.0 }
+    }.sum()
+    val avgDrainPerHr = run {
+        val weightedPeriods = ui.periods.mapNotNull { p ->
+            val h = p.durationHours?.takeIf { it.isFinite() && it > 0.0 }
+            val rate = p.drainPctPerHour
+            if (h != null && rate != null && rate.isFinite()) rate * h to h else null
+        }
+        if (weightedPeriods.isNotEmpty()) {
+            weightedPeriods.sumOf { it.first } / weightedPeriods.sumOf { it.second }
+        } else {
+            ui.periods.mapNotNull { it.drainPctPerHour }.takeIf { it.isNotEmpty() }?.average()
+        }
+    }
     val totalLostKwh = if (ui.periods.any { it.energyDrainedKwh != null }) {
         ui.periods.sumOf { it.energyDrainedKwh ?: 0.0 }
     } else null
-    val avgSleepPct = ui.periods.mapNotNull { it.sleepSharePct }.takeIf { it.isNotEmpty() }?.average()
+    val avgPowerWatts = if (totalLostKwh != null && totalDurationHours > 0.0) {
+        (totalLostKwh * 1000.0) / totalDurationHours
+    } else {
+        ui.periods.mapNotNull { it.avgPowerW }.takeIf { it.isNotEmpty() }?.average()
+    }
+    val avgSleepPct = run {
+        val weightedSleep = ui.periods.mapNotNull { p ->
+            val h = p.durationHours?.takeIf { it.isFinite() && it > 0.0 }
+            val s = p.sleepSharePct
+            if (h != null && s != null && s.isFinite()) s * h to h else null
+        }
+        if (weightedSleep.isNotEmpty()) {
+            weightedSleep.sumOf { it.first } / weightedSleep.sumOf { it.second }
+        } else {
+            ui.periods.mapNotNull { it.sleepSharePct }.takeIf { it.isNotEmpty() }?.average()
+        }
+    }
     val drainTone = when {
         avgDrainPerHr == null -> MaterialTheme.colorScheme.onSurfaceVariant
         avgDrainPerHr <= 0.15 -> tokens.statusPositive
@@ -856,6 +917,10 @@ private fun IdleSessionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (expanded) 180f else 0f,
+                    label = "idle-period-chevron",
+                )
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -879,6 +944,14 @@ private fun IdleSessionCard(
                         maxLines = 1,
                     )
                 }
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRotation),
+                )
             }
 
             // Tap-to-expand visual SoC bar, metric strip, badges & diagnostics

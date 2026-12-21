@@ -110,7 +110,7 @@ fun WearActionsScreen(
                             isExecuting -> Text("Sending…")
                             !descriptor.available && !descriptor.unavailableReason.isNullOrBlank() ->
                                 Text(
-                                    text = "Pair phone key in app",
+                                    text = descriptor.unavailableReason?.takeIf { it.isNotBlank() } ?: "Pair phone key in app",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

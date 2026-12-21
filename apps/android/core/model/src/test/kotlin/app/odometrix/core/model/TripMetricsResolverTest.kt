@@ -10,7 +10,7 @@ class TripMetricsResolverTest {
     fun `resolveEndSoc falls back to battery samples when socEnd is zero or null`() {
         val trip = TripSummary(
             id = "t1",
-            distanceMiles = 20.0,
+            distanceMi = 20.0,
             socStart = 80.0,
             socEnd = 0.0,
             energyUsedKwh = 10.0,
@@ -28,7 +28,7 @@ class TripMetricsResolverTest {
     fun `resolveEndSoc derives from energy and pack capacity when socEnd is stale`() {
         val trip = TripSummary(
             id = "t2",
-            distanceMiles = 30.0,
+            distanceMi = 30.0,
             socStart = 80.0,
             socEnd = 80.0, // stale unchanged value
             energyWh = 13_500.0,
@@ -43,7 +43,7 @@ class TripMetricsResolverTest {
     fun `resolveEfficiencyWhMi derives efficiency from energy and distance when missing`() {
         val trip = TripSummary(
             id = "t3",
-            distanceMiles = 25.0,
+            distanceMi = 25.0,
             socStart = 80.0,
             socEnd = 70.0,
         )

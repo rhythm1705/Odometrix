@@ -1,5 +1,6 @@
 package app.odometrix.wear.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,10 +71,13 @@ fun WearVehicleHomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.clickable(onClick = onRefresh),
+                    ) {
                         CircularProgressIndicator(
                             progress = { socFraction },
-                            modifier = Modifier.size(80.dp),
+                            modifier = Modifier.size(92.dp),
                         )
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -98,21 +102,15 @@ fun WearVehicleHomeScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onRefresh) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh",
-                            )
-                        }
-                        if (state.vehicles.size > 1) {
-                            CompactButton(onClick = onSwitchVehicle) {
-                                Text("Switch")
-                            }
+                    Text(
+                        text = if (state.isLoading) "Refreshing…" else "Tap ring to refresh",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                    if (state.vehicles.size > 1) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        CompactButton(onClick = onSwitchVehicle) {
+                            Text("Switch")
                         }
                     }
                 }

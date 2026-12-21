@@ -91,6 +91,7 @@ data class HealthUiState(
     val loadedAtMs: Long = 0L,
     val loadedVehicleId: String? = null,
     val data: VehicleHealthResponse? = null,
+    val evInsights: app.odometrix.core.model.EvInsightsResponse? = null,
     val error: String? = null,
 )
 
@@ -143,6 +144,8 @@ class VehicleHealthViewModel @Inject constructor(
                     }
                 },
             )
+            runCatching { telemetryRepo.api.getEvInsights(vehicleId) }
+                .onSuccess { insights -> _ui.update { it.copy(evInsights = insights) } }
         }
     }
 }
@@ -207,6 +210,16 @@ fun LazyListScope.vehicleHealthSectionItems(
             }
         }
         return
+    }
+
+    // Live 4-Stage OTA Tracker Card (Flagged → Download → Prepare → Install)
+    ui.evInsights?.otaTracker?.let { tracker ->
+        item(key = "health-ota-tracker") {
+            app.odometrix.core.designsystem.OtaTrackerCard(
+                tracker = tracker,
+                showWhenIdle = true,
+            )
+        }
     }
 
     // Embedded Vehicle Overview hub: single collapsible Vehicle Diagnostics card (matches Stitch Vehicle.html)

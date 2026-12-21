@@ -2,6 +2,7 @@ package app.odometrix.android.wear
 
 import android.content.Context
 import app.odometrix.core.model.WearAuthSyncPayload
+import app.odometrix.core.model.WearLiveActivityPayload
 import app.odometrix.core.network.AuthSessionStore
 import app.odometrix.core.network.StoredAuthState
 import com.google.android.gms.wearable.PutDataMapRequest
@@ -79,9 +80,22 @@ class WearAuthSyncManager @Inject constructor(
         runCatching { dataClient.putDataItem(request).await() }
     }
 
+    fun pushLiveActivity(payload: WearLiveActivityPayload) {
+        scope.launch {
+            val dataClient = runCatching { Wearable.getDataClient(context) }.getOrNull() ?: return@launch
+            val encoded = json.encodeToString(payload)
+            val request = PutDataMapRequest.create(LIVE_ACTIVITY_PATH).apply {
+                dataMap.putString(KEY_PAYLOAD_JSON, encoded)
+                dataMap.putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
+            }.asPutDataRequest().setUrgent()
+            runCatching { dataClient.putDataItem(request).await() }
+        }
+    }
+
     companion object {
         const val AUTH_SESSION_PATH = "/odometrix/auth/session"
         const val AUTH_REQUEST_PATH = "/odometrix/auth/request"
+        const val LIVE_ACTIVITY_PATH = "/odometrix/live_activity"
         const val KEY_PAYLOAD_JSON = "payload_json"
         const val KEY_UPDATED_AT_MS = "updated_at_ms"
     }
