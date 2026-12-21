@@ -3,6 +3,8 @@
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -662,6 +664,76 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.odometrix.co
                 shape = RoundedCornerShape(999.dp),
             ) {
                 Text("Sign Out")
+            }
+        }
+        if (vm.isStagingEnvironment) {
+            var endpointInput by remember(session.activeServer?.baseUrl) {
+                mutableStateOf(session.activeServer?.baseUrl ?: vm.defaultStagingUrl)
+            }
+            var endpointLabel by remember(session.activeServer?.label) {
+                mutableStateOf(session.activeServer?.label.orEmpty())
+            }
+            SectionCard("Staging Backend Endpoint") {
+                Text(
+                    text = "Active: ${session.activeServer?.baseUrl ?: vm.defaultStagingUrl}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = endpointInput,
+                    onValueChange = { endpointInput = it },
+                    label = { Text("Backend URL") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = endpointLabel,
+                    onValueChange = { endpointLabel = it },
+                    label = { Text("Label (optional)") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (session.servers.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        session.servers.forEach { profile ->
+                            FilterChip(
+                                selected = endpointInput.trimEnd('/') == profile.baseUrl.trimEnd('/'),
+                                onClick = {
+                                    endpointInput = profile.baseUrl
+                                    endpointLabel = profile.label
+                                },
+                                label = { Text(profile.label.ifBlank { profile.baseUrl }) },
+                            )
+                        }
+                    }
+                }
+                ui.error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                ui.message?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.switchBackendEndpoint(endpointInput, endpointLabel) },
+                        enabled = !ui.saving && endpointInput.isNotBlank(),
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text("Test & Switch")
+                    }
+                    OutlinedButton(
+                        onClick = vm::resetBackendEndpoint,
+                        enabled = !ui.saving,
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text("Reset Default")
+                    }
+                }
             }
         }
         SectionCard("Change Password") {

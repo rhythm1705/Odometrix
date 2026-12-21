@@ -237,7 +237,10 @@ class OdometrixApiClient(
     suspend fun addVehicle(request: AddVehicleRequest): VehicleSummary =
         httpClientProvider().post("${baseUrl()}/v1/vehicles") { setBody(request) }.unwrap()
 
-    suspend fun refreshVehicleCredentials(vehicleId: String, request: RivianConnectRequest): RivianConnectResponse =
+    suspend fun refreshVehicleCredentials(
+        vehicleId: String,
+        request: RefreshVehicleCredentialsRequest = RefreshVehicleCredentialsRequest(),
+    ): RivianConnectResponse =
         httpClientProvider().put("${baseUrl()}/v1/vehicles/$vehicleId/credentials") {
             setBody(request)
         }.unwrap()

@@ -55,7 +55,7 @@ Environment variables on `Odometrix`:
 ### Client Environment Binding
 
 - **Android (`apps/android`)**: Uses the `environment` Gradle product flavor dimension (`staging` and `production`) in `apps/android/app/build.gradle.kts`.
-  - `staging` (`app.odometrix.android.staging`, app name **Odometrix Staging**) defaults to `https://odometrix-staging.up.railway.app` and can be installed side-by-side with production.
+  - `staging` (`app.odometrix.android.staging`, app name **Odometrix Staging**) defaults to `https://pi5.tailfb40bd.ts.net:8443` (with a staging-only backend endpoint switcher on Login and Settings → Account) and can be installed side-by-side with production.
   - `production` (`app.odometrix.android`, app name **Odometrix**) defaults to `https://odometrix-production.up.railway.app`.
   - On startup, `OdometrixSessionRepository` reconciles the built-in `odometrix-default` profile to the build's flavor URL and clears stale tokens if the default server URL changed.
 - **Admin Console (`apps/admin-web`)**: Served from `/admin/` by the Railway API container. On non-localhost origins, it binds directly to `window.location.origin` (ignoring stale `localStorage` overrides) and displays a `STAGING` / `PRODUCTION` badge in the login card and sidebar. On `localhost`/`127.0.0.1`, it defaults to `https://odometrix-staging.up.railway.app`.
