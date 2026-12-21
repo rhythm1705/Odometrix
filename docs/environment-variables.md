@@ -226,9 +226,5 @@ These values do not change the standard production topology.
 | `DEV_DATABASE_READY_TIMEOUT_SECONDS` | `600` | Maximum wait for TimescaleDB startup or crash recovery before `pnpm dev:stack` fails. Minimum `60`. |
 | `DEV_CARGO_BUILD_JOBS` | `4` on Windows; unused elsewhere | Maximum concurrent Cargo jobs while Windows `pnpm dev:stack` builds the API and restore supervisor. Set a positive integer to override. |
 | `COMPOSE_PROJECT_NAME` | `riviamigo` | Optional general Compose project-name override used when `DEV_COMPOSE_PROJECT_NAME` is unset. Use a unique value for deliberate checkout isolation. |
-| `VITE_ODOMETRIX_API_BASE_URL` | Current browser origin in production | Preferred frontend API base URL override. |
-| `VITE_ODOMETRIX_DEV_API_KEY` | Unset | Development-only integration key used by supported local tooling. |
-| `VITE_ODOMETRIX_RUN_LIVE_CONTRACT` | `0` | Enables explicitly requested live frontend contract tests. |
-| `VITE_API_URL` | Unset | Legacy frontend API URL compatibility override. |
-| `VITE_WS_URL` | Unset | Legacy frontend websocket URL compatibility override. |
-| `VITE_PWA_DISABLED` | Unset | Build-time escape hatch. `true` produces a web build that unregisters the installed-app service worker instead of registering it. See [Installable app and offline browsing](./frontend/pwa.md). |
+| `ODOMETRIX_ADMIN_DIST_DIR` | Unset (set in Railway image) | Directory containing the built `apps/admin-web` Trunk distribution served by `odometrix-api` at `/admin/`. |
+| `ODOMETRIX_DOCS_DIST_DIR` | Unset (set in Railway image) | Directory containing the built Docusaurus documentation site served by `odometrix-api` at `/docs/`. |

@@ -1,14 +1,13 @@
 # Odometrix product context
 
-Odometrix is a self-hosted web and mobile application for authenticated vehicle owners (EV, ICE, hybrid, PHEV, motorcycles, and e-bikes) to understand vehicle telemetry, trips, charging/refueling, efficiency, health, and custom dashboards.
+Odometrix is a self-hosted telemetry platform with a native Android app (`apps/android`) for vehicle owners (EV, ICE, hybrid, PHEV, motorcycles, and e-bikes) and a Rust/Leptos WebAssembly Admin Console (`apps/admin-web`) for operators and administrators, backed by a Rust/Axum API (`apps/api`).
 
 ## Product priorities
 
 - Dense operational information should remain calm, legible, and usable on desktop and mobile.
-- Account-owned preferences follow the signed-in user across browsers and never rely on browser storage as authority.
-- Shared seams own behavior across routes, dashboards, renderers, editors, and brand surfaces.
-- Saved charts, bundled renderer ownership, dashboard geometry, favorites, and existing account behavior remain backward-compatible.
-- Accessibility includes keyboard operation, focus management, contrast, forced-colors support, and usable 200% zoom layouts.
+- Account-owned preferences follow the signed-in user across devices.
+- Shared seams own behavior across API routes, Android screens, Admin Console pages, and brand surfaces.
+- Accessibility includes keyboard operation, focus management, contrast, and usable mobile layouts.
 
 ## Theme system constraints
 

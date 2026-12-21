@@ -1,4 +1,4 @@
-@import '@odometrix/ui/tokens/globals.css';
+@import './tokens.css';
 
 :root {
   /* Accent used for text: --rm-accent fails WCAG contrast on light surfaces. */

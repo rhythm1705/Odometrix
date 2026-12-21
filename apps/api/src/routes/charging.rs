@@ -62,6 +62,196 @@ pub fn router() -> Router<AppState> {
             patch(update_network_preference),
         )
         .route("/vehicles/{vehicle_id}/costs", get(get_summary_path))
+        .route("/charging/{id}/diagnostics", get(get_session_diagnostics))
+        .route("/charging/currency-summary", get(get_currency_summary))
+        .route(
+            "/vehicles/{vehicle_id}/free-ran",
+            patch(update_free_ran_expiry),
+        )
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct SlowdownSpanRow {
+    started_at: DateTime<Utc>,
+    ended_at: Option<DateTime<Utc>>,
+    reason: String,
+    power_kw: Option<f64>,
+    soc_pct: Option<f64>,
+    pack_temp_max_c: Option<f64>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct SessionEnergyRow {
+    dispensed_kwh: Option<f64>,
+    delivered_kwh: Option<f64>,
+    cable_loss_pct: Option<f64>,
+    kwh_added: Option<f64>,
+    currency: String,
+    cost_confirmed: bool,
+    cost_usd: Option<f64>,
+    charger_type: Option<String>,
+}
+
+async fn get_session_diagnostics(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(p): Query<VehicleParam>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let vid = p
+        .vehicle_id
+        .ok_or(AppError::Validation("vehicle_id required".into()))?;
+    require_vehicle_access(&auth, vid)?;
+    require_vehicle_read_access(&state.pool, &auth, vid).await?;
+
+    let slowdown_bands = sqlx::query_as::<_, SlowdownSpanRow>(
+        r#"SELECT started_at, ended_at, reason, power_kw, soc_pct, pack_temp_max_c
+           FROM timeseries.charge_slowdown_spans
+           WHERE vehicle_id = $1 AND session_id = $2
+           ORDER BY started_at ASC"#,
+    )
+    .bind(vid)
+    .bind(id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let energy = sqlx::query_as::<_, SessionEnergyRow>(
+        r#"SELECT dispensed_kwh, delivered_kwh, cable_loss_pct, kwh_added,
+                  COALESCE(currency, 'USD') AS currency,
+                  COALESCE(cost_confirmed, FALSE) AS cost_confirmed,
+                  cost_usd, charger_type
+           FROM odometrix.charge_sessions
+           WHERE id = $1 AND vehicle_id = $2"#,
+    )
+    .bind(id)
+    .bind(vid)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let (energy_breakdown, missing_cost) = if let Some(ref e) = energy {
+        let delivered = e.delivered_kwh.or(e.kwh_added);
+        let dispensed = e.dispensed_kwh;
+        let loss_kwh = match (dispensed, delivered) {
+            (Some(disp), Some(del)) if disp >= del => Some(disp - del),
+            _ => None,
+        };
+        let loss_pct = e.cable_loss_pct.or_else(|| match (dispensed, loss_kwh) {
+            (Some(disp), Some(loss)) if disp > 0.0 => Some((loss / disp) * 100.0),
+            _ => None,
+        });
+        let is_dcfc = e
+            .charger_type
+            .as_deref()
+            .is_some_and(|t| t.to_ascii_lowercase().contains("dc"));
+        let missing = is_dcfc && e.cost_usd.is_none() && !e.cost_confirmed;
+        (
+            serde_json::json!({
+                "dispensed_kwh": dispensed,
+                "delivered_kwh": delivered,
+                "cable_loss_kwh": loss_kwh,
+                "cable_loss_pct": loss_pct,
+                "currency": e.currency,
+                "cost_confirmed": e.cost_confirmed,
+            }),
+            missing,
+        )
+    } else {
+        (serde_json::Value::Null, false)
+    };
+
+    Ok(Json(serde_json::json!({
+        "session_id": id,
+        "slowdown_bands": slowdown_bands,
+        "energy_breakdown": energy_breakdown,
+        "missing_cost": missing_cost,
+    })))
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+struct CurrencyTotalRow {
+    currency: String,
+    total: f64,
+    session_count: i64,
+}
+
+async fn get_currency_summary(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(p): Query<VehicleParam>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let vid = p
+        .vehicle_id
+        .ok_or(AppError::Validation("vehicle_id required".into()))?;
+    require_vehicle_access(&auth, vid)?;
+    require_vehicle_read_access(&state.pool, &auth, vid).await?;
+
+    let totals = sqlx::query_as::<_, CurrencyTotalRow>(
+        r#"SELECT COALESCE(currency, 'USD') AS currency,
+                  COALESCE(SUM(cost_usd), 0.0)::double precision AS total,
+                  COUNT(*)::bigint AS session_count
+           FROM odometrix.charge_sessions
+           WHERE vehicle_id = $1 AND cost_usd IS NOT NULL
+           GROUP BY COALESCE(currency, 'USD')
+           ORDER BY currency ASC"#,
+    )
+    .bind(vid)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let free_ran_expires_at: Option<DateTime<Utc>> =
+        sqlx::query_scalar("SELECT free_ran_expires_at FROM odometrix.vehicles WHERE id = $1")
+            .bind(vid)
+            .fetch_optional(&state.pool)
+            .await?
+            .flatten();
+    let free_ran_active = free_ran_expires_at.is_some_and(|exp| exp > Utc::now());
+
+    let unconfirmed_dcfc_count: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*)::bigint
+           FROM odometrix.charge_sessions
+           WHERE vehicle_id = $1
+             AND COALESCE(charger_type, '') ILIKE '%dc%'
+             AND cost_usd IS NULL
+             AND COALESCE(cost_confirmed, FALSE) = FALSE"#,
+    )
+    .bind(vid)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(serde_json::json!({
+        "vehicle_id": vid,
+        "totals_by_currency": totals,
+        "unconfirmed_dcfc_count": unconfirmed_dcfc_count,
+        "free_ran_expires_at": free_ran_expires_at,
+        "free_ran_active": free_ran_active,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+struct FreeRanUpdatePayload {
+    free_ran_expires_at: Option<DateTime<Utc>>,
+}
+
+async fn update_free_ran_expiry(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(vehicle_id): Path<Uuid>,
+    Json(body): Json<FreeRanUpdatePayload>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_vehicle_access(&auth, vehicle_id)?;
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+
+    sqlx::query("UPDATE odometrix.vehicles SET free_ran_expires_at = $2 WHERE id = $1")
+        .bind(vehicle_id)
+        .bind(body.free_ran_expires_at)
+        .execute(&state.pool)
+        .await?;
+
+    Ok(Json(serde_json::json!({
+        "vehicle_id": vehicle_id,
+        "free_ran_expires_at": body.free_ran_expires_at,
+        "free_ran_active": body.free_ran_expires_at.is_some_and(|exp| exp > Utc::now()),
+    })))
 }
 #[derive(Deserialize)]
 struct SessionListParams {
@@ -87,6 +277,8 @@ struct SessionLocationUpdate {
     location_mode: Option<LocationOverrideMode>,
     cost_mode: Option<CostOverrideMode>,
     cost_usd: Option<f64>,
+    #[serde(default)]
+    network_vendor: PatchField<String>,
 }
 /// Distinguishes an omitted patch field from JSON `null`; this is required to
 /// preserve `{ "place_id": null }` behavior while allowing a cost-only patch.
@@ -694,6 +886,35 @@ async fn update_charge_session(
         .await?;
     }
 
+    match &payload.network_vendor {
+        PatchField::Absent => {}
+        PatchField::Null => {
+            sqlx::query(
+                "UPDATE odometrix.charge_sessions SET network_vendor=NULL WHERE id=$1 AND vehicle_id=$2",
+            )
+            .bind(session_id)
+            .bind(vehicle_id)
+            .execute(pool)
+            .await?;
+        }
+        PatchField::Value(vendor) => {
+            let trimmed = vendor.trim();
+            let value = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            };
+            sqlx::query(
+                "UPDATE odometrix.charge_sessions SET network_vendor=$3 WHERE id=$1 AND vehicle_id=$2",
+            )
+            .bind(session_id)
+            .bind(vehicle_id)
+            .bind(value)
+            .execute(pool)
+            .await?;
+        }
+    }
+
     match updated_session_id {
         Some(_) => {
             let recomputed = recompute_charge_session_cost(pool, session_id).await?;
@@ -952,7 +1173,7 @@ async fn list_sessions_response(
         .execute(&mut *tx)
         .await?;
 
-    let rows = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(format!(
+    let mut rows = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(format!(
         "SELECT cs.id, cs.started_at, \
             TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM odometrix.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local, \
             cs.ended_at, cs.location_lat, cs.location_lng, \
@@ -993,6 +1214,12 @@ async fn list_sessions_response(
         .bind(p.session_day_local.clone())
         .fetch_all(&mut *tx)
         .await?;
+    for row in &mut rows {
+        row.location_name = row
+            .location_name
+            .take()
+            .map(|n| crate::services::address_label::clean_location_label(&n));
+    }
 
     let total: i64 = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM odometrix.charge_sessions cs \
@@ -1393,7 +1620,13 @@ async fn get_summary_response(
                 END AS network_vendor,
                 COUNT(*) AS session_count,
                 SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)) AS energy_kwh,
-                SUM(cost_usd) AS cost_usd,
+                SUM(
+                    CASE
+                        WHEN cost_override_mode = 'free' THEN 0.0
+                        WHEN cost_override_mode = 'manual' THEN COALESCE(cost_override_usd, cost_usd, 0.0)
+                        ELSE COALESCE(cost_usd, 0.0)
+                    END
+                ) AS cost_usd,
                 COUNT(*) FILTER (WHERE is_free_session) AS free_sessions
          FROM odometrix.charge_sessions
          WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
@@ -1403,7 +1636,7 @@ async fn get_summary_response(
                OR charger_type IN ('ac', 'ac_l2')
            )
          GROUP BY 1
-         ORDER BY energy_kwh DESC NULLS LAST",
+         ORDER BY cost_usd DESC NULLS LAST, energy_kwh DESC NULLS LAST",
     )
     .bind(vehicle_id)
     .bind(from)

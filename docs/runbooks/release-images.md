@@ -5,9 +5,9 @@ This runbook describes Odometrix's container images and local/CI verification wo
 ## Active container images
 
 - **Unified self-hosted app image (`compose/Dockerfile`):** Packages the Rust API (`riviamigo-api` and `riviamigo-restore-agent`), built web frontend, nginx reverse proxy, and backup/restore tooling on `postgres:18.7-trixie`. `compose/docker-compose.yml` defaults to `${ODOMETRIX_IMAGE:-${ODOMETRIX_IMAGE_REGISTRY:-ghcr.io/rhythm1705}/odometrix:${IMAGE_TAG:-latest}}`.
-- **Railway API image (`apps/api/Dockerfile.railway`):** Configured by `railway.toml` for deploying the API against managed Railway PostgreSQL 18 and Redis without TimescaleDB.
+- **Railway / Staging API image (`apps/api/Dockerfile.railway`):** Configured by `railway.toml` for deploying the API against managed Railway PostgreSQL 18 and Redis without TimescaleDB. Supports both `linux/amd64` (Railway `production`) and `linux/arm64` (Raspberry Pi `staging`).
 
-`.github/workflows/` does not currently contain automated release-promotion or Raspberry Pi `linux/arm64` image publishing workflows. Self-hosters who want to build from source on `linux/amd64` or `linux/arm64` can use `compose/docker-compose.build.yml` (`compose/Dockerfile`).
+`.github/workflows/build-staging-image.yml` builds and publishes the `linux/arm64` staging image to `ghcr.io/rhythm1705/odometrix-staging:latest` (and `:sha-<sha>`) on pushes to `main` and manual `workflow_dispatch`. On the Raspberry Pi staging stack, update with `docker compose -f docker-compose.staging.yml --env-file .env.staging pull && docker compose -f docker-compose.staging.yml --env-file .env.staging up -d`. Self-hosters who want to build the unified TimescaleDB image from source on `linux/amd64` or `linux/arm64` can use `compose/docker-compose.build.yml` (`compose/Dockerfile`).
 
 ## Local and CI image verification
 

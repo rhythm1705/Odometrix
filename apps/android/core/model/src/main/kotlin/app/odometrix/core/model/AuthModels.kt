@@ -214,6 +214,16 @@ data class ServerProfile(
 )
 
 @Serializable
+data class SavedAccountSummary(
+    val id: String,
+    val serverId: String,
+    val userId: String,
+    val email: String,
+    val role: String = "user",
+    val lastUsedEpochMs: Long = 0L,
+)
+
+@Serializable
 data class DynamicJsonWrapper(
     val data: JsonElement? = null,
 )

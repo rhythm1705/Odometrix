@@ -274,6 +274,24 @@ const VEHICLE_STATE_FIELDS: &[VehicleStateField] = &[
     VehicleStateField::optional("otaStatus", "otaStatus { timeStamp value }"),
     VehicleStateField::optional("otaCurrentStatus", "otaCurrentStatus { timeStamp value }"),
     VehicleStateField::optional(
+        "otaDownloadProgress",
+        "otaDownloadProgress { timeStamp value }",
+    ),
+    VehicleStateField::optional(
+        "otaInstallProgress",
+        "otaInstallProgress { timeStamp value }",
+    ),
+    VehicleStateField::optional("otaInstallReady", "otaInstallReady { timeStamp value }"),
+    VehicleStateField::optional("otaInstallTime", "otaInstallTime { timeStamp value }"),
+    VehicleStateField::optional(
+        "otaInstallDuration",
+        "otaInstallDuration { timeStamp value }",
+    ),
+    VehicleStateField::optional("otaInstallType", "otaInstallType { timeStamp value }"),
+    VehicleStateField::optional("activeDriverName", "activeDriverName { timeStamp value }"),
+    VehicleStateField::optional("trailerStatus", "trailerStatus { timeStamp value }"),
+    VehicleStateField::optional("campModeStatus", "campModeStatus { timeStamp value }"),
+    VehicleStateField::optional(
         "cabinClimateInteriorTemperature",
         "cabinClimateInteriorTemperature { timeStamp value }",
     ),

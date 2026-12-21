@@ -24,28 +24,27 @@ RUN touch src/lib.rs src/main.rs \
     && cargo build --profile container --bin odometrix-api
 
 FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS admin-web-builder
+ARG TARGETARCH
 WORKDIR /build/apps/admin-web
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates tar gzip \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add wasm32-unknown-unknown \
-    && curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz \
+    && case "${TARGETARCH:-amd64}" in \
+         amd64) TRUNK_ARCH="x86_64-unknown-linux-gnu" ;; \
+         arm64) TRUNK_ARCH="aarch64-unknown-linux-gnu" ;; \
+         *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-${TRUNK_ARCH}.tar.gz" \
        | tar -xz -C /usr/local/bin
 COPY apps/admin-web/ ./
 RUN trunk build --release --public-url /admin/
 
-FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-builder
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS docs-builder
 RUN npm install --global pnpm@12.26.0
 WORKDIR /build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/web/package.json apps/web/
 COPY apps/docs/package.json apps/docs/
-COPY packages/config/package.json packages/config/
-COPY packages/dashboards/package.json packages/dashboards/
-COPY packages/hooks/package.json packages/hooks/
-COPY packages/themes/package.json packages/themes/
-COPY packages/types/package.json packages/types/
-COPY packages/ui/package.json packages/ui/
 RUN pnpm config set allowUnusedPatches true --location project \
     && pnpm install --frozen-lockfile
 COPY . .
@@ -64,7 +63,7 @@ WORKDIR /app
 COPY --chown=1001:1001 --from=builder /build/apps/api/target/container/odometrix-api /usr/local/bin/odometrix-api
 COPY --chown=1001:1001 --from=builder /build/apps/api/migrations ./migrations
 COPY --chown=1001:1001 --from=admin-web-builder /build/apps/admin-web/dist ./admin-dist
-COPY --chown=1001:1001 --from=web-builder /build/apps/docs/build ./docs-dist
+COPY --chown=1001:1001 --from=docs-builder /build/apps/docs/build ./docs-dist
 
 ENV TZ=UTC \
     PORT=3001 \

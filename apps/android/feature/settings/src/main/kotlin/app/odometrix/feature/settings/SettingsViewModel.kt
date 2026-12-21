@@ -7,6 +7,8 @@ import app.odometrix.core.data.AppPreferencesRepository
 import app.odometrix.core.data.LocalAppPreferences
 import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.data.TelemetryRepository
+import app.odometrix.core.data.VehicleActionsRepository
+import app.odometrix.core.model.RivianPhoneKeyStatus
 import app.odometrix.core.model.ApiKeyRecord
 import app.odometrix.core.model.AuthIdentitiesResponse
 import app.odometrix.core.model.AuthenticationAdminSettings
@@ -80,11 +82,14 @@ data class SettingsUiState(
     val stagedMapStyle: String? = null,
     val stagedOwnershipEnabled: Boolean? = null,
     val stagedAuthAdmin: AuthenticationAdminSettings? = null,
+    val phoneKeyStatus: RivianPhoneKeyStatus? = null,
+    val phoneKeyBusy: Boolean = false,
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val telemetryRepo: TelemetryRepository,
+    private val vehicleActionsRepo: VehicleActionsRepository,
     val sessionRepo: OdometrixSessionRepository,
     val appPrefs: AppPreferencesRepository,
 ) : ViewModel() {
@@ -102,6 +107,82 @@ class SettingsViewModel @Inject constructor(
 
     fun refreshCurrentSection() {
         loadSectionData(_ui.value.selectedSection, userRefresh = true)
+    }
+
+    fun setTripGroupGapMinutes(minutes: Int) {
+        viewModelScope.launch { appPrefs.setTripGroupGapMinutes(minutes) }
+    }
+
+    fun loadPhoneKeyStatus(vehicleId: String) {
+        viewModelScope.launch {
+            val status = vehicleActionsRepo.getPhoneKeyStatus(vehicleId).getOrNull()
+            _ui.update { it.copy(phoneKeyStatus = status) }
+        }
+    }
+
+    fun clearFeedback() {
+        _ui.update { it.copy(error = null, message = null) }
+    }
+
+    fun enrollPhoneKey(vehicleId: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(phoneKeyBusy = true, error = null, message = null) }
+            vehicleActionsRepo.enrollPhoneKey(vehicleId)
+                .onSuccess { status ->
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            phoneKeyStatus = status,
+                            message = "Phone key enrolled. Finish pairing on your vehicle's touchscreen.",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            error = formatPhoneKeyError(error, "Phone key enrollment failed"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun removePhoneKey(vehicleId: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(phoneKeyBusy = true, error = null, message = null) }
+            vehicleActionsRepo.deletePhoneKey(vehicleId)
+                .onSuccess {
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            phoneKeyStatus = RivianPhoneKeyStatus(
+                                vehicleId = vehicleId,
+                                enrolled = false,
+                                paired = false,
+                            ),
+                            message = "Phone key removed",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            phoneKeyBusy = false,
+                            error = formatPhoneKeyError(error, "Failed to remove phone key"),
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun formatPhoneKeyError(error: Throwable, fallback: String): String {
+        val msg = error.message.orEmpty()
+        return if (msg.contains("405") || msg.contains("404") || msg.contains("Method Not Allowed", ignoreCase = true)) {
+            "This Odometrix server doesn't have Rivian vehicle actions enabled yet. Update the server to the latest build to enroll a phone key."
+        } else {
+            msg.ifBlank { fallback }
+        }
     }
 
     fun loadSectionData(section: SettingsSection, userRefresh: Boolean = false) {
@@ -252,6 +333,53 @@ class SettingsViewModel @Inject constructor(
         runCatching { telemetryRepo.api.createCustomTheme(name, base) }
             .onSuccess { created -> onCreated(created.id) }
             .onFailure { e -> _ui.update { it.copy(error = e.message) } }
+    }
+
+    val isStagingEnvironment: Boolean
+        get() = sessionRepo.envConfig.isStaging
+
+    val defaultStagingUrl: String
+        get() = sessionRepo.envConfig.defaultServerUrl
+
+    fun switchBackendEndpoint(rawUrl: String, label: String = "") = viewModelScope.launch {
+        _ui.update { it.copy(saving = true, error = null, message = null) }
+        sessionRepo.switchServerEndpoint(rawUrl, label)
+            .onSuccess { profile ->
+                _ui.update { it.copy(saving = false, message = "Switched to ${profile.baseUrl}") }
+            }
+            .onFailure { e ->
+                _ui.update { it.copy(saving = false, error = e.message ?: "Failed to connect to endpoint") }
+            }
+    }
+
+    fun resetBackendEndpoint() = viewModelScope.launch {
+        _ui.update { it.copy(saving = true, error = null, message = null) }
+        sessionRepo.resetToDefaultEndpoint()
+            .onSuccess { profile ->
+                _ui.update { it.copy(saving = false, message = "Reset to ${profile.baseUrl}") }
+            }
+            .onFailure { e ->
+                _ui.update { it.copy(saving = false, error = e.message ?: "Failed to reset endpoint") }
+            }
+    }
+
+    fun switchAccount(accountId: String) = viewModelScope.launch {
+        _ui.update { it.copy(saving = true, error = null, message = null) }
+        val ok = sessionRepo.switchAccount(accountId)
+        _ui.update {
+            it.copy(
+                saving = false,
+                error = if (ok) null else "Saved account not found",
+            )
+        }
+    }
+
+    fun addAccount() = viewModelScope.launch {
+        sessionRepo.beginAddAccount()
+    }
+
+    fun removeSavedAccount(accountId: String) = viewModelScope.launch {
+        sessionRepo.removeSavedAccount(accountId)
     }
 
     fun signOut() = viewModelScope.launch { sessionRepo.signOut() }

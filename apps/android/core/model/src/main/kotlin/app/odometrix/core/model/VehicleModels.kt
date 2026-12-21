@@ -543,6 +543,11 @@ data class RivianConnectOtpRequest(
 )
 
 @Serializable
+data class RefreshVehicleCredentialsRequest(
+    @SerialName("rivian_vehicle_id") val rivianVehicleId: String? = null,
+)
+
+@Serializable
 data class RivianDiscoveredVehicle(
     val id: String = "",
     @SerialName("rivian_vehicle_id") val rivianVehicleIdLegacy: String? = null,

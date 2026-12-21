@@ -27,7 +27,11 @@ pub fn router() -> Router<AppState> {
             "/trips/tire-pressure-timeline",
             get(get_tire_pressure_timeline),
         )
-        .route("/trips/{id}", get(get_trip))
+        .route(
+            "/trips/{id}",
+            get(get_trip).patch(update_trip).delete(delete_trip),
+        )
+        .route("/trips/{id}/gaps", get(get_trip_gaps))
         .route("/trips/{id}/detail", get(get_trip_detail))
         .route("/trips/{id}/track", get(get_track))
         .route("/trips/{id}/speed", get(get_speed_profile))
@@ -39,6 +43,123 @@ pub fn router() -> Router<AppState> {
             "/vehicles/{vehicle_id}/drives/{id}/power",
             get(get_power_profile_path),
         )
+        .route("/vehicles/{vehicle_id}/trip-gaps", get(get_trip_gaps))
+}
+
+#[derive(Debug, Deserialize)]
+struct TripUpdatePayload {
+    notes: Option<String>,
+    place_override: Option<String>,
+    drive_mode: Option<String>,
+    trailer_active: Option<bool>,
+    wheel_tire_config: Option<String>,
+}
+
+async fn update_trip(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TripUpdatePayload>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let vehicle_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT vehicle_id FROM odometrix.trips WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let vehicle_id = vehicle_id.ok_or(AppError::NotFound)?;
+    require_vehicle_access(&auth, vehicle_id)?;
+    crate::db::vehicles::require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+
+    sqlx::query(
+        r#"UPDATE odometrix.trips
+           SET notes = COALESCE($2, notes),
+               place_override = COALESCE($3, place_override),
+               drive_mode = COALESCE($4, drive_mode),
+               trailer_active = COALESCE($5, trailer_active),
+               wheel_tire_config = COALESCE($6, wheel_tire_config)
+           WHERE id = $1 AND vehicle_id = $7 AND deleted_at IS NULL"#,
+    )
+    .bind(id)
+    .bind(body.notes)
+    .bind(body.place_override)
+    .bind(body.drive_mode)
+    .bind(body.trailer_active)
+    .bind(body.wheel_tire_config)
+    .bind(vehicle_id)
+    .execute(&state.pool)
+    .await?;
+
+    Ok(Json(serde_json::json!({ "id": id, "updated": true })))
+}
+
+async fn delete_trip(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let vehicle_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT vehicle_id FROM odometrix.trips WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let vehicle_id = vehicle_id.ok_or(AppError::NotFound)?;
+    require_vehicle_access(&auth, vehicle_id)?;
+    crate::db::vehicles::require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+
+    sqlx::query("UPDATE odometrix.trips SET deleted_at = now() WHERE id = $1 AND vehicle_id = $2")
+        .bind(id)
+        .bind(vehicle_id)
+        .execute(&state.pool)
+        .await?;
+
+    Ok(Json(serde_json::json!({ "id": id, "deleted": true })))
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct TripGapQueryRow {
+    id: Uuid,
+    started_at: DateTime<Utc>,
+    ended_at: DateTime<Utc>,
+    odometer_start_mi: Option<f64>,
+    odometer_end_mi: Option<f64>,
+}
+
+async fn get_trip_gaps(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(vehicle_id): Path<Uuid>,
+) -> Result<Json<Vec<crate::services::trip_metrics::OdometerGap>>, AppError> {
+    require_vehicle_access(&auth, vehicle_id)?;
+    require_vehicle_read_access(&state.pool, &auth, vehicle_id).await?;
+
+    let rows = sqlx::query_as::<_, TripGapQueryRow>(
+        r#"SELECT id, started_at, ended_at,
+                  odometer_start_mi::double precision AS odometer_start_mi,
+                  odometer_end_mi::double precision AS odometer_end_mi
+           FROM odometrix.trips
+           WHERE vehicle_id = $1 AND deleted_at IS NULL
+           ORDER BY started_at ASC
+           LIMIT 500"#,
+    )
+    .bind(vehicle_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let spans: Vec<_> = rows
+        .into_iter()
+        .map(|r| crate::services::trip_metrics::TripOdometerSpan {
+            id: r.id,
+            started_at: r.started_at,
+            ended_at: r.ended_at,
+            odometer_start_mi: r.odometer_start_mi,
+            odometer_end_mi: r.odometer_end_mi,
+        })
+        .collect();
+    Ok(Json(crate::services::trip_metrics::detect_odometer_gaps(
+        &spans, 1.5,
+    )))
 }
 
 #[derive(Deserialize)]
@@ -667,7 +788,7 @@ async fn list_trips(
         trip_search_predicate(6),
         sql_predicate("t", 8, 9, 10),
     );
-    let rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
+    let mut rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
         .bind(vid)
         .bind(from)
         .bind(to)
@@ -680,6 +801,16 @@ async fn list_trips(
         .bind(tag_filter.untagged)
         .fetch_all(&mut *tx)
         .await?;
+    for row in &mut rows {
+        row.start_place = row
+            .start_place
+            .take()
+            .map(|p| crate::services::address_label::clean_location_label(&p));
+        row.end_place = row
+            .end_place
+            .take()
+            .map(|p| crate::services::address_label::clean_location_label(&p));
+    }
 
     let total_sql = format!(
         "SELECT COUNT(*) \

@@ -43,6 +43,7 @@ data class VehicleWidgetSnapshot(
     val cabinTempLabel: String = "—",
     val climateLabel: String = "Climate off",
     val openClosuresAlert: String = "All Closed",
+    val vehicleArtworkPath: String = "",
 )
 
 object WidgetPrefKeys {
@@ -77,6 +78,7 @@ object WidgetPrefKeys {
     val CABIN_TEMP_LABEL = stringPreferencesKey("w_cabin_temp_label")
     val CLIMATE_LABEL = stringPreferencesKey("w_climate_label")
     val OPEN_CLOSURES_ALERT = stringPreferencesKey("w_open_closures_alert")
+    val VEHICLE_ARTWORK_PATH = stringPreferencesKey("w_vehicle_artwork_path")
 
     fun fromPreferences(prefs: Preferences): VehicleWidgetSnapshot = VehicleWidgetSnapshot(
         vehicleName = prefs[VEHICLE_NAME] ?: "Odometrix",
@@ -114,6 +116,7 @@ object WidgetPrefKeys {
         cabinTempLabel = prefs[CABIN_TEMP_LABEL] ?: "—",
         climateLabel = prefs[CLIMATE_LABEL] ?: "Climate off",
         openClosuresAlert = prefs[OPEN_CLOSURES_ALERT] ?: "All Closed",
+        vehicleArtworkPath = prefs[VEHICLE_ARTWORK_PATH] ?: "",
     )
 }
 
@@ -154,6 +157,7 @@ object WidgetSnapshotStore {
             .putString("cabinTempLabel", snapshot.cabinTempLabel)
             .putString("climateLabel", snapshot.climateLabel)
             .putString("openClosuresAlert", snapshot.openClosuresAlert)
+            .putString("vehicleArtworkPath", snapshot.vehicleArtworkPath)
             .apply()
     }
 
@@ -196,6 +200,7 @@ object WidgetSnapshotStore {
             cabinTempLabel = sp.getString("cabinTempLabel", "—") ?: "—",
             climateLabel = sp.getString("climateLabel", "Climate off") ?: "Climate off",
             openClosuresAlert = sp.getString("openClosuresAlert", "All Closed") ?: "All Closed",
+            vehicleArtworkPath = sp.getString("vehicleArtworkPath", "") ?: "",
         )
     }
 }

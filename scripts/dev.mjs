@@ -8,7 +8,7 @@ import { resolveBuildVersionFromGit } from './resolve-build-version.mjs';
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(scriptDir, '..');
 const apiDir = resolve(rootDir, 'apps/api');
-const webDir = resolve(rootDir, 'apps/web');
+const webDir = resolve(rootDir, 'apps/admin-web');
 const composeFile = resolve(rootDir, 'compose/docker-compose.dev.yml');
 const devRestoreAgentKeyFile = resolve(rootDir, 'data/dev-restore-agent-key');
 const devRestoreMarkerFile = resolve(rootDir, 'data/dev-restore-in-progress');
@@ -34,7 +34,7 @@ function parsePositiveInteger(value, fallback) {
 
 const requestedPorts = {
   api: parsePort(process.env.DEV_API_PORT, 3001),
-  web: parsePort(process.env.DEV_WEB_PORT, 5173),
+  web: parsePort(process.env.DEV_ADMIN_PORT ?? process.env.DEV_WEB_PORT, 8081),
   postgres: parsePort(process.env.DEV_POSTGRES_PORT, 5432),
   redis: parsePort(process.env.DEV_REDIS_PORT, 6379),
   garageApi: parsePort(process.env.DEV_GARAGE_PORT, 3900),
@@ -1077,29 +1077,20 @@ async function superviseApi(api) {
 }
 
 async function startWeb() {
-  log('Starting web dev server...');
-  const viteBin = resolve(webDir, 'node_modules/.bin', isWindows ? 'vite.cmd' : 'vite');
-  const web = spawnProcess(viteBin, ['--port', String(ports.web)], {
+  log('Starting Admin Console dev server (trunk serve)...');
+  const admin = spawnProcess('trunk', ['serve', '--port', String(ports.web), '--no-autoreload'], {
     cwd: webDir,
-    env: {
-      // Route websocket traffic directly to the API in dev so refresh/reconnect
-      // churn does not flow through Vite's ws proxy error path.
-      VITE_WS_URL: process.env.VITE_WS_URL ?? `http://localhost:${ports.api}`,
-      VITE_API_URL: process.env.VITE_API_URL ?? `http://localhost:${ports.api}`,
-      VITE_ODOMETRIX_API_BASE_URL: process.env.VITE_ODOMETRIX_API_BASE_URL ?? `http://localhost:${ports.api}`,
-      VITE_RESTORE_AGENT_URL: `http://127.0.0.1:${ports.restoreAgent}`,
-    },
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: isWindows,
   });
 
-  web.stdout?.on('data', (chunk) => process.stdout.write(chunk));
-  web.stderr?.on('data', (chunk) => process.stderr.write(chunk));
+  admin.stdout?.on('data', (chunk) => process.stdout.write(chunk));
+  admin.stderr?.on('data', (chunk) => process.stderr.write(chunk));
 
-  const webUrl = await waitForViteUrl(web);
-  await waitForHttp(webUrl, web, 'web dev server');
-  log(`Web dev server is responding at ${webUrl}`);
-  return { child: web, url: webUrl };
+  const adminUrl = `http://127.0.0.1:${ports.web}`;
+  await waitForHttp(adminUrl, admin, 'admin console dev server');
+  log(`Admin Console dev server is responding at ${adminUrl}`);
+  return { child: admin, url: adminUrl };
 }
 
 async function shutdown(code = 0) {
@@ -1128,9 +1119,9 @@ async function main() {
   await installDependencies();
   await allocateRuntimePorts();
   await startInfrastructure();
-log('Starting local dev servers...');
-  log(`   API:  ${urls.apiHealth.replace('/health', '')}`);
-  log(`   Web:  ${urls.web} (will advance if blocked)`);
+  log('Starting local dev servers...');
+  log(`   API:           ${urls.apiHealth.replace('/health', '')}`);
+  log(`   Admin Console: ${urls.web} (will advance if blocked)`);
   log('');
 
   const api = await startApi();

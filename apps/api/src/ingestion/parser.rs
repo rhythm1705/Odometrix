@@ -164,6 +164,31 @@ pub fn parse_ws_message(raw: &str, vehicle_id: Uuid) -> Result<Option<TelemetryE
         ota_available_version: extract_ota_available_version(state),
         ota_status: extract_str(state, "/otaStatus/value").map(String::from),
         ota_current_status: extract_str(state, "/otaCurrentStatus/value").map(String::from),
+        ota_download_progress: extract_f64(state, "/otaDownloadProgress/value"),
+        ota_install_progress: extract_f64(state, "/otaInstallProgress/value"),
+        ota_install_ready: extract_str(state, "/otaInstallReady/value").map(String::from),
+        ota_install_time: extract_str(state, "/otaInstallTime/value").map(String::from),
+        ota_install_duration: extract_i32(state, "/otaInstallDuration/value"),
+        ota_install_type: extract_str(state, "/otaInstallType/value").map(String::from),
+        pack_temp_min_c: None,
+        pack_temp_max_c: None,
+        camping_active: extract_bool(state, "/campModeStatus/value").or_else(|| {
+            extract_str(state, "/campModeStatus/value")
+                .map(|s| matches!(s.to_lowercase().as_str(), "on" | "active" | "camp" | "true"))
+        }),
+        trailer_connected: extract_bool(state, "/trailerStatus/value").or_else(|| {
+            extract_str(state, "/trailerStatus/value").map(|s| {
+                matches!(
+                    s.to_lowercase().as_str(),
+                    "connected" | "attached" | "on" | "true"
+                )
+            })
+        }),
+        active_driver_name: extract_str(state, "/activeDriverName/value")
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from),
+        charge_slowdown_reason: None,
+        wheel_tire_config: None,
 
         hv_thermal_event: extract_str(state, "/batteryHvThermalEvent/value").map(String::from),
         twelve_volt_health: extract_str(state, "/twelveVoltBatteryHealth/value").map(String::from),

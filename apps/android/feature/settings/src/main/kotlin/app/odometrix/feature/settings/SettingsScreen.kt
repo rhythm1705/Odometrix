@@ -3,6 +3,8 @@
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -221,6 +223,18 @@ fun SettingsScreen(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = {
+                val snackState = remember { androidx.compose.material3.SnackbarHostState() }
+                LaunchedEffect(ui.error, ui.message) {
+                    val msg = ui.error?.takeIf { it.isNotBlank() }
+                        ?: ui.message?.takeIf { it.isNotBlank() }
+                    if (msg != null) {
+                        snackState.showSnackbar(msg)
+                        viewModel.clearFeedback()
+                    }
+                }
+                app.odometrix.core.designsystem.ExpressiveSnackbarHost(snackState)
+            },
             topBar = {
                 TopAppBar(
                     modifier = Modifier.riviamigoHazeBar(
@@ -263,7 +277,7 @@ fun SettingsScreen(
                     UnsavedChangesBar(
                         visible = ui.dirty,
                         saving = ui.saving,
-                        errorMessage = ui.error,
+                        errorMessage = null,
                         onSave = viewModel::saveStagedDraft,
                         onDiscard = viewModel::discardStagedDraft,
                     )
@@ -376,49 +390,6 @@ fun SettingsScreen(
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                     modifier = Modifier.padding(bottom = 4.dp),
                                                 )
-                                            }
-                                        }
-                                        ui.message?.let { msg ->
-                                            item(key = "msg", contentType = "settings-banner") {
-                                                Surface(
-                                                    shape = MaterialTheme.shapes.medium,
-                                                    color = tokens.statusPositive.copy(alpha = 0.14f),
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(12.dp),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = tokens.statusPositive, modifier = Modifier.size(18.dp))
-                                                        Text(msg, color = tokens.statusPositive, style = MaterialTheme.typography.bodySmall)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        ui.error?.let { err ->
-                                            item(key = "err", contentType = "settings-banner") {
-                                                Surface(
-                                                    shape = MaterialTheme.shapes.medium,
-                                                    color = MaterialTheme.colorScheme.errorContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(12.dp),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Rounded.Error,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                        Text(err, style = MaterialTheme.typography.bodySmall)
-                                                    }
-                                                }
                                             }
                                         }
 
@@ -662,6 +633,142 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.odometrix.co
                 shape = RoundedCornerShape(999.dp),
             ) {
                 Text("Sign Out")
+            }
+        }
+        SectionCard("Accounts") {
+            if (session.savedAccounts.isEmpty()) {
+                Text(
+                    "Sign in with another account to switch between them without retyping credentials.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                session.savedAccounts.forEach { acct ->
+                    val isActive = acct.id == session.activeAccountId
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (isActive) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(acct.email, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                Text(
+                                    text = if (isActive) "Active · ${acct.role.humanizeTelemetry()}" else acct.role.humanizeTelemetry(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (!isActive) {
+                                TextButton(
+                                    onClick = { vm.switchAccount(acct.id) },
+                                    enabled = !ui.saving,
+                                ) {
+                                    Text("Switch")
+                                }
+                                IconButton(
+                                    onClick = { vm.removeSavedAccount(acct.id) },
+                                    enabled = !ui.saving,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Remove saved account",
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = vm::addAccount,
+                enabled = !ui.saving,
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Icon(Icons.Rounded.People, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Add Account")
+            }
+        }
+        if (vm.isStagingEnvironment) {
+            var endpointInput by remember(session.activeServer?.baseUrl) {
+                mutableStateOf(session.activeServer?.baseUrl ?: vm.defaultStagingUrl)
+            }
+            var endpointLabel by remember(session.activeServer?.label) {
+                mutableStateOf(session.activeServer?.label.orEmpty())
+            }
+            SectionCard("Staging Backend Endpoint") {
+                Text(
+                    text = "Active: ${session.activeServer?.baseUrl ?: vm.defaultStagingUrl}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = endpointInput,
+                    onValueChange = { endpointInput = it },
+                    label = { Text("Backend URL") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = endpointLabel,
+                    onValueChange = { endpointLabel = it },
+                    label = { Text("Label (optional)") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (session.servers.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        session.servers.forEach { profile ->
+                            FilterChip(
+                                selected = endpointInput.trimEnd('/') == profile.baseUrl.trimEnd('/'),
+                                onClick = {
+                                    endpointInput = profile.baseUrl
+                                    endpointLabel = profile.label
+                                },
+                                label = { Text(profile.label.ifBlank { profile.baseUrl }) },
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.switchBackendEndpoint(endpointInput, endpointLabel) },
+                        enabled = !ui.saving && endpointInput.isNotBlank(),
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text("Test & Switch")
+                    }
+                    OutlinedButton(
+                        onClick = vm::resetBackendEndpoint,
+                        enabled = !ui.saving,
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text("Reset Default")
+                    }
+                }
             }
         }
         SectionCard("Change Password") {
@@ -1021,6 +1128,27 @@ private fun UnitsSectionContent(ui: SettingsUiState, session: app.odometrix.core
             modifier = Modifier.fillMaxWidth(),
         )
     }
+    val localPrefs by vm.localPrefs.collectAsState()
+    SectionCard("Trip Grouping Gap") {
+        Text(
+            text = "Merge consecutive drives separated by a stop shorter than this gap into one multi-leg trip.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            app.odometrix.core.model.TripGrouper.PRESET_GAP_MINUTES.forEach { gapMinutes ->
+                val selected = localPrefs.tripGroupGapMinutes == gapMinutes
+                FilterChip(
+                    selected = selected,
+                    onClick = { vm.setTripGroupGapMinutes(gapMinutes) },
+                    label = { Text("${gapMinutes / 60}h") },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1031,7 +1159,52 @@ private fun VehiclesSectionContent(
     onOpenConnect: (String?) -> Unit,
 ) {
     var deleteCandidate by remember { mutableStateOf<VehicleSummary?>(null) }
+    val settingsUi by vm.ui.collectAsState()
+    val activeVehicle = session.selectedVehicle
+    LaunchedEffect(activeVehicle?.id) {
+        activeVehicle?.id?.let { vm.loadPhoneKeyStatus(it) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (activeVehicle != null && !activeVehicle.isDemo) {
+            SectionCard("Rivian Phone Key") {
+                val keyStatus = settingsUi.phoneKeyStatus
+                val statusLabel = when {
+                    keyStatus?.paired == true -> "Paired — direct vehicle controls unlocked"
+                    keyStatus?.enrolled == true -> "Enrolled — finish pairing on your vehicle's touchscreen"
+                    else -> "Not enrolled — pair to unlock Lock, Frunk, Liftgate & Charging"
+                }
+                Text(
+                    text = "${activeVehicle.effectiveName} · $statusLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!keyStatus?.phoneId.isNullOrBlank()) {
+                    Text(
+                        text = "Phone ID: ${keyStatus.phoneId}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.enrollPhoneKey(activeVehicle.id) },
+                        enabled = !settingsUi.phoneKeyBusy,
+                        shape = RoundedCornerShape(999.dp),
+                    ) {
+                        Text(if (keyStatus?.enrolled == true) "Re-enroll Key" else "Enroll Phone Key")
+                    }
+                    if (keyStatus?.enrolled == true) {
+                        OutlinedButton(
+                            onClick = { vm.removePhoneKey(activeVehicle.id) },
+                            enabled = !settingsUi.phoneKeyBusy,
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text("Remove")
+                        }
+                    }
+                }
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onOpenConnect(null) }, shape = RoundedCornerShape(999.dp)) { Text("Add Vehicle") }
             if (session.me?.isAdmin == true) {

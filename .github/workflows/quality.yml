@@ -59,25 +59,17 @@ jobs:
 
           names=(
             "Dependency policy"
-            "Peer dependencies"
-            "Color-token guard"
             "Logging conventions"
             "Docs check"
             "Compose deployment contracts"
-            "Render standard and Synology Compose files"
-            "Dashboard default drift check"
-            "Chart default drift check"
+            "Render standard Compose file"
           )
           cmds=(
             "pnpm deps:check"
-            "pnpm peers check"
-            "pnpm colors:check"
             "pnpm logging:check"
             "pnpm docs:check"
             "pnpm compose:check"
             "pnpm compose:render-check"
-            "pnpm dashboards:sync-defaults --check"
-            "pnpm charts:sync-defaults --check"
           )
 
           pids=()
@@ -107,8 +99,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if git diff --quiet "$BASE_SHA" HEAD -- \
-            docs apps/docs apps/web/public/favicon.svg apps/web/public/logo_color_lighter.svg \
-            packages/ui/src/tokens README.md AGENTS.md CLAUDE.md \
+            docs apps/docs \
+            README.md AGENTS.md CLAUDE.md \
             package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json \
             scripts/check-docs.mjs compose \
             .github/workflows/quality.yml; then

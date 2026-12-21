@@ -1,8 +1,10 @@
 package app.odometrix.feature.charging
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +52,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -76,6 +81,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +100,7 @@ import app.odometrix.core.charts.ChargeSessionTraceChart
 import app.odometrix.core.data.OdometrixSessionRepository
 import app.odometrix.core.data.TelemetryRepository
 import app.odometrix.core.data.TimeframeBounds
+import app.odometrix.core.designsystem.CompactStatTile
 import app.odometrix.core.designsystem.ExpressiveCard
 import app.odometrix.core.designsystem.ExpressiveEmptyState
 import app.odometrix.core.designsystem.ExpressiveErrorCard
@@ -102,9 +109,12 @@ import app.odometrix.core.designsystem.ExpressiveLoadingSkeleton
 import app.odometrix.core.designsystem.ExpressivePullToRefreshBox
 import app.odometrix.core.designsystem.ExpressiveSectionHeader
 import app.odometrix.core.designsystem.FastScrollEntry
+import app.odometrix.core.designsystem.InlineMetricItem
+import app.odometrix.core.designsystem.InlineMetricStrip
 import app.odometrix.core.designsystem.NonShiftingTopProgressBar
 import app.odometrix.core.designsystem.OdometrixTheme
 import app.odometrix.core.designsystem.SensorChipCard
+import app.odometrix.core.designsystem.TonalFilterPillRow
 import app.odometrix.core.designsystem.formatFastScrollDateLabel
 import app.odometrix.core.designsystem.rememberAppHaptics
 import app.odometrix.core.designsystem.riviamigoSharedBounds
@@ -130,6 +140,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -142,6 +153,7 @@ data class ChargingListUiState(
     val loadedKey: String? = null,
     val error: String? = null,
     val sessions: List<ChargeSessionSummary> = emptyList(),
+    val liveSession: LiveChargeSessionResponse? = null,
     val search: String = "",
     val dayFilter: String? = null,
 )
@@ -188,13 +200,20 @@ class ChargingViewModel @Inject constructor(
             }
             val tf = TimeframeBounds.fromPreset(preset)
             val res = telemetryRepo.listChargeSessions(vehicleId, tf, sessionDayLocal = dayLocal, forceRefresh = forceRefresh)
+            val resolvedSessions = res.getOrNull()?.resolvedSessions ?: _listUi.value.sessions
+            val liveSession = if (resolvedSessions.any { it.isLive }) {
+                runCatching { telemetryRepo.api.getLiveChargeSession(vehicleId) }.getOrNull()
+            } else {
+                null
+            }
             _listUi.update {
                 it.copy(
                     loading = false,
                     loadedAtMs = System.currentTimeMillis(),
                     loadedKey = key,
                     error = res.exceptionOrNull()?.message,
-                    sessions = res.getOrNull()?.resolvedSessions ?: it.sessions,
+                    sessions = resolvedSessions,
+                    liveSession = liveSession,
                 )
             }
         }
@@ -275,19 +294,23 @@ data class ChargeSessionDetailUiState(
 class ChargeSessionDetailViewModel @Inject constructor(
     private val telemetryRepo: TelemetryRepository,
     val sessionRepo: OdometrixSessionRepository,
+    val liveClient: app.odometrix.core.network.LiveTelemetryClient,
 ) : ViewModel() {
 
+    private var loadJob: Job? = null
     private val _ui = MutableStateFlow(ChargeSessionDetailUiState())
     val ui: StateFlow<ChargeSessionDetailUiState> = _ui.asStateFlow()
     val sessionState = sessionRepo.state
+    val liveStatus = liveClient.status
 
     fun load(sessionId: String, vehicleId: String?, isRefresh: Boolean = false) {
+        loadJob?.cancel()
         val resolvedVehicleId = vehicleId ?: sessionState.value.selectedVehicle?.id
         if (resolvedVehicleId.isNullOrBlank()) {
             _ui.update { it.copy(loading = false, isRefreshing = false, error = "No vehicle selected.") }
             return
         }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val switchingSession = _ui.value.loadedSessionId != sessionId
             _ui.update { cur ->
                 cur.copy(
@@ -332,18 +355,22 @@ class ChargeSessionDetailViewModel @Inject constructor(
                         )
                     }
 
-                    // Poll every 30s while active
-                    if (detail.isLive) {
+                    // Poll every 30s only while this exact viewed session is actively live
+                    if (detail.isLive && detail.id == sessionId) {
                         while (isActive) {
                             delay(30_000L)
                             val refreshed = runCatching { telemetryRepo.api.getChargeSessionDetail(sessionId, resolvedVehicleId) }.getOrNull()
                             val refreshedLive = runCatching { telemetryRepo.api.getLiveChargeSession(resolvedVehicleId) }.getOrNull()
                             _ui.update { cur ->
-                                cur.copy(
-                                    session = refreshed?.session ?: cur.session,
-                                    live = refreshedLive,
-                                    curve = refreshed?.curve?.takeIf { it.isNotEmpty() } ?: cur.curve,
-                                )
+                                if (cur.loadedSessionId != sessionId) {
+                                    cur
+                                } else {
+                                    cur.copy(
+                                        session = refreshed?.session?.takeIf { it.id == sessionId } ?: cur.session,
+                                        live = refreshedLive,
+                                        curve = refreshed?.curve?.takeIf { it.isNotEmpty() } ?: cur.curve,
+                                    )
+                                }
                             }
                             if (refreshed?.session?.isLive == false) break
                         }
@@ -389,6 +416,60 @@ class ChargeSessionDetailViewModel @Inject constructor(
             )
         }
     }
+
+    fun updateCostInline(
+        sessionId: String,
+        vehicleId: String,
+        costMode: String,
+        costUsd: Double?,
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(saving = true, error = null) }
+            runCatching {
+                telemetryRepo.api.patchChargeSession(
+                    sessionId = sessionId,
+                    vehicleId = vehicleId,
+                    request = ChargeSessionCorrectionRequest(
+                        costMode = costMode,
+                        costUsd = if (costMode == "manual") costUsd else null,
+                    ),
+                )
+            }.fold(
+                onSuccess = { updated ->
+                    telemetryRepo.invalidate("charging_sessions:$vehicleId")
+                    telemetryRepo.invalidate("charging_summary:$vehicleId")
+                    _ui.update { it.copy(saving = false, session = updated) }
+                },
+                onFailure = { e -> _ui.update { it.copy(saving = false, error = e.message) } },
+            )
+        }
+    }
+
+    fun updateNetworkInline(
+        sessionId: String,
+        vehicleId: String,
+        networkVendor: String?,
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(saving = true, error = null) }
+            runCatching {
+                telemetryRepo.api.patchChargeSession(
+                    sessionId = sessionId,
+                    vehicleId = vehicleId,
+                    request = ChargeSessionCorrectionRequest(
+                        networkVendor = networkVendor.orEmpty(),
+                    ),
+                )
+            }.fold(
+                onSuccess = { updated ->
+                    telemetryRepo.invalidate("charging_sessions:$vehicleId")
+                    telemetryRepo.invalidate("charging_summary:$vehicleId")
+                    _ui.update { it.copy(saving = false, session = updated) }
+                },
+                onFailure = { e -> _ui.update { it.copy(saving = false, error = e.message) } },
+            )
+        }
+    }
 }
 
 @Composable
@@ -411,15 +492,34 @@ fun ChargingDashboardScreen(
     val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(vehicle?.id, localPrefs.selectedTimeframePreset) {
-        vehicle?.id?.let { chargingViewModel.loadSessions(it, localPrefs.selectedTimeframePreset) }
+        vehicle?.id?.let {
+            chargingViewModel.loadSessions(it, localPrefs.selectedTimeframePreset)
+            dashboardViewModel.loadEvInsights(it)
+        }
     }
 
-    val filtered = remember(listUi.sessions, listUi.search) {
-        if (listUi.search.isBlank()) listUi.sessions
-        else listUi.sessions.filter {
-            it.displayLocation.contains(listUi.search, true) ||
-                (it.networkVendor ?: "").contains(listUi.search, true) ||
-                (it.rivianCity ?: "").contains(listUi.search, true)
+    var chargerTypeFilter by rememberSaveable { mutableStateOf("all") }
+
+    val activeLiveSessionId = remember(listUi.sessions) {
+        listUi.sessions
+            .filter { it.isLive }
+            .maxByOrNull { UnitConverter.parseIsoEpochMillis(it.startedAt ?: it.liveStartedAt) ?: Long.MIN_VALUE }
+            ?.id
+    }
+
+    val filtered = remember(listUi.sessions, listUi.search, chargerTypeFilter) {
+        listUi.sessions.filter { item ->
+            val matchesSearch = listUi.search.isBlank() ||
+                item.displayLocation.contains(listUi.search, true) ||
+                (item.networkVendor ?: "").contains(listUi.search, true) ||
+                (item.rivianCity ?: "").contains(listUi.search, true)
+            val isDc = item.resolvedChargerType?.contains("dc", ignoreCase = true) == true
+            val matchesType = when (chargerTypeFilter) {
+                "ac" -> !isDc
+                "dc" -> isDc
+                else -> true
+            }
+            matchesSearch && matchesType
         }
     }
 
@@ -446,6 +546,18 @@ fun ChargingDashboardScreen(
             vehicle?.id?.let { chargingViewModel.loadSessions(it, localPrefs.selectedTimeframePreset, forceRefresh = true) }
         },
         extraBottomItems = {
+            item(key = "charging-personal-bests", contentType = "charging-personal-bests") {
+                val records by dashboardViewModel.vehicleRecords.collectAsState()
+                records?.let { rec ->
+                    app.odometrix.core.designsystem.PersonalBestsStrip(
+                        records = rec,
+                        units = units,
+                        scope = app.odometrix.core.designsystem.PersonalBestsScope.CHARGING,
+                        onOpenTrip = {},
+                        onOpenCharge = onOpenSession,
+                    )
+                }
+            }
             item(key = "charging-sessions-header", contentType = "charging-header") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveSectionHeader(
@@ -464,6 +576,12 @@ fun ChargingDashboardScreen(
                                 )
                             }
                         } else null,
+                    )
+
+                    TonalFilterPillRow(
+                        options = listOf("all" to "All", "ac" to "AC", "dc" to "DC"),
+                        selectedKey = chargerTypeFilter,
+                        onSelect = { chargerTypeFilter = it },
                     )
 
                     OutlinedTextField(
@@ -528,276 +646,153 @@ fun ChargingDashboardScreen(
                 val costText = remember(s.isFree, s.resolvedCostUsd) {
                     when {
                         s.isFree -> "Free"
-                        s.resolvedCostUsd != null -> UnitConverter.formatCurrency(s.resolvedCostUsd, fallback = "—")
-                        else -> "—"
+                        s.resolvedCostUsd != null -> UnitConverter.formatCurrency(s.resolvedCostUsd, fallback = "")
+                        else -> ""
                     }
                 }
+                val durationLabel = remember(s.durationSeconds) {
+                    UnitConverter.formatDurationSeconds(s.durationSeconds, fallback = "")
+                }
+                val isSessionLive = s.id == activeLiveSessionId
+                val liveMatch = if (isSessionLive) listUi.liveSession else null
+                val effectiveEnergyKwh = s.resolvedEnergyKwh ?: liveMatch?.resolvedEnergyKwh
+                val livePowerKw = liveMatch?.resolvedPowerKw ?: s.maxChargeRateKw?.takeIf { isSessionLive && it > 0.0 }
+                val formattedEffectiveEnergy = remember(effectiveEnergyKwh) {
+                    UnitConverter.formatEnergy(effectiveEnergyKwh, fallback = "—")
+                }
+                val metaLine = remember(humanDate, durationLabel, costText, isSessionLive, livePowerKw) {
+                    buildList {
+                        if (isSessionLive && livePowerKw != null && livePowerKw > 0.0) {
+                            add(UnitConverter.formatPower(livePowerKw))
+                        }
+                        add(humanDate)
+                        if (durationLabel.isNotBlank()) add(durationLabel)
+                        if (costText.isNotBlank()) add(costText)
+                    }.joinToString(" · ")
+                }
 
-                ExpressiveCard(
-                    emphasized = s.isLive,
-                    shape = RoundedCornerShape(22.dp),
+                // Compact 2-line charge session card; emphasized & bold when actively charging
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = if (isSessionLive) {
+                        tokens.statusPositive.copy(alpha = if (tokens.isDark) 0.14f else 0.10f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (isSessionLive) BorderStroke(2.dp, tokens.statusPositive) else null,
                     onClick = { onOpenSession(s.id) },
                     modifier = Modifier
+                        .fillMaxWidth()
                         .animateItem()
                         .riviamigoSharedBounds("charge-session-${s.id}"),
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(horizontal = 18.dp, vertical = if (isSessionLive) 18.dp else 15.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Top row: Top-left category icon + compact location & date, Energy & Cost + chevron on right
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isSessionLive) 5.dp else 3.dp),
                         ) {
-                            ExpressiveIconBadge(
-                                icon = if (isDc) Icons.Rounded.Bolt else if (s.isHome == true) Icons.Rounded.Home else Icons.Rounded.EvStation,
-                                containerColor = if (isDc) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                contentColor = if (isDc) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                },
-                                modifier = Modifier.size(38.dp),
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            if (isSessionLive) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = tokens.statusPositive,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Bolt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                        Text(
+                                            text = "LIVE CHARGING",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = s.compactLocation,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = if (isSessionLive) {
+                                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+                                    } else {
+                                        MaterialTheme.typography.titleMedium
+                                    },
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                Text(
-                                    text = if (s.isLive) "$humanDate · Live" else humanDate,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                    color = if (s.isLive) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isDc) {
+                                        tokens.statusWarning.copy(alpha = if (tokens.isDark) 0.24f else 0.16f)
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
                                 ) {
                                     Text(
-                                        text = formattedEnergy,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFeatureSettings = "tnum",
+                                        text = if (isDc) "DC" else "AC",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSessionLive) FontWeight.Bold else FontWeight.Medium,
                                         ),
-                                        color = if (s.resolvedEnergyKwh != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                    InlineEditableCostChip(
-                                        costText = costText,
-                                        initialCostUsd = s.resolvedCostUsd,
-                                        isFree = s.isFree,
-                                        canEdit = vehicle?.canManage == true,
-                                        onSave = { newCost ->
-                                            vehicle?.id?.let { vid ->
-                                                chargingViewModel.updateSessionCost(
-                                                    vehicleId = vid,
-                                                    sessionId = s.id,
-                                                    newCostUsd = newCost,
-                                                    onSuccess = {
-                                                        dashboardViewModel.loadDashboard(
-                                                            slug = "charging",
-                                                            vehicleId = vid,
-                                                            timeframe = TimeframeBounds.fromPreset(localPrefs.selectedTimeframePreset),
-                                                            isRefresh = true,
-                                                        )
-                                                    },
-                                                    onError = { msg ->
-                                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                                    },
-                                                )
-                                            }
-                                        },
+                                        color = if (isDc) tokens.statusWarning else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                    modifier = Modifier.size(18.dp),
-                                )
                             }
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = if (isSessionLive) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (isSessionLive) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
 
-                        // Visual SoC Gain Bar + Charger Type pill cleanly aligned
-                        if (s.socStart != null || socEnd != null) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        val socText = when {
-                                            s.socStart != null && socEnd != null -> "Battery ${s.socStart!!.toInt()}% → ${socEnd.toInt()}%"
-                                            socEnd != null -> "Battery ${socEnd.toInt()}%"
-                                            else -> "Started at ${s.socStart!!.toInt()}%"
-                                        }
-                                        Text(
-                                            text = socText,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        val deltaInt = socDelta?.toInt()
-                                        if (deltaInt != null && deltaInt > 0) {
-                                            Text(
-                                                text = "+$deltaInt%",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontFeatureSettings = "tnum",
-                                                ),
-                                                color = tokens.statusPositive,
-                                            )
-                                        }
-                                    }
-                                    if (chargerTypeLabel != null) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (isDc) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHighest
-                                            },
-                                        ) {
-                                            Text(
-                                                text = chargerTypeLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (isDc) {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(endSocFrac)
-                                            .fillMaxHeight()
-                                            .clip(CircleShape)
-                                            .background(if (isDc) tokens.accent else tokens.statusPositive),
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(startSocFrac)
-                                            .fillMaxHeight()
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.outlineVariant),
-                                    )
-                                }
-                            }
-                        } else if (chargerTypeLabel != null) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isDc) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                },
-                            ) {
-                                Text(
-                                    text = chargerTypeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isDc) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                )
-                            }
+                        val energyText = when {
+                            effectiveEnergyKwh != null && effectiveEnergyKwh > 0.0 -> "+$formattedEffectiveEnergy"
+                            isSessionLive && livePowerKw != null && livePowerKw > 0.0 -> UnitConverter.formatPower(livePowerKw)
+                            isSessionLive -> "Charging"
+                            effectiveEnergyKwh != null -> "+$formattedEffectiveEnergy"
+                            else -> "—"
                         }
-
-                        // Symmetrical 3-column readable metric strip with subtle hairlines
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ChargeCardMetric(
-                                    label = "Peak",
-                                    value = UnitConverter.formatPower(s.resolvedPeakPowerKw, fallback = "—"),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .height(24.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.outlineVariant.copy(
-                                                alpha = 0.5f
-                                            )
-                                        ),
-                                )
-                                ChargeCardMetric(
-                                    label = "Avg",
-                                    value = UnitConverter.formatPower(s.resolvedAveragePowerKw, fallback = "—"),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .height(24.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.outlineVariant.copy(
-                                                alpha = 0.5f
-                                            )
-                                        ),
-                                )
-                                ChargeCardMetric(
-                                    label = "Duration",
-                                    value = UnitConverter.formatDurationSeconds(s.durationSeconds, fallback = "—"),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                        Text(
+                            text = energyText,
+                            style = (if (isSessionLive) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(
+                                fontWeight = if (isSessionLive) FontWeight.ExtraBold else FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (effectiveEnergyKwh != null || isSessionLive) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
         },
     )
-    SnackbarHost(
+    app.odometrix.core.designsystem.ExpressiveSnackbarHost(
         hostState = snackbarHostState,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(16.dp),
+        modifier = Modifier.align(Alignment.BottomCenter),
     )
     }
 }
@@ -986,12 +981,20 @@ fun ChargeSessionDetailScreen(
 
     var showCorrections by remember { mutableStateOf(false) }
     var showSourceInfo by remember { mutableStateOf(false) }
-    var showReadings by remember { mutableStateOf(true) }
+    val detailSnackbarHost = remember { SnackbarHostState() }
+    val liveStatus by viewModel.liveStatus.collectAsState()
+
+    LaunchedEffect(ui.error) {
+        ui.error?.takeIf { it.isNotBlank() }?.let { msg ->
+            detailSnackbarHost.showSnackbar(msg)
+        }
+    }
 
     val s = if (ui.loadedSessionId == sessionId) ui.session else null
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { app.odometrix.core.designsystem.ExpressiveSnackbarHost(detailSnackbarHost) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -1025,20 +1028,12 @@ fun ChargeSessionDetailScreen(
                     }
                 },
                 actions = {
-                    if (s != null) {
+                    if (s != null && canManage) {
                         IconButton(onClick = {
                             haptics.click()
-                            showSourceInfo = true
+                            showCorrections = true
                         }) {
-                            Icon(Icons.Rounded.Info, contentDescription = "Source info", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (canManage) {
-                            IconButton(onClick = {
-                                haptics.click()
-                                showCorrections = true
-                            }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit corrections", tint = MaterialTheme.colorScheme.primary)
-                            }
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit corrections", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 },
@@ -1105,45 +1100,343 @@ fun ChargeSessionDetailScreen(
                 val chargerTypeLabel = s.resolvedChargerType?.humanizeTelemetry()
                     ?: if (s.isHome == true) "Home AC" else null
 
-                // Header metadata card (shared-element morph target from list card)
-                item(key = "meta") {
-                    val canNavigate = (s.resolvedLat != null && s.resolvedLng != null) ||
-                        (!s.locationName.isNullOrBlank()) ||
-                        (!s.rivianCity.isNullOrBlank())
-                    ExpressiveCard(
-                        modifier = Modifier.riviamigoSharedBounds("charge-session-$sessionId"),
-                    ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val lat = s.resolvedLat
+                val lng = s.resolvedLng
+                val isDc = s.resolvedChargerType?.contains("dc", ignoreCase = true) == true
+                val canNavigate = (lat != null && lng != null) ||
+                    (!s.locationName.isNullOrBlank()) ||
+                    (!s.rivianCity.isNullOrBlank())
+                val startSocFrac = ((s.socStart ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+                val endSocFrac = ((effectiveSocEnd ?: s.socStart ?: 0.0) / 100.0).toFloat().coerceIn(startSocFrac, 1f)
+                val rangeAddedText = s.rangeAddedMiles?.let {
+                    "+${UnitConverter.formatDistance(it, units, 0, fallback = "—")}"
+                } ?: "—"
+                val costDisplay = if (s.isFree) "Free" else UnitConverter.formatCurrency(effectiveCostUsd, fallback = "—")
+
+                // 1. Session Metrics Summary Card FIRST (above the map)
+                item(key = "session-metrics") {
+                    var editingCostInline by remember(s.id) { mutableStateOf(false) }
+                    var costDraft by remember(s.id, effectiveCostUsd) {
+                        mutableStateOf(effectiveCostUsd?.takeIf { it > 0.0 }?.let { "%.2f".format(it) }.orEmpty())
+                    }
+                    ExpressiveCard(shape = MaterialTheme.shapes.extraLarge) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Energy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = effectiveEnergyKwh?.let { "+${UnitConverter.formatEnergy(it, fallback = "—")}" } ?: "—",
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                                        color = if (effectiveEnergyKwh != null) tokens.statusPositive else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Range", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = rangeAddedText,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            haptics.click()
+                                            editingCostInline = !editingCostInline
+                                        }
+                                        .padding(2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text("Cost", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit cost",
+                                            modifier = Modifier.size(11.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        text = costDisplay,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                                        color = if (s.isFree) tokens.statusPositive else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            if (editingCostInline && vehicle != null) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = costDraft,
+                                            onValueChange = { costDraft = it },
+                                            label = { Text("Cost (USD)") },
+                                            placeholder = { Text("e.g. 14.50") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal,
+                                                imeAction = ImeAction.Done,
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    val parsed = costDraft.trim().toDoubleOrNull()
+                                                    if (parsed != null && parsed >= 0.0) {
+                                                        viewModel.updateCostInline(s.id, vehicle.id, if (parsed == 0.0) "free" else "manual", parsed)
+                                                        editingCostInline = false
+                                                    }
+                                                },
+                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    val parsed = costDraft.trim().toDoubleOrNull()
+                                                    if (parsed != null && parsed >= 0.0) {
+                                                        viewModel.updateCostInline(s.id, vehicle.id, if (parsed == 0.0) "free" else "manual", parsed)
+                                                        editingCostInline = false
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text("Save") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.updateCostInline(s.id, vehicle.id, "free", null)
+                                                    editingCostInline = false
+                                                },
+                                            ) { Text("Free") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.updateCostInline(s.id, vehicle.id, "automatic", null)
+                                                    costDraft = ""
+                                                    editingCostInline = false
+                                                },
+                                            ) { Text("Reset") }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (s.socStart != null || effectiveSocEnd != null) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = if (effectiveSocDelta != null && effectiveSocDelta > 0) "+$effectiveSocDelta% battery" else "Battery",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        val socRangeText = when {
+                                            s.socStart != null && effectiveSocEnd != null -> "${s.socStart!!.toInt()}% → ${effectiveSocEnd.toInt()}%"
+                                            effectiveSocEnd != null -> "${effectiveSocEnd.toInt()}%"
+                                            else -> "${s.socStart!!.toInt()}%"
+                                        }
+                                        Text(
+                                            text = socRangeText,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            color = if (isDc) tokens.statusWarning else socStatusColor(effectiveSocEnd ?: s.socStart),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(endSocFrac)
+                                                .fillMaxHeight()
+                                                .clip(CircleShape)
+                                                .background(if (isDc) tokens.statusWarning else tokens.statusPositive),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(startSocFrac)
+                                                .fillMaxHeight()
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.outlineVariant),
+                                        )
+                                    }
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(
-                                        if (canNavigate) {
-                                            Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    haptics.click()
-                                                    NavigationIntents.openLocation(
-                                                        context = context,
-                                                        latitude = s.resolvedLat,
-                                                        longitude = s.resolvedLng,
-                                                        label = s.displayLocation,
-                                                        query = s.locationName ?: s.displayLocation,
-                                                    )
-                                                }
-                                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CompactStatTile(
+                                    label = "Peak",
+                                    value = UnitConverter.formatPower(peakPowerKw, fallback = "—"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                                CompactStatTile(
+                                    label = "Average",
+                                    value = UnitConverter.formatPower(avgPowerKw, fallback = "—"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                                CompactStatTile(
+                                    label = "Duration",
+                                    value = UnitConverter.formatDurationSeconds(effectiveDurationSeconds, fallback = "—"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Live Active Session Strip ABOVE the map (with Rate & Left fallbacks)
+                if (s.isLive && (live != null || liveStatus?.isCharging == true)) {
+                    item(key = "live") {
+                        val effectiveLivePower = live?.resolvedPowerKw ?: liveStatus?.chargePowerKw ?: avgPowerKw
+                        val effectiveRateMph = live?.resolvedChargeRateMph
+                            ?: effectiveLivePower?.takeIf { it > 0.2 }?.times(2.35)
+                        val liveRateLabel = effectiveRateMph?.let { mph ->
+                            val converted = UnitConverter.convertForDisplay(mph, "mph", units) ?: mph
+                            val unitLabel = if (units.speedUnit == "kmh") "km/hr" else "mi/hr"
+                            "${converted.toInt()} $unitLabel"
+                        } ?: "—"
+                        val effectiveLeftMin = live?.resolvedTimeRemainingMin
+                            ?: liveStatus?.timeToEndOfChargeMin?.toDouble()
+                        val leftLabel = effectiveLeftMin?.takeIf { it > 0 }?.let { mins ->
+                            val totalMin = mins.toInt()
+                            val h = totalMin / 60
+                            val m = totalMin % 60
+                            if (h > 0) "${h}hr ${m}m" else "${m} min"
+                        } ?: "—"
+                        ExpressiveCard(emphasized = true) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tokens.statusPositive)
+                                    Text("Live Charging Session", style = MaterialTheme.typography.titleMedium, color = tokens.statusPositive)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Power: ${UnitConverter.formatPower(effectiveLivePower, fallback = "—")}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                                    Text("Rate: $liveRateLabel", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                                    Text("Left: $leftLabel", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Hero Map + Location Card (shared-element target)
+                item(key = "meta") {
+                    var editingNetworkInline by remember(s.id) { mutableStateOf(false) }
+                    var networkDraft by remember(s.id, s.networkVendor) { mutableStateOf(s.networkVendor.orEmpty()) }
+                    ExpressiveCard(
+                        emphasized = s.isLive,
+                        shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.riviamigoSharedBounds("charge-session-$sessionId"),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (lat != null && lng != null) {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    val chargerPin = remember(lat, lng, s, isDc) {
+                                        listOf(
+                                            app.odometrix.core.maps.MapLocationPin(
+                                                id = "charger",
+                                                name = s.displayLocation,
+                                                address = s.rivianCity,
+                                                badge = if (isDc) "DC Fast" else "AC",
+                                                detail = s.networkVendor,
+                                                point = GeoPoint(lat, lng),
+                                            ),
+                                        )
+                                    }
+                                    RiviamigoMapSurface(
+                                        routes = emptyList(),
+                                        locations = chargerPin,
+                                        height = 180.dp,
+                                        vehicleLocation = GeoPoint(lat, lng),
+                                        mapStyle = appSession.preferences.mapStyle,
+                                        interactive = false,
+                                        popupTitle = s.displayLocation,
+                                        popupSubtitle = listOfNotNull(s.networkVendor, s.rivianCity).joinToString(" · "),
+                                        navigationTarget = GeoPoint(lat, lng),
+                                        navigationLabel = s.displayLocation,
+                                    )
+                                    val badgeLabel = when {
+                                        s.isLive -> "Live · ${UnitConverter.formatPower(live?.resolvedPowerKw ?: avgPowerKw, fallback = "Charging")}"
+                                        isDc -> "DC Fast"
+                                        else -> "AC"
+                                    }
+                                    val badgeBg = if (s.isLive || isDc) {
+                                        tokens.statusWarning.copy(alpha = 0.90f)
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)
+                                    }
+                                    val badgeFg = if (s.isLive || isDc) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = badgeBg,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(12.dp),
+                                    ) {
+                                        Text(
+                                            text = badgeLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = badgeFg,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = s.displayLocation,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     val sub = listOfNotNull(
                                         s.networkVendor,
@@ -1151,18 +1444,104 @@ fun ChargeSessionDetailScreen(
                                         chargerTypeLabel,
                                     ).distinct().joinToString(" · ")
                                     if (sub.isNotBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    haptics.click()
+                                                    editingNetworkInline = !editingNetworkInline
+                                                },
+                                        ) {
+                                            Text(
+                                                text = sub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Edit network",
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    } else {
                                         Text(
-                                            text = sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (canNavigate) {
-                                        Text(
-                                            text = "Tap address for directions",
+                                            text = "Add network",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    haptics.click()
+                                                    editingNetworkInline = !editingNetworkInline
+                                                },
                                         )
+                                    }
+                                    if (editingNetworkInline && vehicle != null) {
+                                        val suggestedNetworks = remember {
+                                            listOf(
+                                                "Tesla",
+                                                "Rivian",
+                                                "Electrify America",
+                                                "EVgo",
+                                                "ChargePoint",
+                                                "IONNA",
+                                                "Blink",
+                                                "Home",
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                        ) {
+                                            suggestedNetworks.forEach { preset ->
+                                                val isSelected = networkDraft.trim().equals(preset, ignoreCase = true)
+                                                FilterChip(
+                                                    selected = isSelected,
+                                                    onClick = {
+                                                        haptics.click()
+                                                        networkDraft = preset
+                                                    },
+                                                    label = { Text(preset, maxLines = 1) },
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        OutlinedTextField(
+                                            value = networkDraft,
+                                            onValueChange = { networkDraft = it },
+                                            label = { Text("Network (or custom)") },
+                                            placeholder = { Text("Tesla, Rivian, Electrify America…") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    viewModel.updateNetworkInline(s.id, vehicle.id, networkDraft.trim().ifBlank { null })
+                                                    editingNetworkInline = false
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text("Save") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.updateNetworkInline(s.id, vehicle.id, null)
+                                                    networkDraft = ""
+                                                    editingNetworkInline = false
+                                                },
+                                            ) { Text("Reset") }
+                                        }
                                     }
                                 }
                                 if (canNavigate) {
@@ -1171,8 +1550,8 @@ fun ChargeSessionDetailScreen(
                                             haptics.click()
                                             NavigationIntents.openLocation(
                                                 context = context,
-                                                latitude = s.resolvedLat,
-                                                longitude = s.resolvedLng,
+                                                latitude = lat,
+                                                longitude = lng,
                                                 label = s.displayLocation,
                                                 query = s.locationName ?: s.displayLocation,
                                             )
@@ -1185,160 +1564,6 @@ fun ChargeSessionDetailScreen(
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
-                                }
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                peakPowerKw?.let { peak ->
-                                    AssistChip(
-                                        onClick = {},
-                                        leadingIcon = { Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(16.dp)) },
-                                        label = { Text("Peak ${UnitConverter.formatPower(peak, fallback = "—")}") },
-                                    )
-                                }
-                                avgPowerKw?.let { avg ->
-                                    AssistChip(
-                                        onClick = {},
-                                        leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null, tint = tokens.statusPositive, modifier = Modifier.size(16.dp)) },
-                                        label = { Text("Avg ${UnitConverter.formatPower(avg, fallback = "—")}") },
-                                    )
-                                }
-                                chargerTypeLabel?.let { ct ->
-                                    AssistChip(
-                                        onClick = {},
-                                        leadingIcon = { Icon(Icons.Rounded.Power, contentDescription = null, tint = tokens.statusInfo, modifier = Modifier.size(16.dp)) },
-                                        label = { Text(ct) },
-                                    )
-                                }
-                                if (s.isHome == true) {
-                                    AssistChip(
-                                        onClick = {},
-                                        leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null, tint = tokens.statusPositive, modifier = Modifier.size(16.dp)) },
-                                        label = { Text("Home", color = tokens.statusPositive) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 6 KPI cards (Energy, SoC, Peak Power, Avg Power, Duration, Cost)
-                item(key = "kpis") {
-                    val socRangeValue = when {
-                        s.socStart != null && effectiveSocEnd != null -> "${s.socStart!!.toInt()}% → ${effectiveSocEnd.toInt()}%"
-                        effectiveSocEnd != null -> "${effectiveSocEnd.toInt()}%"
-                        s.socStart != null -> "${s.socStart!!.toInt()}%"
-                        else -> "—"
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SensorChipCard(
-                                label = "Energy Added",
-                                value = UnitConverter.formatEnergy(effectiveEnergyKwh, fallback = "—"),
-                                subtitle = s.rangeAddedMiles?.let { "+${UnitConverter.formatDistance(it, units, 0, fallback = "—")}" },
-                                iconName = "zap",
-                                accentBorder = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            SensorChipCard(
-                                label = "Battery SoC",
-                                value = socRangeValue,
-                                subtitle = effectiveSocDelta?.takeIf { it > 0 }?.let { "+$it%" },
-                                iconName = "battery-charging",
-                                seriesSlot = "series-03",
-                                valueColorOverride = socStatusColor(effectiveSocEnd),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SensorChipCard(
-                                label = "Peak Power",
-                                value = UnitConverter.formatPower(peakPowerKw, fallback = "—"),
-                                iconName = "zap",
-                                seriesSlot = "series-01",
-                                modifier = Modifier.weight(1f),
-                            )
-                            SensorChipCard(
-                                label = "Average Power",
-                                value = UnitConverter.formatPower(avgPowerKw, fallback = "—"),
-                                iconName = "activity",
-                                seriesSlot = "series-04",
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SensorChipCard(
-                                label = "Duration",
-                                value = UnitConverter.formatDurationSeconds(effectiveDurationSeconds, fallback = "—"),
-                                iconName = "clock",
-                                seriesSlot = "series-02",
-                                modifier = Modifier.weight(1f),
-                            )
-                            SensorChipCard(
-                                label = "Cost",
-                                value = if (s.isFree) "Free" else UnitConverter.formatCurrency(effectiveCostUsd, fallback = "—"),
-                                subtitle = s.costOverrideMode?.takeIf { it != "automatic" }?.humanizeTelemetry(),
-                                iconName = "dollar-sign",
-                                seriesSlot = "series-10",
-                                valueColorOverride = if (s.isFree) tokens.statusPositive else null,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-
-                // Static-to-popup Location Map card when coordinates exist
-                val lat = s.resolvedLat
-                val lng = s.resolvedLng
-                if (lat != null && lng != null) {
-                    item(key = "location-map") {
-                        ExpressiveCard {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ExpressiveSectionHeader(
-                                    title = "Location",
-                                    subtitle = s.rivianCity ?: s.compactLocation,
-                                    leading = {
-                                        ExpressiveIconBadge(
-                                            icon = Icons.Rounded.LocationOn,
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(36.dp),
-                                        )
-                                    },
-                                )
-                                RiviamigoMapSurface(
-                                    routes = emptyList(),
-                                    height = 170.dp,
-                                    vehicleLocation = GeoPoint(lat, lng),
-                                    mapStyle = appSession.preferences.mapStyle,
-                                    interactive = false,
-                                    popupTitle = s.displayLocation,
-                                    popupSubtitle = listOfNotNull(s.networkVendor, s.rivianCity).joinToString(" · "),
-                                    navigationTarget = GeoPoint(lat, lng),
-                                    navigationLabel = s.displayLocation,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Live Active Session Strip
-                if (s.isLive && live != null) {
-                    item(key = "live") {
-                        val liveRateLabel = live.resolvedChargeRateMph?.let { mph ->
-                            val converted = UnitConverter.convertForDisplay(mph, "mph", units) ?: mph
-                            val unitLabel = if (units.speedUnit == "kmh") "km/hr" else "mi/hr"
-                            "${converted.toInt()} $unitLabel"
-                        } ?: "—"
-                        ExpressiveCard(emphasized = true) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = tokens.statusPositive)
-                                    Text("Live Charging Session", style = MaterialTheme.typography.titleMedium, color = tokens.statusPositive)
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Power: ${UnitConverter.formatPower(live.resolvedPowerKw, fallback = "—")}", style = MaterialTheme.typography.bodyMedium)
-                                    Text("Rate: $liveRateLabel", style = MaterialTheme.typography.bodyMedium)
-                                    Text("Left: ${live.resolvedTimeRemainingMin?.toInt()?.let { "${it}m" } ?: "—"}", style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
@@ -1367,13 +1592,6 @@ fun ChargeSessionDetailScreen(
                                     )
                                     Text("Charge Curve & Power Trace", style = MaterialTheme.typography.titleMedium)
                                 }
-                                if (ui.curve.isNotEmpty()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Readings", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Spacer(Modifier.width(8.dp))
-                                        Switch(checked = showReadings, onCheckedChange = { showReadings = it })
-                                    }
-                                }
                             }
                             if (ui.curve.isEmpty()) {
                                 Text(
@@ -1383,7 +1601,7 @@ fun ChargeSessionDetailScreen(
                                     modifier = Modifier.padding(vertical = 12.dp),
                                 )
                             } else {
-                                ChargeSessionTraceChart(points = ui.curve, showReadings = showReadings)
+                                ChargeSessionTraceChart(points = ui.curve, showReadings = false)
                             }
                         }
                     }
@@ -1404,12 +1622,8 @@ fun ChargeSessionDetailScreen(
             title = { Text("Session Source Info") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Source: ${s.source.humanizeTelemetry("Telemetry")}")
-                    Text("Telemetry samples: ${s.telemetrySampleCount ?: ui.curve.size}")
                     Text("Network: ${s.networkVendor ?: "Unknown"}")
                     Text("City: ${s.rivianCity ?: "Unknown"}")
-                    Text("Cost mode: ${s.costOverrideMode.humanizeTelemetry("Automatic")}")
-                    Text("Location mode: ${s.locationOverrideMode.humanizeTelemetry("Automatic")}")
                 }
             },
             confirmButton = { TextButton(onClick = { showSourceInfo = false }) { Text("Close") } },

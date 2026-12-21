@@ -2,6 +2,7 @@ package app.odometrix.feature.dashboards
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,6 +95,7 @@ private data class SpatialCalloutItem(
     val tone: Color,
     val emphasized: Boolean,
     val icon: ImageVector? = null,
+    val actionKind: String? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,6 +104,8 @@ fun VehicleSpatialStatusScreen(
     vehicleId: String,
     dashboardViewModel: DashboardViewModel,
     onBack: () -> Unit,
+    controlsViewModel: VehicleControlsViewModel? = null,
+    onOpenPhoneKeySettings: (() -> Unit)? = null,
 ) {
     val session by dashboardViewModel.sessionState.collectAsState()
     val liveStatus by dashboardViewModel.liveStatus.collectAsState()
@@ -146,9 +150,12 @@ fun VehicleSpatialStatusScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = listOfNotNull(vehicle?.year?.toString(), vehicle?.model, vehicle?.trim)
-                                .joinToString(" · ")
-                                .ifBlank { "Spatial Vehicle Overview" },
+                            text = app.odometrix.core.model.TelemetryLabelFormatter.formatVehicleSubtitle(
+                                year = vehicle?.year,
+                                model = vehicle?.model,
+                                trim = vehicle?.trim,
+                                fallback = "Spatial Vehicle Overview",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -440,7 +447,10 @@ private fun SpatialVehicleCanvasCard(
 }
 
 @Composable
-private fun SpatialAnchorPill(callout: SpatialCalloutItem) {
+private fun SpatialAnchorPill(
+    callout: SpatialCalloutItem,
+    onClick: (() -> Unit)? = null,
+) {
     val tokens = OdometrixTheme.tokens
     val containerColor = if (callout.emphasized) {
         callout.tone.copy(alpha = if (tokens.isDark) 0.24f else 0.16f)
@@ -454,6 +464,11 @@ private fun SpatialAnchorPill(callout: SpatialCalloutItem) {
             width = 1.dp,
             color = if (callout.emphasized) callout.tone.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
         ),
+        modifier = if (onClick != null) {
+            Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+        } else {
+            Modifier
+        },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),

@@ -257,4 +257,123 @@ class TripGrouperTest {
         assertEquals(1, multiLeg.midTripCharges[0]?.size)
         assertEquals("c-mid", multiLeg.midTripCharges[0]?.first()?.id)
     }
+
+    @Test
+    fun `groupUntilHome merges away-from-home drives even after long parked stop and splits at home`() {
+        val home = SavedPlace(
+            id = "home-1",
+            name = "Seattle Home",
+            latitude = 47.6101,
+            longitude = -122.3344,
+            radiusMeters = 200.0,
+            isHome = true,
+            placeType = "home",
+        )
+        // Drive 1: Home -> Hotel (ends away)
+        val d1 = drive(
+            id = "d1",
+            startedAt = "2026-04-01T09:00:00Z",
+            endedAt = "2026-04-01T11:00:00Z",
+            distanceMi = 60.0,
+            startPlace = "Seattle Home",
+            endPlace = "Hotel",
+        )
+        // Drive 2: Hotel -> Ski Lodge 24 hours later (still away from home -> MUST merge with d1)
+        val d2 = drive(
+            id = "d2",
+            startedAt = "2026-04-02T11:00:00Z",
+            endedAt = "2026-04-02T12:00:00Z",
+            distanceMi = 15.0,
+            startPlace = "Hotel",
+            endPlace = "Ski Lodge",
+        )
+        // Drive 3: Ski Lodge -> Home (completes the trip at Home -> MUST merge with d1+d2)
+        val d3 = drive(
+            id = "d3",
+            startedAt = "2026-04-02T17:00:00Z",
+            endedAt = "2026-04-02T19:00:00Z",
+            distanceMi = 75.0,
+            startPlace = "Ski Lodge",
+            endPlace = "Seattle Home",
+        )
+        // Drive 4: Home -> Grocery 10 min later (<= 1 hr at Home -> MUST stay in the same trip)
+        val d4 = drive(
+            id = "d4",
+            startedAt = "2026-04-02T19:10:00Z",
+            endedAt = "2026-04-02T19:25:00Z",
+            distanceMi = 3.0,
+            startPlace = "Seattle Home",
+            endPlace = "Grocery",
+        )
+        // Drive 5: Home -> Work 61 min after returning home (> 1 hr at Home -> MUST start a NEW trip)
+        val d5 = drive(
+            id = "d5",
+            startedAt = "2026-04-02T20:26:00Z",
+            endedAt = "2026-04-02T20:45:00Z",
+            distanceMi = 8.0,
+            startPlace = "Seattle Home",
+            endPlace = "Work",
+        )
+
+        val groups = TripGrouper.group(
+            drives = listOf(d1, d2, d3, d4, d5),
+            homePlaces = listOf(home),
+            groupUntilHome = true,
+        )
+        assertEquals(2, groups.size)
+        // Newest-first
+        assertEquals(1, groups[0].legCount)
+        assertEquals("d5", groups[0].tripId)
+        assertEquals(4, groups[1].legCount)
+        assertEquals(listOf("d1", "d2", "d3", "d4"), groups[1].drives.map { it.id })
+    }
+
+    @Test
+    fun `groupUntilHome preserves historical Home splits after moving and respects 7-day cap`() {
+        // User moved to a brand new home address
+        val newHome = SavedPlace(
+            id = "home-new",
+            name = "New House",
+            latitude = 47.7000,
+            longitude = -122.2000,
+            radiusMeters = 200.0,
+            isHome = true,
+            placeType = "home",
+        )
+        // Old drive still labeled "Home" from before moving
+        val oldReturn = drive(
+            id = "old-1",
+            startedAt = "2026-03-01T10:00:00Z",
+            endedAt = "2026-03-01T10:30:00Z",
+            distanceMi = 10.0,
+            startPlace = "Office",
+            endPlace = "Home",
+        )
+        // 65 min later at Home (> 1 hr -> MUST split)
+        val oldDepart = drive(
+            id = "old-2",
+            startedAt = "2026-03-01T11:35:00Z",
+            endedAt = "2026-03-01T11:55:00Z",
+            distanceMi = 5.0,
+            startPlace = "Home",
+            endPlace = "Old Cafe",
+        )
+        // 10 days later (exceeds 7-day safety cap even without a Home label)
+        val afterCap = drive(
+            id = "cap-3",
+            startedAt = "2026-03-11T12:00:00Z",
+            endedAt = "2026-03-11T12:30:00Z",
+            distanceMi = 8.0,
+            startPlace = "Old Cafe",
+            endPlace = "New House",
+        )
+
+        val groups = TripGrouper.group(
+            drives = listOf(oldReturn, oldDepart, afterCap),
+            homePlaces = listOf(newHome),
+            groupUntilHome = true,
+        )
+        assertEquals(3, groups.size)
+        assertTrue(groups.all { it.legCount == 1 })
+    }
 }

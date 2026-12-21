@@ -56,6 +56,10 @@ pub fn router() -> Router<AppState> {
         .route("/battery/mileage", get(get_mileage))
         .route("/battery/phantom-drain", get(get_phantom_drain))
         .route("/battery/degradation", get(get_degradation))
+        .route(
+            "/battery/charge-level-history",
+            get(get_charge_level_history),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,6 +165,67 @@ async fn get_capacity(
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(points))
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct ChargeLevelDayPoint {
+    pub date: NaiveDate,
+    pub min_soc: f64,
+    pub max_soc: f64,
+    pub avg_soc: f64,
+    pub sample_count: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChargeLevelTargetBand {
+    pub low: f64,
+    pub high: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChargeLevelHistoryResponse {
+    pub vehicle_id: Uuid,
+    pub target_band: ChargeLevelTargetBand,
+    pub days: Vec<ChargeLevelDayPoint>,
+}
+
+async fn get_charge_level_history(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(p): Query<TimeRangeParams>,
+) -> Result<Json<ChargeLevelHistoryResponse>, AppError> {
+    let vid = p
+        .vehicle_id
+        .ok_or(AppError::Validation("vehicle_id required".into()))?;
+    require_vehicle_access(&auth, vid)?;
+    require_vehicle_read_access(&state.pool, &auth, vid).await?;
+    let (from, to) = resolve_time_bounds(p.from, p.to, p.lifetime.unwrap_or(false), 30);
+
+    let days = sqlx::query_as::<_, ChargeLevelDayPoint>(
+        r#"SELECT date_trunc('day', ts)::date AS date,
+                  MIN(battery_level)::double precision AS min_soc,
+                  MAX(battery_level)::double precision AS max_soc,
+                  AVG(battery_level)::double precision AS avg_soc,
+                  COUNT(*)::bigint AS sample_count
+           FROM timeseries.telemetry
+           WHERE vehicle_id = $1 AND ts >= $2 AND ts <= $3 AND battery_level IS NOT NULL
+           GROUP BY date_trunc('day', ts)::date
+           ORDER BY date ASC"#,
+    )
+    .bind(vid)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(ChargeLevelHistoryResponse {
+        vehicle_id: vid,
+        target_band: ChargeLevelTargetBand {
+            low: 20.0,
+            high: 80.0,
+        },
+        days,
+    }))
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
