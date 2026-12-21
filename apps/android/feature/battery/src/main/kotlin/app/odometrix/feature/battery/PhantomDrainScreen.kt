@@ -82,6 +82,8 @@ import app.odometrix.core.designsystem.ExpressiveLoadingIndicator
 import app.odometrix.core.designsystem.ExpressivePullToRefreshBox
 import app.odometrix.core.designsystem.ExpressiveSectionHeader
 import app.odometrix.core.designsystem.FastScrollEntry
+import app.odometrix.core.designsystem.InlineMetricItem
+import app.odometrix.core.designsystem.InlineMetricStrip
 import app.odometrix.core.designsystem.NonShiftingTopProgressBar
 import app.odometrix.core.designsystem.OdometrixTheme
 import app.odometrix.core.designsystem.SensorChipCard
@@ -292,10 +294,12 @@ fun LazyListScope.phantomDrainSectionItems(
     onToggleExcluded: (() -> Unit)? = null,
     onRetry: () -> Unit,
     showSectionHeader: Boolean = false,
+    showAnalyticsInline: Boolean = true,
 ) {
     val filtered = filterIdleDrainPeriods(ui.periods, ui.searchQuery)
 
     val avgDrainPerHr = ui.periods.mapNotNull { it.drainPctPerHour }.takeIf { it.isNotEmpty() }?.average()
+    val avgPowerWatts = ui.periods.mapNotNull { it.avgPowerW }.takeIf { it.isNotEmpty() }?.average()
     val totalLostKwh = if (ui.periods.any { it.energyDrainedKwh != null }) {
         ui.periods.sumOf { it.energyDrainedKwh ?: 0.0 }
     } else null
@@ -303,11 +307,28 @@ fun LazyListScope.phantomDrainSectionItems(
 
     if (showSectionHeader) {
         item(key = "phantom-section-header") {
-            ExpressiveSectionHeader(
-                title = "Phantom Drain & Parked Energy",
-                subtitle = "${ui.periods.size} idle period${if (ui.periods.size == 1) "" else "s"}",
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            val subtitleText = buildList {
+                add("${ui.periods.size} period${if (ui.periods.size == 1) "" else "s"}")
+                avgPowerWatts?.let { add("${"%.0f".format(it)} W avg") }
+            }.joinToString(" · ")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, end = 2.dp, top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Idle Periods",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 
@@ -339,7 +360,7 @@ fun LazyListScope.phantomDrainSectionItems(
 
     // Rivian-Reported Parked Energy (Parallax)
     val parkedSamples = ui.parkedEnergy?.samples.orEmpty()
-    if (parkedSamples.isNotEmpty()) {
+    if (showAnalyticsInline && parkedSamples.isNotEmpty()) {
         item(key = "phantom-parked-energy", contentType = "phantom-parked-energy") {
             val tokens = OdometrixTheme.tokens
             val haptics = rememberAppHaptics()
@@ -390,10 +411,12 @@ fun LazyListScope.phantomDrainSectionItems(
                         )
                         val total = breakdown.sumOf { it.second }.coerceAtLeast(0.001)
                         val energyColor = when {
-                            (sample.totalKwh ?: 0.0) <= 1.0 -> tokens.statusPositive
-                            (sample.totalKwh ?: 0.0) <= 3.0 -> tokens.statusWarning
+                            sample.totalKwh == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            sample.totalKwh!! <= 1.0 -> tokens.statusPositive
+                            sample.totalKwh!! <= 3.0 -> tokens.statusWarning
                             else -> tokens.statusDanger
                         }
+                        val rangeColor = if (sample.rangeImpactMiles == null) MaterialTheme.colorScheme.onSurfaceVariant else energyColor
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -401,7 +424,7 @@ fun LazyListScope.phantomDrainSectionItems(
                             Column(Modifier.weight(1f)) {
                                 Text("Energy used", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = UnitConverter.formatEnergy(sample.totalKwh),
+                                    text = UnitConverter.formatEnergy(sample.totalKwh, fallback = "—"),
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum",
@@ -412,7 +435,7 @@ fun LazyListScope.phantomDrainSectionItems(
                             Column(Modifier.weight(1f)) {
                                 Text("Duration", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = formatDurationMinutes(sample.durationMinutes),
+                                    text = formatDurationMinutes(sample.durationMinutes).let { if (it == UnitConverter.NO_DATA) "—" else it },
                                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -420,9 +443,9 @@ fun LazyListScope.phantomDrainSectionItems(
                             Column(Modifier.weight(1f)) {
                                 Text("Range impact", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = UnitConverter.formatDistance(sample.rangeImpactMiles, units),
+                                    text = UnitConverter.formatDistance(sample.rangeImpactMiles, units, fallback = "—"),
                                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = energyColor,
+                                    color = rangeColor,
                                 )
                             }
                         }
@@ -472,7 +495,9 @@ fun LazyListScope.phantomDrainSectionItems(
         }
     }
 
-    // Unified single Hero Card + compact summary chips
+    // Compact summary strip when embedded (single visual hero stays Battery Health at top);
+    // standalone screen keeps the full BentoHeroCard.
+    if (showAnalyticsInline) {
     item(key = "phantom-kpis", contentType = "phantom-kpis") {
         val tokens = OdometrixTheme.tokens
         val drainToneColor = when {
@@ -487,32 +512,64 @@ fun LazyListScope.phantomDrainSectionItems(
             avgSleepPct >= 50.0 -> tokens.statusWarning
             else -> tokens.statusDanger
         }
-        val activeParked = ui.parkedEnergy?.samples?.firstOrNull { it.window == ui.selectedParkedWindow }
-        app.odometrix.core.designsystem.BentoHeroCard(
-            title = "Phantom Drain",
-            subtitle = "Average idle drain · ${ui.periods.size} period${if (ui.periods.size == 1) "" else "s"}",
-            value = avgDrainPerHr?.let { "${"%.2f".format(it)}%/h" } ?: UnitConverter.NO_DATA,
-            iconName = "trending-down",
-            valueColorOverride = drainToneColor,
-            secondaryStats = buildList {
-                add(app.odometrix.core.designsystem.BentoHeroStat("Energy Lost", UnitConverter.formatEnergy(totalLostKwh)))
-                add(app.odometrix.core.designsystem.BentoHeroStat("Periods", ui.periods.size.toString()))
-                add(
-                    app.odometrix.core.designsystem.BentoHeroStat(
-                        "Avg Sleep",
-                        avgSleepPct?.let { "${"%.0f".format(it)}%" } ?: UnitConverter.NO_DATA,
-                        valueColor = sleepToneColor,
-                    ),
-                )
-                activeParked?.totalKwh?.let { kwh ->
-                    add(app.odometrix.core.designsystem.BentoHeroStat("Parked", UnitConverter.formatEnergy(kwh)))
+        if (showSectionHeader) {
+            ExpressiveCard {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    InlineMetricStrip(
+                        items = listOf(
+                            InlineMetricItem(
+                                label = "Avg Drain",
+                                value = avgDrainPerHr?.let { "${"%.2f".format(it)}%/h" } ?: "—",
+                                valueColor = drainToneColor,
+                            ),
+                            InlineMetricItem(
+                                label = "Energy Lost",
+                                value = UnitConverter.formatEnergy(totalLostKwh, fallback = "—"),
+                            ),
+                            InlineMetricItem(
+                                label = "Avg Sleep",
+                                value = avgSleepPct?.let { "${"%.0f".format(it)}%" } ?: "—",
+                                valueColor = sleepToneColor,
+                            ),
+                            InlineMetricItem(
+                                label = "Periods",
+                                value = ui.periods.size.toString(),
+                            ),
+                        ),
+                    )
                 }
-            },
-        )
+            }
+        } else {
+            val activeParked = ui.parkedEnergy?.samples?.firstOrNull { it.window == ui.selectedParkedWindow }
+            app.odometrix.core.designsystem.BentoHeroCard(
+                title = "Phantom Drain",
+                subtitle = "Average idle drain · ${ui.periods.size} period${if (ui.periods.size == 1) "" else "s"}",
+                value = avgDrainPerHr?.let { "${"%.2f".format(it)}%/h" } ?: UnitConverter.NO_DATA,
+                iconName = "trending-down",
+                valueColorOverride = drainToneColor,
+                secondaryStats = buildList {
+                    add(app.odometrix.core.designsystem.BentoHeroStat("Energy Lost", UnitConverter.formatEnergy(totalLostKwh)))
+                    add(app.odometrix.core.designsystem.BentoHeroStat("Periods", ui.periods.size.toString()))
+                    add(
+                        app.odometrix.core.designsystem.BentoHeroStat(
+                            "Avg Sleep",
+                            avgSleepPct?.let { "${"%.0f".format(it)}%" } ?: UnitConverter.NO_DATA,
+                            valueColor = sleepToneColor,
+                        ),
+                    )
+                    activeParked?.totalKwh?.let { kwh ->
+                        add(app.odometrix.core.designsystem.BentoHeroStat("Parked", UnitConverter.formatEnergy(kwh)))
+                    }
+                },
+            )
+        }
     }
 
     // Phantom drain trend chart
-    if (ui.periods.isNotEmpty()) {
+    if (showAnalyticsInline && ui.periods.isNotEmpty()) {
         item(key = "phantom-chart", contentType = "phantom-chart") {
             val tokens = OdometrixTheme.tokens
             val drainTrendSeries = remember(ui.periods, tokens.statusWarning) {
@@ -553,6 +610,7 @@ fun LazyListScope.phantomDrainSectionItems(
                 }
             }
         }
+    }
     }
 
     // Search row (with optional inline Excluded chip only in standalone mode)
@@ -621,6 +679,100 @@ fun LazyListScope.phantomDrainSectionItems(
     }
 }
 
+/**
+ * Modal sheet content for the Battery tab's `Drain Details` pill button:
+ * Phantom Drain summary strip + Idle Drain Rate Trend chart + Rivian-Reported Parked Energy.
+ */
+@Composable
+fun PhantomDrainAnalyticsSheetContent(
+    ui: PhantomDrainUiState,
+    units: UnitPreferences,
+    onSelectWindow: (String) -> Unit,
+) {
+    val tokens = OdometrixTheme.tokens
+    val haptics = rememberAppHaptics()
+    val avgDrainPerHr = ui.periods.mapNotNull { it.drainPctPerHour }.takeIf { it.isNotEmpty() }?.average()
+    val avgPowerWatts = ui.periods.mapNotNull { it.avgPowerW }.takeIf { it.isNotEmpty() }?.average()
+    val totalLostKwh = if (ui.periods.any { it.energyDrainedKwh != null }) {
+        ui.periods.sumOf { it.energyDrainedKwh ?: 0.0 }
+    } else null
+    val avgSleepPct = ui.periods.mapNotNull { it.sleepSharePct }.takeIf { it.isNotEmpty() }?.average()
+    val drainTone = when {
+        avgDrainPerHr == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        avgDrainPerHr <= 0.15 -> tokens.statusPositive
+        avgDrainPerHr <= 0.40 -> tokens.statusWarning
+        else -> tokens.statusDanger
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        InlineMetricStrip(
+            items = listOf(
+                InlineMetricItem("Avg Drain", avgDrainPerHr?.let { "${"%.2f".format(it)}%/h" } ?: "—", valueColor = drainTone),
+                InlineMetricItem("Lost", UnitConverter.formatEnergy(totalLostKwh, fallback = "—")),
+                InlineMetricItem("Avg Draw", avgPowerWatts?.let { "${"%.0f".format(it)} W" } ?: "—"),
+                InlineMetricItem("Sleep", avgSleepPct?.let { "${"%.0f".format(it)}%" } ?: "—"),
+            ),
+        )
+        if (ui.periods.isNotEmpty()) {
+            val drainTrendSeries = remember(ui.periods, tokens.statusWarning) {
+                listOf(
+                    ChartSeriesData(
+                        id = "drain",
+                        label = "Drain %/h",
+                        unit = "%/h",
+                        color = tokens.statusWarning,
+                        samples = ui.periods.mapIndexed { idx, p ->
+                            ChartSample(
+                                x = idx.toDouble(),
+                                y = p.drainPctPerHour,
+                                label = UnitConverter.formatHumanDate(p.startedAt),
+                            )
+                        },
+                        mark = SeriesMark.BAR,
+                    ),
+                )
+            }
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(Modifier.padding(12.dp)) {
+                    RichTimeSeriesChart(series = drainTrendSeries, height = 180.dp)
+                }
+            }
+        }
+        val parkedSamples = ui.parkedEnergy?.samples.orEmpty()
+        if (parkedSamples.isNotEmpty()) {
+            val windows = listOf("since_parked" to "Since parked", "8h" to "8 hours", "24h" to "24 hours")
+            val sample = parkedSamples.firstOrNull { it.window == ui.selectedParkedWindow }
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                windows.forEachIndexed { idx, (key, label) ->
+                    val hasSample = parkedSamples.any { it.window == key }
+                    SegmentedButton(
+                        selected = ui.selectedParkedWindow == key,
+                        enabled = hasSample,
+                        onClick = {
+                            haptics.toggle(true)
+                            onSelectWindow(key)
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(idx, 3),
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            if (sample != null) {
+                InlineMetricStrip(
+                    items = listOf(
+                        InlineMetricItem("Energy", UnitConverter.formatEnergy(sample.totalKwh, fallback = "—")),
+                        InlineMetricItem("Duration", formatDurationMinutes(sample.durationMinutes).let { if (it == UnitConverter.NO_DATA) "—" else it }),
+                        InlineMetricItem("Range", UnitConverter.formatDistance(sample.rangeImpactMiles, units, fallback = "—")),
+                    ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun IdleSessionCard(
     period: IdleDrainPeriod,
@@ -655,18 +807,31 @@ private fun IdleSessionCard(
         if (lost > 0.05) "-$formatted" else formatted
     }
 
+    val conciseSubtitle = remember(durationText, startSoc, endSoc, period.socLostPct) {
+        val parkedPart = if (durationText != UnitConverter.NO_DATA) "Parked $durationText" else "Idle session"
+        val socPart = when {
+            startSoc != null && endSoc != null -> "${startSoc.toInt()}% → ${endSoc.toInt()}%"
+            startSoc != null -> "from ${startSoc.toInt()}%"
+            endSoc != null -> "to ${endSoc.toInt()}%"
+            else -> null
+        }
+        val lostPart = period.socLostPct?.let { if (it > 0.05) "(-${"%.1f".format(it)}%)" else "(0%)" }
+        val socSummary = listOfNotNull(socPart, lostPart).joinToString(" ").ifBlank { null }
+        listOfNotNull(parkedPart, socSummary).joinToString(" · ")
+    }
+
     ExpressiveCard(
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.large,
         onClick = { expanded = !expanded },
         modifier = modifier,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Top header row: Parked date & duration on left, Energy & Range lost optically aligned on right
+            // Compact Stitch-aligned collapsed row: Date & parked/SoC summary on left, energy & drain rate on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -674,7 +839,7 @@ private fun IdleSessionCard(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
                         text = UnitConverter.formatHumanDateTime(period.startedAt),
@@ -684,7 +849,7 @@ private fun IdleSessionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (durationText != UnitConverter.NO_DATA) "Parked $durationText" else "Idle session",
+                        text = conciseSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -693,10 +858,10 @@ private fun IdleSessionCard(
                 }
                 Column(
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = UnitConverter.formatEnergy(period.energyDrainedKwh),
+                        text = UnitConverter.formatEnergy(period.energyDrainedKwh, fallback = "—"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
@@ -704,56 +869,25 @@ private fun IdleSessionCard(
                         color = if (period.energyDrainedKwh != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
-                    if (rangeLostText != null) {
-                        Text(
-                            text = rangeLostText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = rateColor,
-                            maxLines = 1,
-                        )
-                    }
+                    Text(
+                        text = rate?.let { "${"%.2f".format(it)}%/h" } ?: "—",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = rateColor,
+                        maxLines = 1,
+                    )
                 }
             }
 
-            // Visual SoC Bar + status pills (Cold Range / Excluded) cleanly aligned
-            if (startSoc != null || endSoc != null || period.reducedRange || period.isExcluded) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (startSoc != null || endSoc != null) {
-                                val socLabel = when {
-                                    startSoc != null && endSoc != null -> "Battery ${startSoc.toInt()}% → ${endSoc.toInt()}%"
-                                    startSoc != null -> "Started at ${startSoc.toInt()}%"
-                                    else -> "Ended at ${endSoc!!.toInt()}%"
-                                }
-                                Text(
-                                    text = socLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                val lostPct = period.socLostPct
-                                if (lostPct != null) {
-                                    Text(
-                                        text = if (lostPct > 0.05) "-${"%.1f".format(lostPct)}%" else "0%",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        color = rateColor,
-                                    )
-                                }
-                            }
-                        }
+            // Tap-to-expand visual SoC bar, metric strip, badges & diagnostics
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (period.reducedRange || period.isExcluded) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -764,7 +898,7 @@ private fun IdleSessionCard(
                                     color = tokens.statusInfo.copy(alpha = if (tokens.isDark) 0.22f else 0.14f),
                                 ) {
                                     Text(
-                                        text = "Cold Impact",
+                                        text = "Cold impact",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = tokens.statusInfo,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
@@ -811,60 +945,30 @@ private fun IdleSessionCard(
                             )
                         }
                     }
-                }
-            }
 
-            // Symmetrical 3-column readable metric strip with subtle hairlines
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IdleCardMetric(
-                        label = "Drain Rate",
-                        value = rate?.let { "${"%.2f".format(it)}%/h" } ?: UnitConverter.NO_DATA,
-                        valueColor = rateColor,
-                        modifier = Modifier.weight(1f),
+                    InlineMetricStrip(
+                        items = listOf(
+                            InlineMetricItem(
+                                label = "Drain Rate",
+                                value = rate?.let { "${"%.2f".format(it)}%/h" } ?: "—",
+                                valueColor = rateColor,
+                            ),
+                            InlineMetricItem(
+                                label = "Avg Draw",
+                                value = period.avgPowerW?.let { "${"%.0f".format(it)} W" } ?: "—",
+                            ),
+                            InlineMetricItem(
+                                label = "Sleep",
+                                value = period.sleepSharePct?.let { "${"%.0f".format(it)}%" } ?: "—",
+                                valueColor = sleepColor,
+                            ),
+                        ),
                     )
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(24.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    )
-                    IdleCardMetric(
-                        label = "Avg Draw",
-                        value = period.avgPowerW?.let { "${"%.0f".format(it)} W" } ?: UnitConverter.NO_DATA,
-                        valueColor = if (period.avgPowerW != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(24.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    )
-                    IdleCardMetric(
-                        label = "Sleep",
-                        value = period.sleepSharePct?.let { "${"%.0f".format(it)}%" } ?: UnitConverter.NO_DATA,
-                        valueColor = sleepColor,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
 
-            // Tap-to-expand period diagnostics
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    if (rangeLostText != null) {
+                        IdleDetailRow("Range lost", rangeLostText)
+                    }
                     if (!period.periodEnd.isNullOrBlank()) {
                         IdleDetailRow("Ended", UnitConverter.formatHumanDateTime(period.periodEnd))
                     }

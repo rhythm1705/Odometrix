@@ -8,6 +8,7 @@ import app.odometrix.core.network.AuthSessionStore
 import app.odometrix.core.network.LiveTelemetryClient
 import app.odometrix.core.network.OdometrixApiClient
 import app.odometrix.core.network.OdometrixHttpClientFactory
+import app.odometrix.core.network.SavedAccountSession
 import app.odometrix.core.network.StoredAuthState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,8 @@ data class SessionUiState(
     val hydrated: Boolean = false,
     val activeServer: ServerProfile? = null,
     val servers: List<ServerProfile> = emptyList(),
+    val activeAccountId: String? = null,
+    val savedAccounts: List<SavedAccountSummary> = emptyList(),
     val isAuthenticated: Boolean = false,
     val isOfflineReadOnly: Boolean = false,
     val bannerKind: AppBannerKind = AppBannerKind.NONE,
@@ -119,10 +122,29 @@ class OdometrixSessionRepository(
                     cookieRefreshToken = null,
                     userId = null,
                     explicitLogout = false,
+                    activeAccountId = null,
+                    accounts = stored.accounts.filterNot { it.serverId == DEFAULT_SERVER_ID },
                 )
             }
 
             return stored
+        }
+
+        internal fun toAccountSummaries(stored: StoredAuthState): List<SavedAccountSummary> {
+            val serverId = stored.activeServer?.id ?: return emptyList()
+            return stored.accounts
+                .filter { it.serverId == serverId }
+                .sortedByDescending { it.lastUsedEpochMs }
+                .map {
+                    SavedAccountSummary(
+                        id = it.id,
+                        serverId = it.serverId,
+                        userId = it.userId,
+                        email = it.email,
+                        role = it.role,
+                        lastUsedEpochMs = it.lastUsedEpochMs,
+                    )
+                }
         }
     }
 
@@ -145,6 +167,8 @@ class OdometrixSessionRepository(
                     hydrated = true,
                     activeServer = stored.activeServer,
                     servers = stored.servers,
+                    activeAccountId = stored.activeAccountId,
+                    savedAccounts = toAccountSummaries(stored),
                     isAuthenticated = false,
                 )
             }
@@ -157,6 +181,8 @@ class OdometrixSessionRepository(
             it.copy(
                 activeServer = stored.activeServer,
                 servers = stored.servers,
+                activeAccountId = stored.activeAccountId,
+                savedAccounts = toAccountSummaries(stored),
             )
         }
 
@@ -291,7 +317,31 @@ class OdometrixSessionRepository(
     suspend fun loadAuthenticatedBootstrap(fallbackUserId: String? = null) {
         val result = runCatching {
             val me = api.getMe()
-            sessionStore.update { it.copy(userId = me.userId, defaultVehicleId = me.defaultVehicleId) }
+            val nowMs = System.currentTimeMillis()
+            sessionStore.update { cur ->
+                val serverId = cur.activeServer?.id ?: DEFAULT_SERVER_ID
+                val accountId = "$serverId:${me.userId}"
+                val updatedAccount = SavedAccountSession(
+                    id = accountId,
+                    serverId = serverId,
+                    userId = me.userId,
+                    email = me.email,
+                    role = me.role,
+                    accessToken = cur.accessToken,
+                    accessTokenExpiresAtMs = cur.accessTokenExpiresAtMs,
+                    refreshToken = cur.refreshToken,
+                    cookieRefreshToken = cur.cookieRefreshToken,
+                    defaultVehicleId = me.defaultVehicleId,
+                    lastUsedEpochMs = nowMs,
+                )
+                val others = cur.accounts.filterNot { it.id == accountId }
+                cur.copy(
+                    userId = me.userId,
+                    defaultVehicleId = me.defaultVehicleId,
+                    activeAccountId = accountId,
+                    accounts = listOf(updatedAccount) + others,
+                )
+            }
             val (prefs, themePair, catalog, vehiclesResult, version, tz) = coroutineScope {
                 val prefsD = async { runCatching { api.getPreferences() }.getOrDefault(UserPreferencesResponse()) }
                 val themeD = async {
@@ -332,9 +382,12 @@ class OdometrixSessionRepository(
                 ?: vehicles.firstOrNull { it.isDefault }?.id
                 ?: vehicles.firstOrNull()?.id
 
+            val storedAfterMe = sessionStore.state.value
             _state.update {
                 it.copy(
                     hydrated = true,
+                    activeAccountId = storedAfterMe.activeAccountId,
+                    savedAccounts = toAccountSummaries(storedAfterMe),
                     isAuthenticated = true,
                     isOfflineReadOnly = false,
                     bannerKind = AppBannerKind.NONE,
@@ -563,20 +616,144 @@ class OdometrixSessionRepository(
             },
         )
 
+    suspend fun beginAddAccount() {
+        snapshotActiveAccountTokens()
+        liveClient.disconnect()
+        reconnectJob?.cancel()
+        feedHealthJob?.cancel()
+        sessionStore.update { cur ->
+            cur.copy(
+                accessToken = null,
+                accessTokenExpiresAtMs = 0L,
+                refreshToken = null,
+                cookieRefreshToken = null,
+                userId = null,
+                defaultVehicleId = null,
+                activeAccountId = null,
+                explicitLogout = true,
+            )
+        }
+        val stored = sessionStore.state.value
+        _state.update {
+            SessionUiState(
+                hydrated = true,
+                activeServer = stored.activeServer,
+                servers = stored.servers,
+                activeAccountId = null,
+                savedAccounts = toAccountSummaries(stored),
+                isAuthenticated = false,
+            )
+        }
+    }
+
+    suspend fun switchAccount(accountId: String): Boolean {
+        val target = sessionStore.state.value.accounts.firstOrNull { it.id == accountId } ?: return false
+        snapshotActiveAccountTokens()
+        liveClient.disconnect()
+        reconnectJob?.cancel()
+        feedHealthJob?.cancel()
+        val nowMs = System.currentTimeMillis()
+        sessionStore.update { cur ->
+            val updatedTarget = target.copy(lastUsedEpochMs = nowMs)
+            val others = cur.accounts.filterNot { it.id == target.id }
+            cur.copy(
+                activeServerId = target.serverId,
+                activeAccountId = target.id,
+                accounts = listOf(updatedTarget) + others,
+                accessToken = target.accessToken,
+                accessTokenExpiresAtMs = target.accessTokenExpiresAtMs,
+                refreshToken = target.refreshToken,
+                cookieRefreshToken = target.cookieRefreshToken,
+                userId = target.userId,
+                defaultVehicleId = target.defaultVehicleId,
+                explicitLogout = false,
+            )
+        }
+        val stored = sessionStore.state.value
+        _state.update {
+            SessionUiState(
+                hydrated = false,
+                activeServer = stored.activeServer,
+                servers = stored.servers,
+                activeAccountId = stored.activeAccountId,
+                savedAccounts = toAccountSummaries(stored),
+            )
+        }
+        val restored = hydrateCachedSession(target.userId, offlineReadOnly = false)
+        if (restored) {
+            scope.launch { loadAuthenticatedBootstrap(target.userId) }
+        } else {
+            try {
+                loadAuthenticatedBootstrap(target.userId)
+            } finally {
+                _state.update { it.copy(hydrated = true) }
+            }
+        }
+        return true
+    }
+
+    suspend fun removeSavedAccount(accountId: String) {
+        if (accountId == sessionStore.state.value.activeAccountId) {
+            signOut()
+            return
+        }
+        sessionStore.update { cur ->
+            cur.copy(accounts = cur.accounts.filterNot { it.id == accountId })
+        }
+        val stored = sessionStore.state.value
+        _state.update { it.copy(savedAccounts = toAccountSummaries(stored)) }
+    }
+
+    private suspend fun snapshotActiveAccountTokens() {
+        val cur = sessionStore.state.value
+        val activeId = cur.activeAccountId ?: return
+        val existing = cur.accounts.firstOrNull { it.id == activeId } ?: return
+        if (cur.accessToken.isNullOrBlank() && cur.refreshToken.isNullOrBlank() && cur.cookieRefreshToken.isNullOrBlank()) {
+            return
+        }
+        val updated = existing.copy(
+            accessToken = cur.accessToken,
+            accessTokenExpiresAtMs = cur.accessTokenExpiresAtMs,
+            refreshToken = cur.refreshToken,
+            cookieRefreshToken = cur.cookieRefreshToken,
+            defaultVehicleId = cur.defaultVehicleId,
+            lastUsedEpochMs = System.currentTimeMillis(),
+        )
+        sessionStore.update { s ->
+            s.copy(accounts = listOf(updated) + s.accounts.filterNot { it.id == activeId })
+        }
+    }
+
     suspend fun signOut() {
         val currentUid = _state.value.me?.userId
+        val activeAccountId = sessionStore.state.value.activeAccountId
         val refreshTok = sessionStore.state.value.let { it.refreshToken ?: it.cookieRefreshToken }
         runCatching { api.logout(refreshTok) }
         liveClient.disconnect()
         reconnectJob?.cancel()
         feedHealthJob?.cancel()
         currentUid?.let { snapshotDao.clearForUser(it) }
-        sessionStore.clearSession(explicitLogout = true)
+        sessionStore.update { cur ->
+            cur.copy(
+                accessToken = null,
+                accessTokenExpiresAtMs = 0L,
+                refreshToken = null,
+                cookieRefreshToken = null,
+                userId = null,
+                defaultVehicleId = null,
+                activeAccountId = null,
+                explicitLogout = true,
+                accounts = cur.accounts.filterNot { it.id == activeAccountId },
+            )
+        }
+        val stored = sessionStore.state.value
         _state.update {
             SessionUiState(
                 hydrated = true,
-                activeServer = it.activeServer,
-                servers = it.servers,
+                activeServer = stored.activeServer,
+                servers = stored.servers,
+                activeAccountId = null,
+                savedAccounts = toAccountSummaries(stored),
             )
         }
     }

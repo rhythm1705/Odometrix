@@ -284,6 +284,19 @@ class AuthViewModel @Inject constructor(
         }
     }
 
+    fun switchToSavedAccount(accountId: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(loading = true, error = null) }
+            val ok = sessionRepo.switchAccount(accountId)
+            _ui.update {
+                it.copy(
+                    loading = false,
+                    error = if (ok) null else "Saved account session is no longer available",
+                )
+            }
+        }
+    }
+
     fun previewInvitation(token: String) {
         viewModelScope.launch {
             _ui.update { it.copy(loading = true, error = null) }
@@ -932,6 +945,35 @@ fun LoginScreen(
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
+                    }
+                }
+            }
+
+            if (session.savedAccounts.isNotEmpty() && !setupRequired) {
+                Text(
+                    text = "Saved Accounts",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                session.savedAccounts.forEach { acct ->
+                    ExpressiveCard(
+                        onClick = {
+                            if (!ui.loading) viewModel.switchToSavedAccount(acct.id)
+                        },
+                    ) {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            headlineContent = { Text(acct.email) },
+                            supportingContent = { Text(acct.role.replace('_', ' ')) },
+                            leadingContent = {
+                                ExpressiveIconBadge(
+                                    icon = Icons.Rounded.Key,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            },
+                            trailingContent = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                        )
                     }
                 }
             }

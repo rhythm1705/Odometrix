@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -251,8 +252,7 @@ fun RiviamigoMapSurface(
     val isPreview = LocalInspectionMode.current
     var showAttribution by remember { mutableStateOf(false) }
     var mapReady by remember { mutableStateOf(false) }
-    var showInteractivePopup by remember { mutableStateOf(false) }
-    var showLocationsSheet by remember { mutableStateOf(false) }
+    var showMapSheet by remember { mutableStateOf(false) }
     var internalSelectedId by remember(selectedLocationId) { mutableStateOf(selectedLocationId) }
 
     val effectiveLocations = remember(locations, navigation) {
@@ -271,22 +271,15 @@ fun RiviamigoMapSurface(
             }
         }
     }
-    val hasMultiLocations = effectiveLocations.size > 1
-
-    val effectiveStaticTap: (() -> Unit)? = remember(interactive, onMapClick, enablePopupOnTap, hasMultiLocations) {
+    val effectiveStaticTap: (() -> Unit)? = remember(interactive, onMapClick, enablePopupOnTap, effectiveLocations.size) {
         if (interactive) {
             null
-        } else if (hasMultiLocations) {
-            {
-                haptics.click()
-                showLocationsSheet = true
-            }
         } else if (onMapClick != null) {
             onMapClick
-        } else if (enablePopupOnTap) {
+        } else if (enablePopupOnTap || effectiveLocations.isNotEmpty()) {
             {
                 haptics.click()
-                showInteractivePopup = true
+                showMapSheet = true
             }
         } else {
             null
@@ -999,299 +992,170 @@ fun RiviamigoMapSurface(
         }
     }
 
-    // Universal interactive Material 3 Card popup with bottom Navigate & Close buttons
-    if (showInteractivePopup) {
-        val resolvedNavTarget = navigationTarget
-            ?: vehicleLocation?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
-            ?: navigation?.route?.stops?.lastOrNull()
-                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
-                ?.let { GeoPoint(it.latitude, it.longitude) }
-            ?: validRoutes.firstOrNull()?.points?.lastOrNull()
-                ?.takeIf { it.latitude != 0.0 || it.longitude != 0.0 }
-        val resolvedNavLabel = navigationLabel?.takeIf { it.isNotBlank() }
-            ?: navigation?.route?.stops?.lastOrNull()?.name?.takeIf { it.isNotBlank() }
-            ?: popupTitle
-        val canNavigate = resolvedNavTarget != null || !navigationLabel.isNullOrBlank()
+    // Unified interactive ModalBottomSheet: map fixed at top + locations list visible below,
+    // no Close button (user drags down from the top handle / taps scrim / presses Back).
+    if (showMapSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-        Dialog(
-            onDismissRequest = { showInteractivePopup = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            ElevatedCard(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 22.dp)
-                    .systemBarsPadding(),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 8.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = if (canNavigate) {
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptics.click()
-                                    NavigationIntents.openLocation(
-                                        context = context,
-                                        latitude = resolvedNavTarget?.latitude,
-                                        longitude = resolvedNavTarget?.longitude,
-                                        label = resolvedNavLabel,
-                                        query = navigationLabel,
-                                    )
-                                }
-                                .padding(vertical = 2.dp)
-                        } else {
-                            Modifier.fillMaxWidth()
-                        },
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = popupTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (canNavigate) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Directions,
-                                    contentDescription = "Open in navigation app",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = popupSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .clip(MaterialTheme.shapes.large),
-                    ) {
-                        RiviamigoMapSurface(
-                            routes = routes,
-                            modifier = Modifier.fillMaxSize(),
-                            height = Dp.Unspecified,
-                            vehicleLocation = vehicleLocation,
-                            vehicleFacingDeg = vehicleFacingDeg,
-                            activeHoverPoint = activeHoverPoint,
-                            navigation = navigation,
-                            mapStyle = mapStyle,
-                            loading = loading,
-                            wholeRouteMode = wholeRouteMode,
-                            onToggleWholeRoute = onToggleWholeRoute,
-                            onRouteTap = onRouteTap,
-                            interactive = true,
-                            enablePopupOnTap = false,
-                            bottomOverlay = bottomOverlay,
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (canNavigate) {
-                            Button(
-                                onClick = {
-                                    haptics.click()
-                                    NavigationIntents.openLocation(
-                                        context = context,
-                                        latitude = resolvedNavTarget?.latitude,
-                                        longitude = resolvedNavTarget?.longitude,
-                                        label = resolvedNavLabel,
-                                        query = navigationLabel,
-                                    )
-                                },
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Directions,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Navigate")
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                haptics.click()
-                                showInteractivePopup = false
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Close")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showLocationsSheet && effectiveLocations.isNotEmpty()) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         ModalBottomSheet(
-            onDismissRequest = { showLocationsSheet = false },
+            onDismissRequest = { showMapSheet = false },
             sheetState = sheetState,
             dragHandle = { BottomSheetDefaults.DragHandle() },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = popupTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "${effectiveLocations.size} locations on map",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            haptics.click()
-                            showLocationsSheet = false
-                            showInteractivePopup = true
-                        },
-                    ) {
-                        Text("Full Map")
-                    }
+                    Text(
+                        text = popupTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = popupSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+
+                // Fixed-height interactive map on top (outer Column does NOT scroll, so panning never collides)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (effectiveLocations.isNotEmpty()) 290.dp else 380.dp)
+                        .clip(MaterialTheme.shapes.large),
                 ) {
-                    items(effectiveLocations, key = { it.id }) { pin ->
-                        val isSelected = pin.id == internalSelectedId
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.large)
-                                .clickable {
-                                    haptics.click()
-                                    internalSelectedId = pin.id
-                                    onLocationSelected?.invoke(pin)
-                                    showLocationsSheet = false
+                    RiviamigoMapSurface(
+                        routes = routes,
+                        modifier = Modifier.fillMaxSize(),
+                        height = Dp.Unspecified,
+                        vehicleLocation = vehicleLocation,
+                        vehicleFacingDeg = vehicleFacingDeg,
+                        activeHoverPoint = activeHoverPoint,
+                        navigation = navigation,
+                        locations = locations,
+                        selectedLocationId = internalSelectedId,
+                        onLocationSelected = { pin ->
+                            internalSelectedId = pin.id
+                            onLocationSelected?.invoke(pin)
+                        },
+                        mapStyle = mapStyle,
+                        loading = loading,
+                        wholeRouteMode = wholeRouteMode,
+                        onToggleWholeRoute = onToggleWholeRoute,
+                        onRouteTap = onRouteTap,
+                        interactive = true,
+                        enablePopupOnTap = false,
+                        bottomOverlay = bottomOverlay,
+                    )
+                }
+
+                // Locations list immediately visible below the map
+                if (effectiveLocations.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(effectiveLocations, key = { it.id }) { pin ->
+                            val isSelected = pin.id == internalSelectedId
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
                                 },
-                        ) {
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LocationOn,
-                                        contentDescription = null,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                headlineContent = {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = pin.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable {
+                                        haptics.click()
+                                        internalSelectedId = pin.id
+                                        onLocationSelected?.invoke(pin)
+                                        NavigationIntents.openLocation(
+                                            context = context,
+                                            latitude = pin.point.latitude,
+                                            longitude = pin.point.longitude,
+                                            label = pin.name,
+                                            query = pin.address ?: pin.name,
                                         )
-                                        pin.badge?.takeIf { it.isNotBlank() }?.let { badge ->
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                            ) {
-                                                Text(
-                                                    text = badge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                )
+                                    },
+                            ) {
+                                ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                    leadingContent = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOn,
+                                            contentDescription = null,
+                                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    headlineContent = {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = pin.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            pin.badge?.takeIf { it.isNotBlank() }?.let { badge ->
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = badge,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                },
-                                supportingContent = {
-                                    val sub = listOfNotNull(
-                                        pin.address?.takeIf { it.isNotBlank() },
-                                        pin.detail?.takeIf { it.isNotBlank() },
-                                    ).joinToString(" · ")
-                                    if (sub.isNotBlank()) {
-                                        Text(
-                                            text = sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                },
-                                trailingContent = {
-                                    if (isSelected) {
+                                    },
+                                    supportingContent = {
+                                        val sub = listOfNotNull(
+                                            pin.address?.takeIf { it.isNotBlank() },
+                                            pin.detail?.takeIf { it.isNotBlank() },
+                                        ).joinToString(" · ")
+                                        if (sub.isNotBlank()) {
+                                            Text(
+                                                text = sub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    },
+                                    trailingContent = {
                                         Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = "Selected",
+                                            imageVector = Icons.Rounded.Directions,
+                                            contentDescription = "Navigate",
                                             tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
                                         )
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
                         }
                     }
                 }

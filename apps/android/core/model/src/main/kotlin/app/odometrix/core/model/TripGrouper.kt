@@ -55,11 +55,56 @@ data class TripGroup(
 object TripGrouper {
     const val DEFAULT_GAP_MINUTES = 180
     val PRESET_GAP_MINUTES = listOf(60, 120, 180, 360)
+    /** Safety cap when grouping drives until the vehicle returns home (protects against deleted/moved old home). */
+    const val MAX_AWAY_STOP_SECONDS = 7L * 24L * 3600L
+
+    private fun isHomePlace(place: SavedPlace): Boolean =
+        place.isHome || place.effectivePlaceType.equals("home", ignoreCase = true)
+
+    private fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val r = 6_371_000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = kotlin.math.sin(dLat / 2.0) * kotlin.math.sin(dLat / 2.0) +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLng / 2.0) * kotlin.math.sin(dLng / 2.0)
+        val c = 2.0 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1.0 - a))
+        return r * c
+    }
+
+    internal fun isDriveAtHome(
+        lat: Double?,
+        lng: Double?,
+        placeName: String?,
+        homePlaces: List<SavedPlace>,
+    ): Boolean {
+        val normalizedName = placeName?.trim()
+        if (normalizedName != null && normalizedName.equals("home", ignoreCase = true)) {
+            return true
+        }
+        val homes = homePlaces.filter(::isHomePlace)
+        for (home in homes) {
+            if (normalizedName != null && normalizedName.equals(home.name.trim(), ignoreCase = true)) {
+                return true
+            }
+            if (lat != null && lng != null && (lat != 0.0 || lng != 0.0) &&
+                (home.latitude != 0.0 || home.longitude != 0.0)
+            ) {
+                val radius = maxOf(home.radiusMeters, 150.0)
+                if (haversineMeters(lat, lng, home.latitude, home.longitude) <= radius) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
 
     fun group(
         drives: List<TripSummary>,
         maxGapMinutes: Int = DEFAULT_GAP_MINUTES,
         vehicleCapacityKwh: Double? = null,
+        homePlaces: List<SavedPlace> = emptyList(),
+        groupUntilHome: Boolean = false,
     ): List<TripGroup> {
         if (drives.isEmpty()) return emptyList()
         val maxGapSeconds = maxGapMinutes.coerceAtLeast(0).toLong() * 60L
@@ -68,6 +113,13 @@ object TripGrouper {
         val builtGroups = mutableListOf<Pair<Long?, TripGroup>>()
 
         for ((vehicleId, vehicleDrives) in byVehicle) {
+            val hasHomeSignal = groupUntilHome && (
+                homePlaces.any(::isHomePlace) ||
+                    vehicleDrives.any {
+                        it.startPlace?.trim()?.equals("home", ignoreCase = true) == true ||
+                            it.endPlace?.trim()?.equals("home", ignoreCase = true) == true
+                    }
+                )
             val ordered = vehicleDrives
                 .map { drive ->
                     val startMs = UnitConverter.parseIsoEpochMillis(drive.startedAt)
@@ -107,7 +159,15 @@ object TripGrouper {
                     null
                 }
 
-                if (gapSeconds != null && gapSeconds in 0L..maxGapSeconds) {
+                val shouldMerge = if (hasHomeSignal) {
+                    val prevEndedHome = isDriveAtHome(prev.drive.endLat, prev.drive.endLng, prev.drive.endPlace, homePlaces)
+                    val nextStartedHome = isDriveAtHome(item.drive.startLat, item.drive.startLng, item.drive.startPlace, homePlaces)
+                    !prevEndedHome && !nextStartedHome && gapSeconds != null && gapSeconds in 0L..MAX_AWAY_STOP_SECONDS
+                } else {
+                    gapSeconds != null && gapSeconds in 0L..maxGapSeconds
+                }
+
+                if (shouldMerge) {
                     currentLegs.add(item)
                     currentStops.add(gapSeconds)
                 } else {

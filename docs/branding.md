@@ -339,3 +339,10 @@ that Rivian guarantees an expiration date.
 ## Native Android (Material 3 Expressive)
 
 `apps/android/core/designsystem` maps Odometrix's account-backed themes (`Classic`, `RAD`, and published Theme Studio revisions) directly into Material 3 Expressive (`MaterialExpressiveTheme`, `MotionScheme.expressive()`) alongside `LocalOdometrixTokens` for status, charging, drive-mode, chart-series (`series-01`..`series-16`), map-route, and `OverviewDriveWave` colors. An optional Android-local **Material You Dynamic Color** toggle in Settings → Appearance may adapt surfaces and primary accent on Android 12+ while keeping semantic status and chart series contrast accessible.
+
+### Shared Android Decluttering Patterns
+
+- **Tonal surface separation over hairline borders:** Cards, vehicle artwork frames, and status pills rely on Material 3 tonal surface steps (`surfaceContainerLow` → `surfaceContainer` → `surfaceContainerHigh`) instead of decorative `BorderStroke` outlines.
+- **Single hero per hub & `InlineMetricStrip`:** Top-level hubs (`Battery`, `Charging`, `Trips`) and detail screens (`ChargeSessionDetailScreen`, `TripDetailScreen`) lead with one `28.dp` `extraLarge` hero card containing a single primary numeral and compact equal-weight `InlineMetricStrip` rows separated by subtle `1.dp` hairlines with `tabular-nums` (`tnum`). Missing values normalize to a calm `—`.
+- **`CollapsibleSectionCard` for secondary diagnostics:** Embedded diagnostic sections such as **Vehicle Diagnostics** on the Vehicle Overview hub stay collapsed by default behind a single-line status summary until expanded.
+- **Standard card shapes:** Hero cards and bottom sheets use `extraLarge` (`28.dp`), list/telemetry cards use `large` (`20.dp`), metric strips and map frames use `medium` (`16.dp`), and interactive filter/status pills use `CircleShape`.

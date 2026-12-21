@@ -666,6 +666,78 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.odometrix.co
                 Text("Sign Out")
             }
         }
+        SectionCard("Accounts") {
+            if (session.savedAccounts.isEmpty()) {
+                Text(
+                    "Sign in with another account to switch between them without retyping credentials.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                session.savedAccounts.forEach { acct ->
+                    val isActive = acct.id == session.activeAccountId
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (isActive) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(acct.email, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                Text(
+                                    text = if (isActive) "Active · ${acct.role.humanizeTelemetry()}" else acct.role.humanizeTelemetry(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (!isActive) {
+                                TextButton(
+                                    onClick = { vm.switchAccount(acct.id) },
+                                    enabled = !ui.saving,
+                                ) {
+                                    Text("Switch")
+                                }
+                                IconButton(
+                                    onClick = { vm.removeSavedAccount(acct.id) },
+                                    enabled = !ui.saving,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Remove saved account",
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = vm::addAccount,
+                enabled = !ui.saving,
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Icon(Icons.Rounded.People, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Add Account")
+            }
+        }
         if (vm.isStagingEnvironment) {
             var endpointInput by remember(session.activeServer?.baseUrl) {
                 mutableStateOf(session.activeServer?.baseUrl ?: vm.defaultStagingUrl)
