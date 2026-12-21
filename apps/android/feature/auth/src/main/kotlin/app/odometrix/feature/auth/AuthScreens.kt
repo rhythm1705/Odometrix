@@ -989,6 +989,44 @@ fun LoginScreen(
                     Text("Have an invitation token? Activate account")
                 }
             }
+            val legalContext = androidx.compose.ui.platform.LocalContext.current
+            val legalBaseUrl = serverUrl.trimEnd('/')
+            if (legalBaseUrl.startsWith("https://") || legalBaseUrl.startsWith("http://")) {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                legalContext.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("$legalBaseUrl/privacy"),
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        Text("Privacy Policy", style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                legalContext.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("$legalBaseUrl/terms"),
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        Text("Terms of Service", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
         }
     }

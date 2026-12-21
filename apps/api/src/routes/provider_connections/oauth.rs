@@ -184,8 +184,7 @@ pub(super) async fn oauth_callback(
     let provider_kind = parse_provider(&raw_provider)?;
     let mut conn = state.redis.get_multiplexed_async_connection().await?;
     let redis_key = format!("provider_oauth:{}", query.state);
-    let raw: Option<String> = conn.get(&redis_key).await?;
-    let _: () = conn.del(&redis_key).await?;
+    let raw: Option<String> = conn.get_del(&redis_key).await?;
     let Some(raw) = raw else {
         return Err(AppError::Validation(
             "OAuth state expired or invalid".into(),
@@ -206,27 +205,58 @@ pub(super) async fn oauth_callback(
             }
             _ => "https://volvoid.eu.volvocars.com/as/token.oauth2".to_owned(),
         });
-    let client_id = match provider_kind {
-        ProviderKind::Tesla => state
-            .config
-            .oem_providers
-            .tesla_oauth_client_id
-            .as_deref()
-            .unwrap_or("odometrix-dev-client"),
-        _ => state
-            .config
-            .oem_providers
-            .volvo_oauth_client_id
-            .as_deref()
-            .unwrap_or("odometrix-dev-client"),
+    let (client_id, client_secret) = match provider_kind {
+        ProviderKind::Tesla => (
+            state
+                .config
+                .oem_providers
+                .tesla_oauth_client_id
+                .as_deref()
+                .unwrap_or("odometrix-dev-client"),
+            state
+                .config
+                .oem_providers
+                .tesla_oauth_client_secret
+                .as_deref(),
+        ),
+        _ => (
+            state
+                .config
+                .oem_providers
+                .volvo_oauth_client_id
+                .as_deref()
+                .unwrap_or("odometrix-dev-client"),
+            state
+                .config
+                .oem_providers
+                .volvo_oauth_client_secret
+                .as_deref(),
+        ),
     };
-    let form = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("grant_type", "authorization_code")
-        .append_pair("client_id", client_id)
-        .append_pair("code", &query.code)
-        .append_pair("redirect_uri", &pending.redirect_uri)
-        .finish();
-    let tok_res = reqwest::Client::new()
+    if state.config.is_production() && client_secret.is_none() {
+        return Err(AppError::DependencyUnavailable(
+            "OAuth client secret is not configured".into(),
+        ));
+    }
+    let form = {
+        let mut form_ser = url::form_urlencoded::Serializer::new(String::new());
+        form_ser
+            .append_pair("grant_type", "authorization_code")
+            .append_pair("client_id", client_id)
+            .append_pair("code", &query.code)
+            .append_pair("redirect_uri", &pending.redirect_uri);
+        if let Some(secret) = client_secret.filter(|s| !s.is_empty()) {
+            form_ser.append_pair("client_secret", secret);
+        }
+        form_ser.finish()
+    };
+    let http_client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| AppError::Internal(e.into()))?;
+    let tok_res = http_client
         .post(&token_url)
         .header(
             reqwest::header::CONTENT_TYPE,

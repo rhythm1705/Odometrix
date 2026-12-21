@@ -229,20 +229,29 @@ async fn run() -> anyhow::Result<()> {
         let admin_index = admin_dir.join("index.html");
         if admin_index.is_file() {
             tracing::info!(dir = %admin_dir.display(), "serving Leptos admin app at /admin/");
+            let admin_connect_src = if config.is_production() {
+                "connect-src 'self' wss:;"
+            } else {
+                "connect-src 'self' https: wss: ws:;"
+            };
+            let admin_csp_value = http::HeaderValue::from_str(&format!(
+                "default-src 'self'; img-src 'self' data: blob:; \
+                 style-src 'self' 'unsafe-inline'; \
+                 script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; \
+                 {admin_connect_src} font-src 'self' data:; \
+                 frame-ancestors 'none'"
+            ))
+            .expect("static admin CSP header must be valid");
             let admin_csp = axum::middleware::from_fn(
-                |req: axum::extract::Request, next: axum::middleware::Next| async move {
-                    let mut response = next.run(req).await;
-                    response.headers_mut().insert(
-                        http::header::CONTENT_SECURITY_POLICY,
-                        http::HeaderValue::from_static(
-                            "default-src 'self'; img-src 'self' data: blob:; \
-                             style-src 'self' 'unsafe-inline'; \
-                             script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; \
-                             connect-src 'self' https: wss: ws:; font-src 'self' data:; \
-                             frame-ancestors 'none'",
-                        ),
-                    );
-                    response
+                move |req: axum::extract::Request, next: axum::middleware::Next| {
+                    let csp = admin_csp_value.clone();
+                    async move {
+                        let mut response = next.run(req).await;
+                        response
+                            .headers_mut()
+                            .insert(http::header::CONTENT_SECURITY_POLICY, csp);
+                        response
+                    }
                 },
             );
             let admin_service = tower_http::services::ServeDir::new(&admin_dir)
@@ -251,10 +260,6 @@ async fn run() -> anyhow::Result<()> {
                 .fallback_service(admin_service)
                 .layer(admin_csp.clone());
             app = app
-                .route(
-                    "/",
-                    axum::routing::get(|| async { axum::response::Redirect::temporary("/admin/") }),
-                )
                 .route(
                     "/admin",
                     axum::routing::get(|| async { axum::response::Redirect::temporary("/admin/") }),
@@ -273,6 +278,50 @@ async fn run() -> anyhow::Result<()> {
         }
     }
 
+    if std::env::var("ODOMETRIX_WEB_DIST_DIR").is_err() {
+        app = app
+            .route("/", axum::routing::get(public_landing_page))
+            .route("/privacy", axum::routing::get(public_privacy_page))
+            .route("/terms", axum::routing::get(public_terms_page))
+            .route(
+                "/delete-account",
+                axum::routing::get(public_delete_account_page),
+            );
+    }
+
+    // Apply baseline security headers across routes mounted after `build_router`
+    // (such as /admin/, /docs/, and public legal pages) without overriding
+    // route-specific CSP or X-Frame-Options values.
+    app = app
+        .layer(
+            tower_http::set_header::SetResponseHeaderLayer::if_not_present(
+                http::header::STRICT_TRANSPORT_SECURITY,
+                http::HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+            ),
+        )
+        .layer(
+            tower_http::set_header::SetResponseHeaderLayer::if_not_present(
+                http::header::X_CONTENT_TYPE_OPTIONS,
+                http::HeaderValue::from_static("nosniff"),
+            ),
+        )
+        .layer(
+            tower_http::set_header::SetResponseHeaderLayer::if_not_present(
+                http::header::X_FRAME_OPTIONS,
+                http::HeaderValue::from_static("DENY"),
+            ),
+        )
+        .layer(
+            tower_http::set_header::SetResponseHeaderLayer::if_not_present(
+                http::header::REFERRER_POLICY,
+                http::HeaderValue::from_static("no-referrer"),
+            ),
+        )
+        .layer(tower_http::request_id::PropagateRequestIdLayer::x_request_id())
+        .layer(tower_http::request_id::SetRequestIdLayer::x_request_id(
+            tower_http::request_id::MakeRequestUuid,
+        ));
+
     let addr: SocketAddr = format!(
         "{}:{}",
         config.origin_bind.odometrix_bind_address, config.port
@@ -283,17 +332,53 @@ async fn run() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("binding {addr}"))?;
     tracing::info!(listen_addr = %addr, "api listening");
-    let serve = axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let serve = std::future::IntoFuture::into_future(
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = shutdown_rx.await;
+        }),
     );
-    // Stop promptly on a signal, as the default signal handling did, instead of
-    // waiting for long-lived websocket connections to drain.
+    tokio::pin!(serve);
     tokio::select! {
-        result = serve => result.context("serving HTTP")?,
-        signal = logging::shutdown_signal() => tracing::info!(signal, "shutdown signal received; stopping"),
+        result = &mut serve => result.context("serving HTTP")?,
+        signal = logging::shutdown_signal() => {
+            tracing::info!(signal, "shutdown signal received; draining connections");
+            let _ = shutdown_tx.send(());
+            match tokio::time::timeout(std::time::Duration::from_secs(20), &mut serve).await {
+                Ok(result) => result.context("serving HTTP during graceful shutdown")?,
+                Err(_) => tracing::warn!("graceful shutdown drain timed out after 20s; exiting"),
+            }
+        }
     }
     Ok(())
+}
+
+async fn public_landing_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Odometrix</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:48px auto;padding:0 20px;line-height:1.5;color:#111;background:#f8fafc}a{color:#2563eb;margin-right:16px}h1{margin-bottom:8px}</style></head><body><h1>Odometrix</h1><p>Multi-vehicle telemetry API service.</p><p><a href=\"/privacy\">Privacy Policy</a><a href=\"/terms\">Terms of Service</a><a href=\"/delete-account\">Account Deletion</a></p></body></html>",
+    )
+}
+
+async fn public_privacy_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Privacy Policy — Odometrix</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#111;background:#f8fafc}a{color:#2563eb}</style></head><body><h1>Odometrix Privacy Policy</h1><p>Odometrix processes your account email, encrypted vehicle provider credentials, vehicle identifiers, and vehicle telemetry (including trip routes, charging sessions, and health metrics) solely to provide the Odometrix telemetry service.</p><p>We do not sell personal data or include third-party advertising trackers. External feature requests (weather, geocoding, and basemap tiles) are proxied through our server.</p><p>You may delete your account and associated data at any time from the app under Settings &rarr; Account, or see <a href=\"/delete-account\">Account Deletion</a>.</p><p><a href=\"/\">Back</a></p></body></html>",
+    )
+}
+
+async fn public_terms_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Terms of Service — Odometrix</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#111;background:#f8fafc}a{color:#2563eb}</style></head><body><h1>Odometrix Terms of Service</h1><p>Odometrix beta is provided as-is without warranty of uninterrupted availability. You are responsible for safeguarding your account credentials and complying with the terms of any connected vehicle provider.</p><p>See our <a href=\"/privacy\">Privacy Policy</a> and <a href=\"/delete-account\">Account Deletion</a> instructions.</p><p><a href=\"/\">Back</a></p></body></html>",
+    )
+}
+
+async fn public_delete_account_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Delete Account — Odometrix</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#111;background:#f8fafc}a{color:#2563eb}code{background:#e2e8f0;padding:2px 6px;border-radius:4px}</style></head><body><h1>Delete Your Odometrix Account</h1><p>You can permanently delete your account and associated data directly inside the Odometrix mobile app under <strong>Settings &rarr; Account &rarr; Delete Account</strong>.</p><p>Alternatively, authenticated clients can call <code>DELETE /v1/auth/account</code> with password confirmation (or <code>confirm_email</code> for SSO-only accounts). Deletion revokes all active sessions and removes your user record, preferences, custom themes, and account memberships.</p><p><a href=\"/\">Back</a></p></body></html>",
+    )
 }
 
 fn extract_docs_token(headers: &axum::http::HeaderMap) -> Option<String> {
@@ -328,6 +413,7 @@ async fn require_admin_docs_auth(
     let token = extract_docs_token(req.headers()).ok_or(http::StatusCode::UNAUTHORIZED)?;
     let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
     validation.set_issuer(&["odometrix.app"]);
+    validation.leeway = 0;
     let claims = jsonwebtoken::decode::<odometrix_api::middleware::auth::Claims>(
         &token,
         &state.jwt_keys.decoding,
@@ -335,6 +421,10 @@ async fn require_admin_docs_auth(
     )
     .map_err(|_| http::StatusCode::UNAUTHORIZED)?
     .claims;
+
+    odometrix_api::services::sessions::require_enabled_session(&state.pool, &claims)
+        .await
+        .map_err(|_| http::StatusCode::UNAUTHORIZED)?;
 
     let row: Option<(String, bool)> =
         sqlx::query_as("SELECT role, is_disabled FROM odometrix.users WHERE id = $1")

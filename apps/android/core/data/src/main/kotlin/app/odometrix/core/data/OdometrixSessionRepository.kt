@@ -76,6 +76,12 @@ class OdometrixSessionRepository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var reconnectJob: Job? = null
     private var feedHealthJob: Job? = null
+    @Volatile
+    private var onSessionClearedHook: (suspend () -> Unit)? = null
+
+    fun setOnSessionClearedHook(hook: suspend () -> Unit) {
+        onSessionClearedHook = hook
+    }
 
     private val _state = MutableStateFlow(SessionUiState())
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
@@ -735,6 +741,44 @@ class OdometrixSessionRepository(
         reconnectJob?.cancel()
         feedHealthJob?.cancel()
         currentUid?.let { snapshotDao.clearForUser(it) }
+        runCatching { onSessionClearedHook?.invoke() }
+        sessionStore.update { cur ->
+            cur.copy(
+                accessToken = null,
+                accessTokenExpiresAtMs = 0L,
+                refreshToken = null,
+                cookieRefreshToken = null,
+                userId = null,
+                defaultVehicleId = null,
+                activeAccountId = null,
+                explicitLogout = true,
+                accounts = cur.accounts.filterNot { it.id == activeAccountId },
+            )
+        }
+        val stored = sessionStore.state.value
+        _state.update {
+            SessionUiState(
+                hydrated = true,
+                activeServer = stored.activeServer,
+                servers = stored.servers,
+                activeAccountId = null,
+                savedAccounts = toAccountSummaries(stored),
+            )
+        }
+    }
+
+    suspend fun deleteOwnAccount(
+        password: String? = null,
+        confirmEmail: String? = null,
+    ): Result<Unit> = runCatching {
+        val currentUid = _state.value.me?.userId
+        val activeAccountId = sessionStore.state.value.activeAccountId
+        api.deleteOwnAccount(password = password, confirmEmail = confirmEmail)
+        liveClient.disconnect()
+        reconnectJob?.cancel()
+        feedHealthJob?.cancel()
+        currentUid?.let { snapshotDao.clearForUser(it) }
+        runCatching { onSessionClearedHook?.invoke() }
         sessionStore.update { cur ->
             cur.copy(
                 accessToken = null,

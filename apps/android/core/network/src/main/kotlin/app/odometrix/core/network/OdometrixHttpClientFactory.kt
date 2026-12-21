@@ -160,16 +160,23 @@ class OdometrixHttpClientFactory(
 
         var requestBuilder = original.newBuilder()
 
+        var targetUrl = original.url
         if (original.url.host.equals(BASEMAP_SENTINEL_HOST, ignoreCase = true) && serverBase != null) {
             val rewrittenUrl = original.url.newBuilder()
                 .scheme(serverBase.scheme)
                 .host(serverBase.host)
                 .port(serverBase.port)
                 .build()
+            targetUrl = rewrittenUrl
             requestBuilder = requestBuilder.url(rewrittenUrl)
         }
 
-        val path = original.url.encodedPath
+        val isActiveServerHost = serverBase != null &&
+            targetUrl.host.equals(serverBase.host, ignoreCase = true) &&
+            targetUrl.port == serverBase.port &&
+            targetUrl.scheme.equals(serverBase.scheme, ignoreCase = true)
+
+        val path = targetUrl.encodedPath
         val isPublicAuth = path.startsWith("/health") ||
             path == "/v1/auth/setup" ||
             path == "/v1/auth/config" ||
@@ -177,16 +184,19 @@ class OdometrixHttpClientFactory(
             path == "/v1/auth/register" ||
             path == "/v1/auth/refresh" ||
             path == "/v1/auth/bootstrap" ||
+            path == "/v1/auth/verify-email" ||
+            path == "/v1/auth/verify-email/resend" ||
+            path.startsWith("/v1/auth/password-reset/") ||
             path == "/v1/auth/oidc/exchange"
 
-        if (!isPublicAuth && original.header("Authorization") == null) {
+        if (isActiveServerHost && !isPublicAuth && original.header("Authorization") == null) {
             val token = state.accessToken
             if (!token.isNullOrBlank()) {
                 requestBuilder = requestBuilder.header("Authorization", "Bearer $token")
             }
         }
 
-        if (path.startsWith("/v1/auth/") && original.header(NATIVE_AUTH_MODE_HEADER) == null) {
+        if (isActiveServerHost && path.startsWith("/v1/auth/") && original.header(NATIVE_AUTH_MODE_HEADER) == null) {
             requestBuilder = requestBuilder.header(NATIVE_AUTH_MODE_HEADER, NATIVE_AUTH_MODE_VALUE)
         }
 
@@ -222,8 +232,49 @@ class OdometrixHttpClientFactory(
         return builder.build()
     }
 
-    fun buildAuthenticatedOkHttpClient(): OkHttpClient {
+    private data class TlsKey(
+        val customCaPem: String?,
+        val pinnedSha256: String?,
+    )
+
+    private val clientLock = Any()
+    private var cachedTlsKey: TlsKey? = null
+    private var cachedOkHttpClient: OkHttpClient? = null
+    private var cachedKtorClient: HttpClient? = null
+
+    fun getAuthenticatedOkHttpClient(): OkHttpClient = synchronized(clientLock) {
         val active = sessionStore.state.value.activeServer
+        val key = TlsKey(
+            customCaPem = active?.customCaPem?.takeIf { it.isNotBlank() },
+            pinnedSha256 = active?.pinnedCertSha256?.takeIf { it.isNotBlank() },
+        )
+        val existing = cachedOkHttpClient
+        if (existing != null && cachedTlsKey == key) {
+            return existing
+        }
+        val rebuilt = buildAuthenticatedOkHttpClient(key.customCaPem, key.pinnedSha256)
+        cachedKtorClient?.close()
+        cachedKtorClient = null
+        cachedTlsKey = key
+        cachedOkHttpClient = rebuilt
+        rebuilt
+    }
+
+    fun getKtorClient(): HttpClient = synchronized(clientLock) {
+        val okHttp = getAuthenticatedOkHttpClient()
+        val existing = cachedKtorClient
+        if (existing != null) {
+            return existing
+        }
+        val rebuilt = buildKtorClient(okHttp)
+        cachedKtorClient = rebuilt
+        rebuilt
+    }
+
+    fun buildAuthenticatedOkHttpClient(
+        customCaPem: String? = sessionStore.state.value.activeServer?.customCaPem,
+        pinnedSha256: String? = sessionStore.state.value.activeServer?.pinnedCertSha256,
+    ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
@@ -232,14 +283,14 @@ class OdometrixHttpClientFactory(
             .cookieJar(persistentCookieJar)
             .addInterceptor(rewriteAndAuthInterceptor)
             .authenticator(tokenAuthenticator)
-        if (!active?.customCaPem.isNullOrBlank() || !active?.pinnedCertSha256.isNullOrBlank()) {
-            val ssl = CustomCaTrustManager.build(active?.customCaPem, active?.pinnedCertSha256)
+        if (!customCaPem.isNullOrBlank() || !pinnedSha256.isNullOrBlank()) {
+            val ssl = CustomCaTrustManager.build(customCaPem, pinnedSha256)
             builder.sslSocketFactory(ssl.socketFactory, ssl.trustManager)
         }
         return builder.build()
     }
 
-    fun buildKtorClient(okHttpClient: OkHttpClient = buildAuthenticatedOkHttpClient()): HttpClient =
+    fun buildKtorClient(okHttpClient: OkHttpClient = getAuthenticatedOkHttpClient()): HttpClient =
         HttpClient(OkHttp) {
             engine {
                 preconfigured = okHttpClient

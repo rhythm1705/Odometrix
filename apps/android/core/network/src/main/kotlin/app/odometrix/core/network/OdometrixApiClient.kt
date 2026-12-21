@@ -191,6 +191,17 @@ class OdometrixApiClient(
         httpClientProvider().post("${baseUrl()}/v1/auth/password") { setBody(request) }.ensureSuccess()
     }
 
+    suspend fun deleteOwnAccount(password: String? = null, confirmEmail: String? = null) {
+        httpClientProvider().delete("${baseUrl()}/v1/auth/account") {
+            setBody(
+                buildJsonObject {
+                    password?.takeIf { it.isNotEmpty() }?.let { put("password", it) }
+                    confirmEmail?.takeIf { it.isNotBlank() }?.let { put("confirm_email", it.trim()) }
+                },
+            )
+        }.ensureSuccess()
+    }
+
     suspend fun unlinkOidc(currentPassword: String) {
         httpClientProvider().post("${baseUrl()}/v1/auth/oidc/unlink") {
             setBody(UnlinkOidcRequest(currentPassword))

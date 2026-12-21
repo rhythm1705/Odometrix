@@ -46,7 +46,7 @@ object NetworkModule {
     @Singleton
     fun provideAuthenticatedOkHttpClient(
         factory: OdometrixHttpClientFactory,
-    ): OkHttpClient = factory.buildAuthenticatedOkHttpClient()
+    ): OkHttpClient = factory.getAuthenticatedOkHttpClient()
 
     @Provides
     @Singleton
@@ -55,7 +55,7 @@ object NetworkModule {
         sessionStore: AuthSessionStore,
         json: Json,
     ): OdometrixApiClient = OdometrixApiClient(
-        httpClientProvider = { factory.buildKtorClient() },
+        httpClientProvider = { factory.getKtorClient() },
         sessionStore = sessionStore,
         json = json,
     )
@@ -67,7 +67,7 @@ object NetworkModule {
         sessionStore: AuthSessionStore,
         json: Json,
     ): LiveTelemetryClient = LiveTelemetryClient(
-        okHttpClientProvider = { factory.buildAuthenticatedOkHttpClient() },
+        okHttpClientProvider = { factory.getAuthenticatedOkHttpClient() },
         sessionStore = sessionStore,
         refreshCoordinator = factory.refreshCoordinator,
         json = json,

@@ -44,17 +44,19 @@ object CustomCaTrustManager {
 
             override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
                 if (chain.isNullOrEmpty()) throw CertificateException("Empty certificate chain")
+
+                if (normalizedPin != null) {
+                    val matchesPin = chain.any { cert -> sha256Hex(cert.encoded) == normalizedPin }
+                    if (matchesPin) return
+                    throw CertificateException("Server certificate did not match configured SHA-256 pin")
+                }
+
                 val defaultError = runCatching { defaultTm.checkServerTrusted(chain, authType) }.exceptionOrNull()
                 if (defaultError == null) return
 
                 if (customTm != null) {
                     val customError = runCatching { customTm.checkServerTrusted(chain, authType) }.exceptionOrNull()
                     if (customError == null) return
-                }
-
-                if (normalizedPin != null) {
-                    val matchesPin = chain.any { cert -> sha256Hex(cert.encoded) == normalizedPin }
-                    if (matchesPin) return
                 }
 
                 throw CertificateException("Server certificate not trusted by system or configured local CA", defaultError)

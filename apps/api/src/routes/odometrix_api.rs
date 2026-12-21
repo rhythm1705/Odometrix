@@ -235,9 +235,11 @@ async fn list_vehicles(
            ON vm.vehicle_id = v.id AND vm.user_id = $1
          LEFT JOIN odometrix.vehicle_connections vc
            ON vc.vehicle_id = v.id
+         WHERE ($2::uuid IS NULL OR v.id = $2)
          ORDER BY v.created_at ASC",
     )
     .bind(auth.user_id)
+    .bind(auth.api_vehicle_id)
     .fetch_all(&state.pool)
     .await?;
 

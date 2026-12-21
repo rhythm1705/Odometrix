@@ -383,4 +383,20 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun signOut() = viewModelScope.launch { sessionRepo.signOut() }
+
+    fun deleteAccount(password: String?, confirmEmail: String?) = viewModelScope.launch {
+        _ui.update { it.copy(saving = true, error = null, message = null) }
+        sessionRepo.deleteOwnAccount(password = password, confirmEmail = confirmEmail)
+            .onFailure { e ->
+                _ui.update {
+                    it.copy(
+                        saving = false,
+                        error = e.message ?: "Failed to delete account",
+                    )
+                }
+            }
+            .onSuccess {
+                _ui.update { it.copy(saving = false) }
+            }
+    }
 }

@@ -84,6 +84,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/oidc/callback", get(oidc_callback))
         .route("/auth/oidc/exchange", post(oidc_exchange))
         .route("/auth/verify-email", post(verify_email))
+        .route("/auth/verify-email/resend", post(resend_verification_email))
         .route("/auth/password-reset/request", post(request_password_reset))
         .route("/auth/password-reset/confirm", post(confirm_password_reset))
 }
@@ -120,10 +121,17 @@ pub fn metadata_router() -> Router<AppState> {
 
 pub fn protected_router() -> Router<AppState> {
     Router::new()
+        .route("/auth/account", axum::routing::delete(delete_own_account))
         .route("/auth/password", post(change_password))
         .route("/auth/password/oidc/start", post(oidc_password_start))
         .route("/auth/oidc/link/start", post(oidc_link_start))
         .route("/auth/oidc/unlink", post(oidc_unlink))
+}
+
+#[derive(Deserialize)]
+struct DeleteAccountBody {
+    password: Option<String>,
+    confirm_email: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1467,13 +1475,49 @@ async fn register(
         .record_tx(&mut tx)
         .await?;
 
+    let email_verification_required: bool = if !is_first_owner {
+        sqlx::query_scalar(
+            "SELECT COALESCE(email_verification_required, FALSE)
+             FROM odometrix.authentication_settings
+             WHERE id = TRUE",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(false)
+    } else {
+        false
+    };
+
     tx.commit().await?;
     tracing::info!(user_id = %user_id, role, signup_source, "user created");
 
-    if let Some(token) = verification_token {
-        if let Err(error) = email::send_verification_email(email.trim(), &token).await {
-            tracing::warn!(error = %error, user_id = %user_id, "failed to send verification email");
+    if !is_first_owner && email_verification_required {
+        let mut email_sent = false;
+        if let Some(token) = verification_token {
+            match email::send_verification_email(email.trim(), &token).await {
+                Ok(()) => email_sent = true,
+                Err(error) => {
+                    tracing::warn!(error = %error, user_id = %user_id, "failed to send verification email");
+                }
+            }
         }
+        return Ok((
+            StatusCode::CREATED,
+            Json(serde_json::json!({
+                "verification_required": true,
+                "email_sent": email_sent,
+            })),
+        )
+            .into_response());
+    }
+
+    if let Some(token) = verification_token {
+        let recipient = email.trim().to_owned();
+        tokio::spawn(async move {
+            if let Err(error) = email::send_verification_email(&recipient, &token).await {
+                tracing::warn!(error = %error, user_id = %user_id, "failed to send verification email");
+            }
+        });
     }
 
     // auto-login: issue tokens so the client is immediately authenticated
@@ -1675,7 +1719,8 @@ async fn login(
     }
     let email = body.email.trim().to_lowercase();
     let row = sqlx::query(
-        "SELECT id, password_hash, auth_methods, is_disabled FROM odometrix.users WHERE email = $1",
+        "SELECT id, role, password_hash, auth_methods, is_disabled, email_verified_at
+         FROM odometrix.users WHERE email = $1",
     )
     .bind(&email)
     .fetch_optional(&state.pool)
@@ -1719,6 +1764,27 @@ async fn login(
     }
 
     let user_id: Uuid = row.get("id");
+    let user_role: String = row.get("role");
+    let email_verified_at: Option<chrono::DateTime<chrono::Utc>> = row.get("email_verified_at");
+    if user_role != "super_user" && email_verified_at.is_none() {
+        let email_verification_required: bool = sqlx::query_scalar(
+            "SELECT COALESCE(email_verification_required, FALSE)
+             FROM odometrix.authentication_settings
+             WHERE id = TRUE",
+        )
+        .fetch_optional(&state.pool)
+        .await?
+        .unwrap_or(false);
+        if email_verification_required {
+            tracing::debug!(
+                user_id = %user_id,
+                reason = "email_not_verified",
+                "login rejected"
+            );
+            return Err(AppError::Validation("EMAIL_NOT_VERIFIED".into()));
+        }
+    }
+
     let default_vehicle_id = get_default_vehicle_id(&state.pool, user_id).await?;
     let mut tx = state.pool.begin().await?;
     let (refresh, sid) = issue_new_session(&mut *tx, user_id).await?;
@@ -2531,36 +2597,35 @@ fn is_valid_map_style(value: &str) -> bool {
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 static ARGON2_SEMAPHORE: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+const ARGON2_ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn argon2_semaphore() -> &'static tokio::sync::Semaphore {
     ARGON2_SEMAPHORE.get_or_init(|| tokio::sync::Semaphore::new(4))
 }
 
-async fn argon2_hash_async(password: String) -> Result<String, AppError> {
-    let _permit = argon2_semaphore()
-        .acquire()
+async fn acquire_argon2_permit() -> Result<tokio::sync::SemaphorePermit<'static>, AppError> {
+    tokio::time::timeout(ARGON2_ACQUIRE_TIMEOUT, argon2_semaphore().acquire())
         .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 semaphore closed: {e}")))?;
+        .map_err(|_| AppError::DependencyUnavailable("authentication busy; please retry".into()))?
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 semaphore closed: {e}")))
+}
+
+async fn argon2_hash_async(password: String) -> Result<String, AppError> {
+    let _permit = acquire_argon2_permit().await?;
     tokio::task::spawn_blocking(move || argon2_hash(&password))
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 task failed: {e}")))?
 }
 
 async fn hash_password_async(password: String) -> Result<String, AppError> {
-    let _permit = argon2_semaphore()
-        .acquire()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 semaphore closed: {e}")))?;
+    let _permit = acquire_argon2_permit().await?;
     tokio::task::spawn_blocking(move || hash_password(&password))
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 task failed: {e}")))?
 }
 
 async fn verify_password_async(password: String, hash: String) -> Result<(), AppError> {
-    let _permit = argon2_semaphore()
-        .acquire()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 semaphore closed: {e}")))?;
+    let _permit = acquire_argon2_permit().await?;
     tokio::task::spawn_blocking(move || verify_password(&password, &hash))
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("argon2 task failed: {e}")))?
@@ -2748,6 +2813,71 @@ async fn verify_email(
     Ok(Json(serde_json::json!({ "verified": true })))
 }
 
+async fn resend_verification_email(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<PasswordResetRequestBody>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let email_addr = body.email.trim().to_ascii_lowercase();
+    if email_addr.is_empty() || email_addr.len() > 254 || !email_addr.contains('@') {
+        return Err(AppError::Validation("valid email required".into()));
+    }
+
+    let user_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM odometrix.users
+         WHERE lower(email) = $1
+           AND NOT is_disabled
+           AND email_verified_at IS NULL",
+    )
+    .bind(&email_addr)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    if let Some(user_id) = user_id {
+        let recently_sent: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM odometrix.email_verification_tokens
+                WHERE user_id = $1 AND created_at > now() - INTERVAL '60 seconds'
+            )",
+        )
+        .bind(user_id)
+        .fetch_one(&state.pool)
+        .await?;
+
+        if !recently_sent {
+            let token = generate_random_token_hex();
+            let token_hash = sha2_hash(&token);
+            let mut tx = state.pool.begin().await?;
+            sqlx::query(
+                "INSERT INTO odometrix.email_verification_tokens (user_id, token_hash, expires_at)
+                 VALUES ($1, $2, now() + INTERVAL '24 hours')",
+            )
+            .bind(user_id)
+            .bind(&token_hash)
+            .execute(&mut *tx)
+            .await?;
+
+            SecurityAuditEvent::success("email_verification_resent", Some(user_id))
+                .target(format!("user:{user_id}"))
+                .request_id_from_headers(&headers)
+                .record_tx(&mut tx)
+                .await?;
+            tx.commit().await?;
+
+            tokio::spawn(async move {
+                if let Err(error) = email::send_verification_email(&email_addr, &token).await {
+                    tracing::warn!(error = %error, user_id = %user_id, "failed to resend verification email");
+                }
+            });
+        }
+    }
+
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({ "ok": true })),
+    ))
+}
+
 async fn request_password_reset(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -2785,9 +2915,11 @@ async fn request_password_reset(
             .await?;
         tx.commit().await?;
 
-        if let Err(error) = email::send_password_reset_email(&email_addr, &token).await {
-            tracing::warn!(error = %error, user_id = %user_id, "failed to send password reset email");
-        }
+        tokio::spawn(async move {
+            if let Err(error) = email::send_password_reset_email(&email_addr, &token).await {
+                tracing::warn!(error = %error, user_id = %user_id, "failed to send password reset email");
+            }
+        });
     }
 
     // Always return Accepted to avoid leaking registered emails.
@@ -2832,6 +2964,22 @@ async fn confirm_password_reset(
     let token_id: Uuid = row.try_get("id")?;
     let user_id: Uuid = row.try_get("user_id")?;
 
+    let user_row = sqlx::query(
+        "SELECT is_disabled, auth_methods
+         FROM odometrix.users
+         WHERE id = $1
+         FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::Forbidden)?;
+    let is_disabled: bool = user_row.try_get("is_disabled")?;
+    let auth_methods: String = user_row.try_get("auth_methods")?;
+    if is_disabled || auth_methods == "sso" {
+        return Err(AppError::Forbidden);
+    }
+
     sqlx::query("UPDATE odometrix.password_reset_tokens SET consumed_at = now() WHERE id = $1")
         .bind(token_id)
         .execute(&mut *tx)
@@ -2849,14 +2997,7 @@ async fn confirm_password_reset(
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query(
-        "UPDATE odometrix.refresh_tokens
-         SET revoked_at = now()
-         WHERE user_id = $1 AND revoked_at IS NULL",
-    )
-    .bind(user_id)
-    .execute(&mut *tx)
-    .await?;
+    crate::services::sessions::revoke_user_sessions(&mut tx, user_id).await?;
 
     SecurityAuditEvent::success("password_reset_confirmed", Some(user_id))
         .target(format!("user:{user_id}"))
@@ -2865,7 +3006,147 @@ async fn confirm_password_reset(
         .await?;
 
     tx.commit().await?;
+    crate::services::sessions::invalidate_user_cache(user_id);
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn delete_own_account(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<DeleteAccountBody>,
+) -> Result<Response, AppError> {
+    if auth.api_vehicle_id.is_some() {
+        return Err(AppError::Forbidden);
+    }
+
+    let user_row = sqlx::query(
+        "SELECT email, role, password_hash, auth_methods, is_disabled
+         FROM odometrix.users
+         WHERE id = $1",
+    )
+    .bind(auth.user_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::Unauthorized)?;
+
+    let email: String = user_row.try_get("email")?;
+    let role: String = user_row.try_get("role")?;
+    let password_hash: Option<String> = user_row.try_get("password_hash")?;
+    let auth_methods: String = user_row.try_get("auth_methods")?;
+    let is_disabled: bool = user_row.try_get("is_disabled")?;
+    if is_disabled {
+        return Err(AppError::Forbidden);
+    }
+
+    if auth_methods != "sso" {
+        if let Some(hash) = password_hash {
+            let password = body
+                .password
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| AppError::Validation("password confirmation required".into()))?
+                .to_owned();
+            verify_password_async(password, hash).await?;
+        } else {
+            let confirm = body
+                .confirm_email
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| AppError::Validation("email confirmation required".into()))?;
+            if !confirm.eq_ignore_ascii_case(&email) {
+                return Err(AppError::Validation(
+                    "confirmation email does not match".into(),
+                ));
+            }
+        }
+    } else {
+        let confirm = body
+            .confirm_email
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| AppError::Validation("email confirmation required".into()))?;
+        if !confirm.eq_ignore_ascii_case(&email) {
+            return Err(AppError::Validation(
+                "confirmation email does not match".into(),
+            ));
+        }
+    }
+
+    let mut tx = state.pool.begin().await?;
+    let locked_role: Option<String> = sqlx::query_scalar(
+        "SELECT role FROM odometrix.users WHERE id = $1 AND NOT is_disabled FOR UPDATE",
+    )
+    .bind(auth.user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if locked_role.is_none() {
+        return Err(AppError::Forbidden);
+    }
+
+    if role == "super_user" {
+        let super_user_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM odometrix.users WHERE role = 'super_user' AND NOT is_disabled",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if super_user_count <= 1 {
+            return Err(AppError::Validation(
+                "cannot delete the last active super_user".into(),
+            ));
+        }
+    }
+
+    crate::services::sessions::revoke_user_sessions(&mut tx, auth.user_id).await?;
+    SecurityAuditEvent::success("account_deleted_self", Some(auth.user_id))
+        .target(format!("user:{}", auth.user_id))
+        .request_id_from_headers(&headers)
+        .record_tx(&mut tx)
+        .await?;
+
+    sqlx::query("DELETE FROM odometrix.user_preferences WHERE user_id = $1")
+        .bind(auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT set_config('odometrix.allow_theme_revision_delete', 'on', true)")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "DELETE FROM odometrix.user_theme_publications
+         WHERE theme_id IN (SELECT id FROM odometrix.user_themes WHERE owner_id = $1)",
+    )
+    .bind(auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM odometrix.user_theme_revisions
+         WHERE theme_id IN (SELECT id FROM odometrix.user_themes WHERE owner_id = $1)",
+    )
+    .bind(auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM odometrix.user_themes WHERE owner_id = $1")
+        .bind(auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM odometrix.users WHERE id = $1")
+        .bind(auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+    crate::services::sessions::invalidate_user_cache(auth.user_id);
+    tracing::info!(user_id = %auth.user_id, "user deleted own account");
+
+    let clear_cookie = refresh_cookie("", 0, state.config.allows_insecure_refresh_cookies());
+    Ok((
+        StatusCode::OK,
+        [(SET_COOKIE, clear_cookie)],
+        Json(serde_json::json!({ "ok": true })),
+    )
+        .into_response())
 }
 
 #[cfg(test)]

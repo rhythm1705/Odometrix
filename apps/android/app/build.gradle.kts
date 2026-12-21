@@ -18,15 +18,34 @@ android {
         applicationId = "app.odometrix.android"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
+            ?: System.getenv("ODOMETRIX_VERSION_CODE")?.toIntOrNull()
+            ?: 1
+        versionName = (project.findProperty("versionName") as String?)
+            ?: System.getenv("ODOMETRIX_VERSION_NAME")
+            ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val releaseKeystorePath = System.getenv("ODOMETRIX_KEYSTORE_PATH")
+    signingConfigs {
+        if (!releaseKeystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("ODOMETRIX_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ODOMETRIX_KEY_ALIAS")
+                keyPassword = System.getenv("ODOMETRIX_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

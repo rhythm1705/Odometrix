@@ -11,7 +11,6 @@ RUN apt-get update \
 COPY apps/api/Cargo.toml apps/api/Cargo.lock ./
 RUN mkdir -p src/bin \
     && printf 'fn main() {}\n' > src/main.rs \
-    && printf 'fn main() {}\n' > src/bin/riviamigo-restore-agent.rs \
     && printf 'fn main() {}\n' > src/bin/odometrix-restore-agent.rs \
     && printf 'fn main() {}\n' > src/bin/odometrix-oem-dev-api.rs \
     && printf 'fn main() {}\n' > src/bin/rebaseline_db.rs \
@@ -50,6 +49,7 @@ RUN pnpm config set allowUnusedPatches true --location project \
 COPY . .
 RUN pnpm --filter @odometrix/docs build
 
+# Refresh debian:trixie-slim digest via Dependabot docker updates.
 FROM debian:trixie-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libssl3t64 \
@@ -75,5 +75,6 @@ ENV TZ=UTC \
     XDG_CACHE_HOME=/data/cache \
     RUST_LOG=odometrix_api=info,tower_http=info
 
+EXPOSE 3001
 USER 1001:1001
 CMD ["/usr/local/bin/odometrix-api"]

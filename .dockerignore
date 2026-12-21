@@ -37,6 +37,9 @@ data
 *.pem
 *.key
 
+apps/android
+apps/android/**
+
 *.log
 *.tmp
 .DS_Store

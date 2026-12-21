@@ -470,14 +470,14 @@ private fun SettingsHubList(
                     SettingsMenuEntry(
                         section = SettingsSection.APPEARANCE,
                         title = "Appearance & Themes",
-                        subtitle = "${session.themePreferenceV2.mode.replaceFirstChar { it.uppercase() }} Â· ${session.themePreferenceV2.selection.id.uppercase()}",
+                        subtitle = "${session.themePreferenceV2.mode.replaceFirstChar { it.uppercase() }} · ${session.themePreferenceV2.selection.id.uppercase()}",
                         icon = Icons.Rounded.Palette,
                         accentSlot = "series-01",
                     ),
                     SettingsMenuEntry(
                         section = SettingsSection.UNITS,
                         title = "Units & Timezone",
-                        subtitle = "${session.preferences.units.mode.replaceFirstChar { it.uppercase() }} Â· ${session.timezone}",
+                        subtitle = "${session.preferences.units.mode.replaceFirstChar { it.uppercase() }} · ${session.timezone}",
                         icon = Icons.Rounded.Straighten,
                         accentSlot = "series-05",
                     ),
@@ -612,12 +612,74 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
 
 @Composable
 private fun AccountSectionContent(ui: SettingsUiState, session: app.odometrix.core.data.SessionUiState, vm: SettingsViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val focusManager = LocalFocusManager.current
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
     var showCurrent by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var deletePassword by remember { mutableStateOf("") }
+    var deleteConfirmEmail by remember { mutableStateOf("") }
+    val baseUrl = session.activeServer?.baseUrl?.trimEnd('/').orEmpty()
+    val hasPasswordAuth = ui.identities.passwordConfigured
+    val accountEmail = session.me?.email.orEmpty()
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!ui.saving) showDeleteDialog = false },
+            title = { Text("Delete Account?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "This permanently deletes your Odometrix account, preferences, custom themes, and revokes all active sessions. This cannot be undone.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (hasPasswordAuth) {
+                        OutlinedTextField(
+                            value = deletePassword,
+                            onValueChange = { deletePassword = it },
+                            label = { Text("Confirm password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = deleteConfirmEmail,
+                            onValueChange = { deleteConfirmEmail = it },
+                            label = { Text("Type $accountEmail to confirm") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.deleteAccount(
+                            password = if (hasPasswordAuth) deletePassword else null,
+                            confirmEmail = if (!hasPasswordAuth) deleteConfirmEmail else null,
+                        )
+                    },
+                    enabled = !ui.saving && if (hasPasswordAuth) {
+                        deletePassword.isNotEmpty()
+                    } else {
+                        deleteConfirmEmail.trim().equals(accountEmail, ignoreCase = true)
+                    },
+                ) {
+                    Text("Delete Permanently")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }, enabled = !ui.saving) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard("Identity") {
@@ -832,6 +894,58 @@ private fun AccountSectionContent(ui: SettingsUiState, session: app.odometrix.co
                 shape = RoundedCornerShape(999.dp),
             ) { Text("Update Password") }
         }
+        SectionCard("Legal & Privacy") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (baseUrl.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("$baseUrl/privacy"),
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                ) { Text("Privacy Policy") }
+                OutlinedButton(
+                    onClick = {
+                        if (baseUrl.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("$baseUrl/terms"),
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                ) { Text("Terms of Service") }
+            }
+        }
+        SectionCard("Danger Zone") {
+            Text(
+                "Permanently delete your account and associated data.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = {
+                    deletePassword = ""
+                    deleteConfirmEmail = ""
+                    showDeleteDialog = true
+                },
+                shape = RoundedCornerShape(999.dp),
+            ) {
+                Icon(Icons.Rounded.Delete, contentDescription = null)
+                Text("Delete Account")
+            }
+        }
     }
 }
 
@@ -868,7 +982,7 @@ private fun AppearanceSectionContent(
                 Switch(checked = localPrefs.dynamicColorEnabled, onCheckedChange = vm::setDynamicColor)
             }
         }
-        SectionCard("Theme Gallery (Classic Â· RAD Â· Custom)") {
+        SectionCard("Theme Gallery (Classic · RAD · Custom)") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("classic" to "Classic", "rad" to "RAD").forEach { (id, name) ->
                     FilterChip(
@@ -1061,7 +1175,7 @@ private fun PlacesSectionContent(ui: SettingsUiState, vm: SettingsViewModel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                        Text("${p.effectivePlaceType} Â· ${p.radiusMeters.toInt()}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${p.effectivePlaceType} · ${p.radiusMeters.toInt()}m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { vm.deletePlace(p.id) }) {
                         Icon(
@@ -1225,7 +1339,7 @@ private fun VehiclesSectionContent(
                 )
                 Text(
                     text = listOfNotNull(v.model, v.trim, v.membershipRole.humanizeTelemetry(), if (v.isDemo) "Demo" else null, if (v.isDefault) "Default" else null)
-                        .joinToString(" Â· "),
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

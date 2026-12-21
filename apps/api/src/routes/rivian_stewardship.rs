@@ -1,4 +1,9 @@
-use axum::{extract::State, routing::get, Json, Router};
+use axum::{
+    extract::{Query, State},
+    routing::get,
+    Json, Router,
+};
+use serde::Deserialize;
 use serde_json::json;
 use sqlx::Row;
 
@@ -7,6 +12,12 @@ use crate::{
     middleware::auth::{AppState, AuthUser},
 };
 
+#[derive(Deserialize)]
+struct StewardshipQuery {
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
 pub fn router() -> Router<AppState> {
     Router::new().route("/admin/rivian/stewardship", get(stewardship))
 }
@@ -14,8 +25,11 @@ pub fn router() -> Router<AppState> {
 async fn stewardship(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(query): Query<StewardshipQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_jwt_admin(&state, &auth).await?;
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0).max(0);
 
     let totals = sqlx::query(
         r#"
@@ -84,8 +98,11 @@ async fn stewardship(
         GROUP BY v.id, v.name, v.model, r.worker_health, r.last_seen_at, r.last_payload_at,
                  r.last_persisted_at, r.last_heartbeat_at
         ORDER BY display_name
+        LIMIT $1 OFFSET $2
         "#,
     )
+    .bind(limit)
+    .bind(offset)
     .fetch_all(&state.pool)
     .await?;
 

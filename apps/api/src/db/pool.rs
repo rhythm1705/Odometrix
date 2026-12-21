@@ -1,4 +1,5 @@
 use std::str::FromStr;
+use std::time::Duration;
 
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -15,6 +16,9 @@ pub async fn create_pool(database_url: &str) -> anyhow::Result<PgPool> {
         .options([("search_path", "odometrix,timeseries,public")]);
     let pool = PgPoolOptions::new()
         .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(10))
+        .idle_timeout(Duration::from_secs(300))
+        .max_lifetime(Duration::from_secs(1800))
         .connect_with(options)
         .await?;
     tracing::debug!(max_connections, "database pool created");
