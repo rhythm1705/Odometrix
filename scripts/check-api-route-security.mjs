@@ -48,6 +48,7 @@ const authorizationMatrix = new Map([
   ['parked_energy', 'vehicle_read'],
   ['places', 'session_vehicle_member'],
   ['provider_connections', 'vehicle_read_and_session_mutation'],
+  ['records', 'vehicle_read'],
   ['rivian_stewardship', 'session_vehicle_manager'],
   ['schedules', 'session_vehicle_manager'],
   ['settings', 'session_admin'],
@@ -58,6 +59,7 @@ const authorizationMatrix = new Map([
   ['trip_tags', 'vehicle_read_and_manager_mutation'],
   ['themes', 'session_authenticated_owner_scoped'],
   ['users', 'session_admin'],
+  ['vehicle_actions', 'vehicle_read_and_session_manager_mutation'],
   ['vehicles', 'vehicle_read_and_session_mutation'],
 ]);
 
